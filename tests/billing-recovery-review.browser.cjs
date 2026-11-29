@@ -20,6 +20,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
     queue=queue.then(async()=>{try{
      await workforce(db,userId);let data=[];const body=request.postData()?request.postDataJSON():{}
      if(url.pathname==='/auth/v1/user')data=user
+     else if(name==='admin_daily_checklist')return route.fulfill({json:null})
      else if(url.pathname.includes('/rpc/')){
       const args={support_organization_lookup:['p_query','p_ticket','p_workforce_version'],support_billing_context:['p_org','p_ticket','p_workforce_version'],prepare_billing_grace:['p_action','p_org','p_grace','p_expected_version','p_policy_version','p_expires','p_ticket','p_reason','p_workforce_version'],inspect_billing_grace_review:['p_review','p_org','p_approve','p_workforce_version'],confirm_billing_grace:['p_review','p_org','p_operation','p_workforce_version'],subscription_access:['p_session_id'],effective_capabilities:[],current_organization_id:[],scheduling_timezone:[],account_service_model:[],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page'],can_manage_clients:[],can_manage_sessions:[],can_manage_users:[],can_review_sessions:[],is_frontline_staff:[]}
       if(!Object.hasOwn(args,name))throw new Error('Unexpected RPC '+name)

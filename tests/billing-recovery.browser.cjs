@@ -26,6 +26,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
     try{
      let data=[];const body=request.postData()?request.postDataJSON():{}
      if(url.pathname==='/auth/v1/user')data=user
+     else if(name==='admin_daily_checklist')return route.fulfill({json:null})
      else if(url.pathname.includes('/rpc/')){
       const args={activity_class_context:[],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page'],scheduling_timezone:[],clinical_program_access:['p_client'],support_organization_lookup:['p_query','p_ticket','p_workforce_version'],effective_capabilities:[],subscription_access:['p_session_id'],current_organization_id:[],can_manage_clients:[],can_manage_users:[],can_manage_sessions:[],can_review_sessions:[],is_frontline_staff:[],care_context:['p_client_id'],client_branch_context:['p_client_id'],list_child_activity_groups:['p_child'],account_service_model:[],setup_progress:[],organization_setup_progress:[],session_people_readiness:[]}
       if(!Object.hasOwn(args,name)){throw new Error('Unexpected RPC '+name)}
