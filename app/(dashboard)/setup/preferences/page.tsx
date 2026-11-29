@@ -2,6 +2,7 @@
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import SchedulingTimezoneSettings from "@/components/SchedulingTimezoneSettings"
 import ServiceModelSettings from "@/components/ServiceModelSettings"
+import DailySummaryPreference from "@/components/DailySummaryPreference"
 
 import PageGuide from "@/components/PageGuide"
 import { useSetupAccess } from "@/lib/use-setup-access"
@@ -117,7 +118,7 @@ function PreferencesRoute() {
   const {data:caps}=useEffectiveCapabilities()
   const tab = params.get("tab") === "target-categories" && !caps?.clinical ? null : params.get("tab")
   const initialTab: OperationsTab = tab === "locations" || tab === "target-categories" || tab === "terminology" ? tab : "session-types"
-  return <><ServiceModelSettings /><SchedulingTimezoneSettings /><PreferencesContent key={initialTab} initialTab={initialTab} /></>
+  return <><ServiceModelSettings /><SchedulingTimezoneSettings /><DailySummaryPreference /><PreferencesContent key={initialTab} initialTab={initialTab} /></>
 }
 function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
   const access = useSetupAccess()

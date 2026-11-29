@@ -13,7 +13,7 @@ import {
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
 
-const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/sessions"]
+const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/sessions"]
 const groups = [
   { name: "People", links: ["/team-management", "/classes", "/access-requests"] },
   { name: "Organization", links: ["/setup", "/billing"] },
