@@ -14,6 +14,7 @@ type Checklist = {
   validForMs: number | null
   attendance: { reviewedAt: string | null } | null
   tasks: { total: number; pending: number } | null
+  meals?: { planned: number; served: number; childServings: number; needsAttention: number } | null
 }
 
 type Action = "read" | "claim" | "acknowledge_attendance"
@@ -21,9 +22,9 @@ type Action = "read" | "claim" | "acknowledge_attendance"
 export default function AdminDailyChecklist() {
   const pathname = usePathname()
   const { data: caps, loading } = useEffectiveCapabilities()
-  if (loading || !caps || !(caps.attendance || caps.clients || caps.sessions)) return null
+  if (loading || !caps || !(caps.attendance || caps.clients || caps.sessions || (caps.meals && caps.adminDailySummary))) return null
 
-  return <ChecklistControl key={JSON.stringify([caps.organizationId, caps.userId, pathname, caps.attendance, caps.clients, caps.sessions])}
+  return <ChecklistControl key={JSON.stringify([caps.organizationId, caps.userId, pathname, caps.attendance, caps.clients, caps.sessions, caps.meals, caps.adminDailySummary])}
     organizationId={caps.organizationId} userId={caps.userId} owner={caps.owner} dashboard={pathname === "/dashboard"} />
 }
 
@@ -164,6 +165,13 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
               <p className="text-sm">{data.tasks.total === 0 ? "No tasks recorded for today." :
                 `${data.tasks.pending} pending · ${data.tasks.total - data.tasks.pending} recorded complete`}</p>
               <Link href="/tasks" className="rj-button rj-button-secondary" onClick={() => dialog.current?.close()}>Open tasks</Link>
+            </li>}
+            {data.meals && <li className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <h3 className="font-semibold">Review today’s meals</h3>
+              <p className="text-sm">{data.meals.planned === 0 ? "No meals recorded or planned in your branches today." :
+                `${data.meals.served} of ${data.meals.planned} servings recorded · ${data.meals.needsAttention} need attention`}</p>
+              {data.meals.served > 0 && <p className="text-sm">{data.meals.childServings} recorded child servings</p>}
+              <Link href="/meals" className="rj-button rj-button-secondary" onClick={() => dialog.current?.close()}>Open meals</Link>
             </li>}
           </ul>)}
         <div className="flex justify-end">
