@@ -12,7 +12,7 @@ const results=[],errors=[],blocked=[],unknown=[]
 fs.mkdirSync('work/form-field-evidence',{recursive:true})
 ;(async()=>{const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),headless:true});try{
  let denyCapabilities=false;let refreshGate=null,releaseRefresh,markWaiting,scheduled=false;const waitingNames=new Set()
- const ctx=await browser.newContext();await ctx.addInitScript(({user,token})=>localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+36000,token_type:'bearer',user})),{user,token})
+ const ctx=await browser.newContext();await ctx.addInitScript(({user,token})=>window.top===window&&localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+36000,token_type:'bearer',user})),{user,token})
  await ctx.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),name=u.pathname.split('/').pop(),single=(req.headers().accept||'').includes('vnd.pgrst.object');
  if(u.origin===base){if(u.pathname==='/api/session-policy')return route.fulfill({json:{enabled:false}});if(u.pathname==='/api/pin-status')return route.fulfill({json:{hasPin:true,resetRequired:false}});if(u.pathname.startsWith('/api/')){if(req.method()!=='GET')blocked.push(req.method()+' '+u.pathname);return route.fulfill({status:403,json:{error:'Writes blocked in synthetic visual fixture'}})}return route.continue()}
  if(u.origin!=='https://workflow-test.supabase.co')return route.abort()
