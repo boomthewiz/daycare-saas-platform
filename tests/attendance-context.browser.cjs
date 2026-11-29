@@ -4,10 +4,13 @@ const {createClinicalDatabase,approve,ids,actor}=require('./helpers/clinical-acc
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),headless:true})
- let page,queue=Promise.resolve(),failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false
+ let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false
  const errors=[],calls=[]
  const inspect=sql=>{const task=queue.then(async()=>{await db.exec('RESET ROLE');try{return await db.query(sql)}finally{await db.exec('SET ROLE authenticated')}});queue=task.then(()=>{});return task}
  try{
+  await db.exec('RESET ROLE')
+  await db.exec(fs.readFileSync(require('node:path').join(__dirname,'../supabase/migrations/20261129081348_admin_daily_checklist.sql'),'utf8'))
+  await actor(db)
   await approve(db);await db.query("SELECT public.set_scheduling_timezone($1,'America/Chicago',1)",[ids.org]);
 
   const user={id:ids.owner,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{}}
@@ -28,11 +31,12 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
      let data=[];const body=request.postData()?request.postDataJSON():{}
      if(url.pathname==='/auth/v1/user')data=user
      else if(url.pathname.includes('/rpc/')){
-      const args={scheduling_timezone:[],set_scheduling_timezone:["p_organization","p_timezone","p_version"],schedule_conflicts:["p_action","p_payload"],save_reviewed_schedule:["p_action","p_payload","p_review","p_ack"],account_service_model:[],set_account_service_model:["p_organization","p_model","p_version"],list_group_activities:["p_from","p_to","p_branch","p_child","p_assigned","p_page"],effective_capabilities:[],current_organization_id:[],is_frontline_staff:[],can_review_sessions:[],can_manage_clients:[],can_manage_users:[],can_manage_sessions:[],subscription_access:['p_session_id'],session_people_readiness:[],attendance_context:[],attendance_activation:["p_user"],activity_schedule:["p_session"],create_scheduled_context_session:["p_child","p_provider","p_start","p_end","p_type","p_location","p_tags","p_operation","p_intent"],attendance_read:['p_branch','p_from','p_to','p_open','p_search','p_page','p_export'],attendance_mutate:['p_action','p_child','p_branch','p_visit','p_version','p_in','p_out','p_reason','p_operation'],attendance_history:['p_visit'],set_attendance_scope:['p_user','p_branches','p_expected'],session_context:['p_session'],session_context_v2:['p_session','p_selected','p_location'],search_session_choices:['p_kind','p_query','p_page','p_archived'],update_session_choice:['p_choice','p_version','p_action','p_label'],recover_session_creation:['p_operation','p_cancel'],attendance_local_options:['p_visit','p_local'],correct_attendance_local:['p_visit','p_version','p_branch','p_in_local','p_out_local','p_in_instant','p_out_instant','p_reason','p_operation'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],set_task_owner:['p_task','p_user','p_expected'],save_session_choice:['p_kind','p_label','p_domain'],save_session_type_choice:['p_label','p_duration'],create_context_session:['p_child','p_provider','p_start','p_end','p_type','p_location','p_tags','p_operation']}
+      const args={admin_daily_checklist:['p_organization','p_user','p_action','p_date'],scheduling_timezone:[],set_scheduling_timezone:["p_organization","p_timezone","p_version"],schedule_conflicts:["p_action","p_payload"],save_reviewed_schedule:["p_action","p_payload","p_review","p_ack"],account_service_model:[],set_account_service_model:["p_organization","p_model","p_version"],list_group_activities:["p_from","p_to","p_branch","p_child","p_assigned","p_page"],effective_capabilities:[],current_organization_id:[],is_frontline_staff:[],can_review_sessions:[],can_manage_clients:[],can_manage_users:[],can_manage_sessions:[],subscription_access:['p_session_id'],session_people_readiness:[],attendance_context:[],attendance_activation:["p_user"],activity_schedule:["p_session"],create_scheduled_context_session:["p_child","p_provider","p_start","p_end","p_type","p_location","p_tags","p_operation","p_intent"],attendance_read:['p_branch','p_from','p_to','p_open','p_search','p_page','p_export'],attendance_mutate:['p_action','p_child','p_branch','p_visit','p_version','p_in','p_out','p_reason','p_operation'],attendance_history:['p_visit'],set_attendance_scope:['p_user','p_branches','p_expected'],session_context:['p_session'],session_context_v2:['p_session','p_selected','p_location'],search_session_choices:['p_kind','p_query','p_page','p_archived'],update_session_choice:['p_choice','p_version','p_action','p_label'],recover_session_creation:['p_operation','p_cancel'],attendance_local_options:['p_visit','p_local'],correct_attendance_local:['p_visit','p_version','p_branch','p_in_local','p_out_local','p_in_instant','p_out_instant','p_reason','p_operation'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],set_task_owner:['p_task','p_user','p_expected'],save_session_choice:['p_kind','p_label','p_domain'],save_session_type_choice:['p_label','p_duration'],create_context_session:['p_child','p_provider','p_start','p_end','p_type','p_location','p_tags','p_operation']}
       if(!Object.hasOwn(args,name))throw new Error('Unexpected RPC '+name)
       calls.push({name,body})
       if(name==='save_reviewed_schedule'&&body.p_action==='create_session')calls.push({name:'create_scheduled_context_session',body:body.p_payload})
       if((name==='create_scheduled_context_session'||(name==='save_reviewed_schedule'&&body.p_action==='create_session'&&body.p_review))&&failSessionBefore){failSessionBefore=false;return route.fulfill({status:503,json:{message:'Synthetic pre-commit interruption'}})}
+      if(name==='admin_daily_checklist'&&failChecklist){failChecklist=false;return route.fulfill({status:503,json:{message:'Synthetic checklist unavailable'}})}
       if(name==='attendance_activation'&&failReadiness){failReadiness=false;return route.fulfill({status:503,json:{message:'Synthetic readiness unavailable'}})}
       if(name==='attendance_mutate'&&failMutation){failMutation=false;return route.fulfill({status:503,json:{message:'Synthetic interrupted attendance save'}})}
       const keys=args[name];data=(await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) value`,keys.map(key=>body[key]??null))).rows[0].value
@@ -58,6 +62,40 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    });return queue
   })
   page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message))
+  await page.goto(base+'/dashboard')
+  const checklist=page.getByRole('dialog',{name:'Today’s checklist'})
+  const checklistTrigger=page.getByRole('button',{name:'Today’s checklist'})
+  await checklist.waitFor({timeout:90000})
+  await checklist.getByText('No tasks recorded for today.').waitFor()
+  await checklist.getByRole('button',{name:'Acknowledge review'}).waitFor()
+  assert.equal(await checklist.getByRole('button',{name:'Not now'}).evaluate(button=>button===document.activeElement),true)
+  await page.keyboard.press('Escape')
+  await checklist.waitFor({state:'hidden'})
+  assert.equal(await checklistTrigger.evaluate(button=>button===document.activeElement),true)
+  await page.reload()
+  await checklistTrigger.waitFor()
+  assert.equal(await checklist.count(),0,'reload on the same day does not auto-open')
+  await page.setViewportSize({width:320,height:640})
+  failChecklist=true
+  await checklistTrigger.click()
+  await checklist.getByRole('alert').getByText('Unable to verify today’s checklist.').waitFor()
+  assert.equal(await checklist.getByText('No tasks recorded for today.').count(),0)
+  await checklist.getByRole('button',{name:'Try again'}).click()
+  await checklist.getByText('No tasks recorded for today.').waitFor()
+  assert.equal(await checklist.evaluate(node=>node.scrollWidth<=node.clientWidth&&node.getBoundingClientRect().right<=innerWidth),true)
+  await checklist.getByRole('button',{name:'Not now'}).click()
+  await checklistTrigger.click()
+  await checklist.getByRole('link',{name:'Open attendance'}).click()
+  await page.waitForURL('**/attendance')
+  await checklistTrigger.click()
+  await checklist.getByRole('button',{name:'Acknowledge review'}).click()
+  await checklist.getByText(/You acknowledged a review today/).waitFor()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
+  await checklist.waitFor({state:'hidden'})
+  await checklistTrigger.waitFor({state:'hidden'})
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'unlocked'})))
+  await checklistTrigger.waitFor()
+  await page.setViewportSize({width:1280,height:900})
   await page.goto(base+'/attendance');await page.getByRole('heading',{name:'Attendance',exact:true}).waitFor({timeout:90000})
   await page.getByRole('region',{name:'Attendance activation checklist'}).getByText(/My recorder readiness — Ready/).waitFor()
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))

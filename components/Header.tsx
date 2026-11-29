@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { useEffect, useState, type ReactNode } from "react"
 import { supabase } from "@/lib/supabase"
 import { BranchSelector } from "@/components/BranchProvider"
+import AdminDailyChecklist from "@/components/AdminDailyChecklist"
 
 export default function Header({ navigation }: { navigation: ReactNode }) {
   const [fullName, setFullName] = useState("User")
@@ -32,6 +33,7 @@ export default function Header({ navigation }: { navigation: ReactNode }) {
       </div>
       {pathname === "/dashboard" && <p className="hidden min-w-0 flex-1 truncate px-4 text-sm text-gray-600 sm:block">Welcome back, {fullName === "User" ? "there" : fullName.trim().split(/\s+/)[0]}</p>}
       <div className="flex min-w-0 items-center justify-end gap-2 sm:gap-3">
+        <AdminDailyChecklist />
         <BranchSelector />
         <Link href="/profile" aria-label={`My profile: ${fullName}`} title="My profile"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-pink-300 to-purple-300 font-bold text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2">
