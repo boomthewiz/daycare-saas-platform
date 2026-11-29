@@ -71,13 +71,14 @@ BEGIN
     WHERE daily.organization_id=org AND daily.user_id=actor AND daily.local_date=today;
   END IF;
   IF manage_tasks THEN
-    -- Match task_workspace's organization-local due date and its legacy date-only fallback.
+    -- Production recurrence uses generated_date. Older schemas lack batch_id entirely.
     SELECT jsonb_build_object('total',count(*),'pending',count(*) FILTER (WHERE t.completed IS NOT TRUE))
     INTO task_counts
     FROM public.tasks t
     WHERE t.organization_id=org AND (
-      (t.due_at >= (today::timestamp AT TIME ZONE tz) AND t.due_at < ((today+1)::timestamp AT TIME ZONE tz))
-      OR (t.due_at IS NULL AND t.generated_date=today)
+      CASE WHEN to_jsonb(t)->>'batch_id' IS NOT NULL THEN t.generated_date=today
+      ELSE (t.due_at >= (today::timestamp AT TIME ZONE tz) AND t.due_at < ((today+1)::timestamp AT TIME ZONE tz))
+        OR (t.due_at IS NULL AND t.generated_date=today) END
     );
   END IF;
   RETURN jsonb_build_object('date',today,'timezone',tz,'claimed',claimed,

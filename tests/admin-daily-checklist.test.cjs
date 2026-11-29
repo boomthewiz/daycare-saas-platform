@@ -44,6 +44,14 @@ test("daily checklist claims once, isolates personal reviews, and counts saved l
     assert.equal((await checklist()).attendance.reviewedAt, acknowledged.attendance.reviewedAt)
     assert.equal((await checklist("acknowledge_attendance", initial.date)).attendance.reviewedAt, acknowledged.attendance.reviewedAt)
     assert.deepEqual(acknowledged.tasks, initial.tasks)
+    await db.exec(`RESET ROLE;
+      ALTER TABLE public.tasks ADD COLUMN batch_id uuid;
+      UPDATE public.tasks SET batch_id='${ids.device}', generated_date=(now() AT TIME ZONE 'America/Chicago')::date
+        WHERE title='Starts tomorrow';
+      UPDATE public.tasks SET batch_id='${ids.device}', generated_date=(now() AT TIME ZONE 'America/Chicago')::date-1
+        WHERE title='Starts today';
+      SET ROLE authenticated;`)
+    assert.deepEqual((await checklist()).tasks, initial.tasks, "recurrence uses generated dates even when due dates differ")
     await assert.rejects(checklist("claim", null, ids.foreignOrg), { code: "42501" })
     await assert.rejects(db.query("SELECT * FROM rejoyce_security.admin_daily_checklist"), { code: "42501" })
 
