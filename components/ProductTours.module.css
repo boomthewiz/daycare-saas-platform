@@ -44,3 +44,8 @@
   .header { padding: .75rem 1.25rem; }
   .footer { padding-inline: 1.25rem; }
 }
+/* Keep third-party captions and controls reachable when a phone is rotated. */
+@media (max-height: 600px) {
+  .content { overflow-y: auto; overscroll-behavior: contain; }
+  .frame { min-height: 28rem; }
+}
