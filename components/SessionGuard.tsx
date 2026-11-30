@@ -9,7 +9,7 @@ import SubscriptionBanner from "@/components/SubscriptionBanner"
 
 const IDLE = 5 * 60 * 1000
 const HEARTBEAT = 60 * 1000
-const publicPaths = new Set(["/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
+const publicPaths = new Set(["/demo", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
 type Screen = DeviceState["state"] | "checking" | "offline"
 
 export default function SessionGuard({ children }: { children: React.ReactNode }) {
@@ -194,12 +194,12 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
     {covered && <main className="fixed inset-0 z-50 grid place-items-center bg-slate-50 p-6 overflow-auto">
       <section className="w-full max-w-sm rounded-3xl border border-slate-100 bg-white p-8 shadow-sm text-center" aria-label="Unlock ReJoyce">
         <p className="text-sm font-semibold text-teal-700 mb-3">ReJoyce</p>
-        <h1 className="text-2xl font-bold text-slate-800 mb-3">{screen === "full_login" ? "Sign in to continue" : screen === "inactive" ? "Account unavailable" : screen === "checking" || curtain ? "Checking your session…" : "Welcome back"}</h1>
+        <h1 className="text-2xl font-bold text-slate-800 mb-3">{screen === "full_login" ? "Sign in to continue" : screen === "inactive" ? "Account unavailable" : screen === "checking" || curtain ? "Checking your sessionΓÇª" : "Welcome back"}</h1>
         {screen === "locked" && !curtain && <form onSubmit={unlock}>
           <p className="text-slate-500 mb-6">Enter your PIN to pick up where you left off.</p>
           <label className="sr-only" htmlFor="unlock-pin">Four-digit PIN</label>
           <input id="unlock-pin" autoFocus type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,""))} className="w-full rounded-xl border p-4 text-center text-2xl tracking-widest" />
-          <button disabled={busy || pin.length !== 4} className="mt-4 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Unlock"}</button>
+          <button disabled={busy || pin.length !== 4} className="mt-4 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "CheckingΓÇª" : "Unlock"}</button>
           <a href="/login" target="_blank" rel="noopener noreferrer" className="block mt-4 w-full rounded-xl border border-teal-700 py-3 font-semibold text-teal-800">Full account sign-in</a><p className="mt-2 text-xs text-slate-500">Forgot your PIN or switching accounts? Sign in with email in a new tab. Keep this page open to preserve your work.</p>
         </form>}
         {screen === "full_login" && <><p className="text-slate-500 mb-5">For your security, please sign in again with an email code or password. This is required after 30 days, or seven days without using your PIN.</p><a href="/login" target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-teal-700 py-3 text-white">Continue to sign in</a><p className="mt-3 text-sm text-slate-500">Keep this page open to preserve your work.</p></>}
