@@ -1,4 +1,5 @@
 "use client"
+import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -26,7 +27,7 @@ export default function ClassesPage() {
  }, [load])
  const edit = (item: ActivityClass | null) => { setEditing(item); setName(item?.name || ""); setBranch(item?.branch_id || ""); setChildren(item?.child_ids || []); setStaff(item?.staff_ids || []); setActive(item?.active ?? true); setError(""); setNotice("") }
  return <div className="mx-auto max-w-5xl space-y-5">
-  <h1 className="rj-heading-1">Classes</h1>
+  <h1 className="rj-heading-1">Classes</h1><PlanLimitsNotice />
   <p>Build reusable child rosters and suggested staff for group activities. Classes organize scheduling; attendance is recorded separately.</p>
   {caps?.sessions && <Link href="/sessions?group=1" className="rj-button rj-button-primary mr-3">Schedule group activity</Link>}
   {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}

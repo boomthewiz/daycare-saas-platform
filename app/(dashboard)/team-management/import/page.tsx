@@ -1,4 +1,5 @@
 "use client"
+import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -9,6 +10,9 @@ import { usePortal } from "@/components/PortalProvider"
 import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
 import { clientFields, staffFields, importRoles, parseTable, normalizeHeader, importSources, suggestImportMapping, validateImportRows, invitationOutcome, csvReport, type ImportSource, type ImportKind, type ImportRow } from "@/lib/people-import"
 
+import { useSubscriptionAccess } from "@/lib/use-subscription-access"
+import { capacityWarning } from "@/lib/classroom-plan"
+
 type PreviewRow = ImportRow & { status: string; done?: boolean }
 function download(name: string, content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }))
@@ -17,6 +21,7 @@ function download(name: string, content: string) {
 }
 export default function PeopleImportPage() {
   const access = useSetupAccess(), branches = useBranches(), { terms, t } = usePortal()
+  const { access: subscription } = useSubscriptionAccess()
   const [method, setMethod] = useState("file")
   const [pasted, setPasted] = useState(""), [delimiter, setDelimiter] = useState<"," | "\t">("\t")
   const [kind, setKind] = useState<ImportKind>("clients")
@@ -51,6 +56,8 @@ export default function PeopleImportPage() {
     const rows = parseTable(contents, separator)
     mapSource(rows[0],source)
     setCsv(rows); setFileName(name)
+    const warning = capacityWarning(subscription?.classroomPlan, kind === "clients" ? "children" : "staff", Math.max(0, rows.length - 1))
+    if (warning) setMessage("This file may exceed your plan: " + warning + " Preview will exclude invalid and existing rows before checking again.")
   }
   function readPaste() {
     setError(""); setMessage(""); setCsv([]); setPreview([]); setFileName("")
@@ -81,6 +88,11 @@ export default function PeopleImportPage() {
       const keys = rows.filter(row => !row.error).map(row => kind === "clients" ? row.values.external_id : row.values.email)
       const existing = keys.length ? await supabase.from(kind === "clients" ? "clients" : "users").select(kind === "clients" ? "import_external_id" : "email").eq("organization_id", org.data).in(kind === "clients" ? "import_external_id" : "email", keys) : { data: [], error: null }
       if (existing.error) throw new Error(existing.error.message)
+      const planResult = await supabase.rpc("subscription_access", { p_session_id: null })
+      if (planResult.error) throw new Error("Unable to verify plan limits. Try again before importing.")
+      const newRows = rows.filter(row => !row.error && !(existing.data as unknown as Record<string,string>[] || []).some(item => kind === "clients" ? item.import_external_id === row.values.external_id : item.email?.toLowerCase() === row.values.email))
+      const warning = capacityWarning(planResult.data?.classroomPlan, kind === "clients" ? "children" : "staff", newRows.length)
+      if (warning) throw new Error(warning)
       previewOrganization.current = org.data
       const found = new Set((existing.data as unknown as Record<string, string>[] || []).map(item => kind === "clients" ? item.import_external_id : item.email?.toLowerCase()))
       setPreview(rows.map(row => ({ ...row, status: row.error || (found.has(kind === "clients" ? row.values.external_id : row.values.email) ? "Already exists — skipped" : "Ready"), done: !row.error && found.has(kind === "clients" ? row.values.external_id : row.values.email) })))
@@ -129,7 +141,7 @@ export default function PeopleImportPage() {
   }
   const template = kind === "clients" ? "external_id,first_name,last_name,preferred_name\r\nC-001,Sam,Example,Sam" : "full_name,email,role\r\nAlex Example,alex@example.invalid,teacher"
   return <div className="mx-auto max-w-5xl space-y-5">
-    <Link href="/team-management" className="underline">Back to People</Link><h1 className="rj-heading-1">Import people</h1>
+    <Link href="/team-management" className="underline">Back to People</Link><h1 className="rj-heading-1">Import people</h1><PlanLimitsNotice />
     <p>Choose CSV/spreadsheet, API, or SFTP. File imports support up to 100 people per batch with column mapping and a preview.</p>
     <fieldset disabled={busy} className="rj-card space-y-3 p-5"><legend className="font-semibold">Import method</legend>
       <label className="block">Method<select className="rj-input mt-1 w-full" value={method} onChange={event => { setMethod(event.target.value); reset(kind) }}><option value="file">CSV / spreadsheet</option><option value="api">API — not configured</option><option value="sftp">SFTP — not configured</option></select></label>

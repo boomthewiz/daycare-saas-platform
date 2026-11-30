@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { supabase } from "@/lib/supabase"
 
+import type { ClassroomPlan } from "@/lib/classroom-plan"
+
 export type SubscriptionAccess = {
+  classroomPlan?: ClassroomPlan | null
   managed: boolean; canWrite: boolean; canFinishSession: boolean; serverNow: string
   trialEndsAt?: string; paidThrough?: string | null; canManageBilling?: boolean; planVersion?: string
   supportGraceExpiresAt?: string | null
@@ -42,8 +45,8 @@ export function useSubscriptionAccess(sessionId?: string) {
     }
   }, [refresh])
   useEffect(() => {
-    if (!access?.managed || !access.canWrite) return
-    const deadline = Math.max(Date.parse(access.trialEndsAt || "") || 0, Date.parse(access.paidThrough || "") || 0,
+    if (!access?.managed || !access.canWrite || access.classroomPlan?.tier === "free") return
+    const deadline = access.classroomPlan?.tier === "paid" ? Date.parse(access.classroomPlan.paidUntil || "") : Math.max(Date.parse(access.trialEndsAt || "") || 0, Date.parse(access.paidThrough || "") || 0,
       Date.parse(access.supportGraceExpiresAt || "") || 0)
     const remaining = deadline - Date.parse(access.serverNow)
     if (!Number.isFinite(remaining)) return
