@@ -31,7 +31,7 @@ export default function RootLayout({
       className={`${fredoka.variable} ${nunito.variable}`}
     >
       <head>
-        {/* ≡ƒô▒ Progressive Web App */}
+        {/* 📱 Progressive Web App */}
         <link rel="manifest" href="/manifest.json" />
 
         <meta
