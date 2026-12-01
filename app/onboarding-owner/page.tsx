@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 
-
 export default function OwnerOnboardingPage() {
  const [available,setAvailable]=useState<boolean|null>(null)
  const [needsVerification,setNeedsVerification]=useState(false)
@@ -61,8 +60,8 @@ export default function OwnerOnboardingPage() {
  if(available!==true)return <main className="min-h-screen bg-slate-50 px-4 py-10"><section className="mx-auto max-w-xl rounded-3xl border bg-white p-9"><h1 className="text-3xl font-bold">Create your organization</h1><p role="status" className="mt-4">{available===null?"Checking signup availability…":"Organization signup is not available yet. Please check back later."}</p><Link href="/login" className="mt-6 inline-block text-teal-800 underline">Sign in to an existing account</Link></section></main>
  return <main className="min-h-screen bg-slate-50 px-4 py-10"><section className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-6 sm:p-9 shadow-sm">
   <p className="font-semibold text-teal-700">ReJoyce</p><h1 className="mt-3 text-3xl font-bold text-slate-900">Create your organization</h1>
-  <p className="mt-3 text-slate-600">Childcare centers and schools can start free with one active classroom, 10 active children and two staff accounts, including the owner. No credit card required.</p>
-  <p className="mt-3 text-sm text-slate-600">Center costs $49 USD/month for up to five active classrooms, 50 active children and 10 staff accounts at one active location, plus meal review and service counts. You choose whether to subscribe.</p>
+  <p className="mt-3 text-slate-600">Childcare centers and schools can start free with one active location, one active classroom, 10 active children and two staff accounts, including the owner. No credit card required.</p>
+  <p className="mt-3 text-sm font-semibold text-slate-800">Paid access is coming soon.</p>
   <p className="mt-2 text-sm text-slate-600">Other organization types retain the separate service-provider offer: 30-day trial, then $79 USD/month including one provider plus $29 per additional provider. After that trial, records remain available to read.</p>
   <form className="mt-7 space-y-4" onSubmit={event=>{event.preventDefault();void perform(step==="email"?"send":step==="code"?"verify":"create")}}>
    {step==="email"&&<label className="block text-sm font-medium">Email address<input required type="email" autoComplete="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} disabled={busy} className="rj-input mt-2 w-full"/></label>}

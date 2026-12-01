@@ -19,10 +19,8 @@ export default function BillingPage() {
   <PlanLimitsNotice />
   {!access.canWrite && <FreeClassroomSelection refresh={refresh} />}
   <p>Free includes one active classroom, 10 active children, and two staff accounts including the owner. Roster import within these limits and ordinary classroom workflows remain available without a subscription.</p>
-  <p>Center: ${paidClassroomPlan.amountCents / 100} USD/month for up to five active classrooms, 50 active children and 10 staff accounts at one active location. Includes meal review and meal service counts.</p>
+  <p><strong>Paid access is coming soon.</strong> The planned Center plan is ${paidClassroomPlan.amountCents / 100} USD/month for up to five active classrooms, 50 active children and 10 staff accounts at one active location. It includes meal review and meal service counts.</p>
   <p>Historical records are preserved when capacity changes. No automatic charge or automatic paid trial is started.</p>
-  <p role="status">Self-service upgrades are not available yet. Contact support@rejoyceapp.com to activate the Center plan. No payment has been taken.</p>
-  <button disabled className="rj-button rj-button-primary">Upgrade unavailable</button>
  </section>
  return <section className="rj-card mx-auto max-w-2xl space-y-5 p-6">
   <h1 className="rj-heading-1">Organization subscription</h1>
