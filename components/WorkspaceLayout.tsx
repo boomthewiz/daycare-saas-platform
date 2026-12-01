@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getPinStatus } from "@/lib/pin-status"
 import WorkspaceNavigation from "@/components/WorkspaceNavigation"
+import ProductTours from "@/components/ProductTours"
 
 import { BranchProvider } from "@/components/BranchProvider"
 import { SubscriptionWriteProvider } from "@/components/SubscriptionWriteControls"
@@ -73,7 +74,7 @@ export default function WorkspaceLayout({
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
         <main className="min-w-0 flex-1 p-3 sm:p-6">
-          <SubscriptionWriteProvider><AccessHelp />{children}</SubscriptionWriteProvider>
+          <SubscriptionWriteProvider><AccessHelp /><ProductTours compact />{children}</SubscriptionWriteProvider>
         </main>
       </WorkspaceNavigation>
     </div>

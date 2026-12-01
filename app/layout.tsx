@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Fredoka, Nunito } from "next/font/google"
 import "./globals.css"
 import SessionGuard from "@/components/SessionGuard"
+import { isDemoEnvironment } from "@/lib/demo-environment"
 
 const fredoka = Fredoka({
   subsets: ["latin"],
@@ -16,6 +17,7 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: "ReJoyce",
   description: "Mobile-first care workflow software",
+  ...(isDemoEnvironment ? { robots: { index: false, follow: false } } : {}),
 }
 
 export default function RootLayout({
@@ -54,6 +56,7 @@ export default function RootLayout({
       </head>
 
       <body>
+        {isDemoEnvironment && <aside className="bg-amber-100 px-4 py-2 text-center text-sm font-bold text-amber-950">Fictional demo workspace. Do not enter real child, family or staff information. <a className="underline" href="https://www.rejoyceapp.com">Go to ReJoyce</a></aside>}
         <SessionGuard>{children}</SessionGuard>
       </body>
     </html>
