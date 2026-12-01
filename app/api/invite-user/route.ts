@@ -509,6 +509,8 @@ export async function POST(
     // 6. Invite brand-new Auth user
     // =====================================================
 
+    const { error: seatError } = await supabaseAdmin.rpc("reserve_classroom_staff_seat", { p_user_id: callerId, p_email: email })
+    if (seatError) return NextResponse.json({ error: seatError.code === "P4021" ? seatError.message : "Unable to verify staff capacity. Try again before inviting." }, { status: seatError.code === "P4021" ? 409 : 503 })
     const reservation = await reserveInvitation(supabaseAdmin, email)
     if (!reservation.ok) {
       return NextResponse.json(reservation.body, {

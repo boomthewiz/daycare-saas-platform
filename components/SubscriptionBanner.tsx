@@ -16,6 +16,11 @@ export default function SubscriptionBanner() {
   // This informational banner only renders verified subscription details.
   // Access failures remain available to permission-sensitive screens.
   if (!access?.managed) return null
+  if (access.classroomPlan) return <aside className="border-b border-teal-200 bg-teal-50 p-3 text-sm text-teal-950" aria-label="Organization access">
+    {access.classroomPlan.tier === "free" ? "Free classroom: 1 active classroom, 10 active children, 2 staff accounts including the owner." : "Paid classroom capacity is active."}
+    {!access.canWrite && " Editing is paused until the owner selects records within Free limits."}
+    {access.canManageBilling && <> <Link href="/billing" className="font-semibold underline">View plan and limits</Link></>}
+  </aside>
   const trialActive = !!access.trialEndsAt && Date.parse(access.trialEndsAt) > Date.parse(access.serverNow)
   const graceActive = access.canWrite && !!access.supportGraceExpiresAt && Date.parse(access.supportGraceExpiresAt) > Date.parse(access.serverNow)
     && !(access.paidThrough && Date.parse(access.paidThrough) > Date.parse(access.serverNow)) && !trialActive

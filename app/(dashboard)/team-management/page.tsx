@@ -1,4 +1,5 @@
 "use client"
+import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 
 import { usePortal } from "@/components/PortalProvider"
 
@@ -352,7 +353,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
 
             <h1 className="rj-heading-1 mt-1">
               People
-            </h1>
+            </h1><PlanLimitsNotice />
 
             <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">{t("Manage clients and the team members who deliver their services.")}</p>
           </div>

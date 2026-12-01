@@ -173,7 +173,7 @@ export default function LoginPage() {
         <button type="button" disabled={busy} onClick={swapMethod} className="text-teal-800 underline">{method === "email" ? "Use password instead" : "Use email code instead"}</button>
         {method === "password" && <button type="button" disabled={busy} onClick={() => { swapMethod(); setRecovery(true) }} className="text-slate-600 underline">Forgot password or haven’t set one up?</button>}
       </div>
-      <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="inline-block mt-2 font-semibold text-teal-800 underline">Create an organization — 30 days free</Link></div>
+      <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="inline-block mt-2 font-semibold text-teal-800 underline">Create an organization - explore free classroom access</Link></div>
     </section>
     <style jsx>{`
       @property --rejoyce-login-angle {

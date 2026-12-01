@@ -1,11 +1,15 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { csvCell } from "@/lib/operational-reports"
 import { supabase } from "@/lib/supabase"
 import { civilCandidates, zonedCivil, zonedLabel } from "@/lib/scheduling-timezone"
 import { mealSlots, outcomeLabels, type MealContext, type MealDay, type MealPlan, type MealRecord, type MealResult, type Outcome, type RosterChild } from "@/lib/meal-attendance"
+
+import Link from "next/link"
+import { useSubscriptionAccess } from "@/lib/use-subscription-access"
+const PaidMeals = createContext(false)
 
 const button = "rj-button rj-button-secondary min-h-12"
 const primary = "rj-button rj-button-primary min-h-12"
@@ -37,14 +41,17 @@ function mealCommand(type: string, id: string | null, version: number, action: s
 
 export default function MealsWorkspace() {
   const { data: caps, loading, error, refresh } = useEffectiveCapabilities()
-  return <div className="mx-auto max-w-6xl space-y-4">
+  const { access: subscription } = useSubscriptionAccess()
+  const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
+  return <PaidMeals.Provider value={paid}><div className="mx-auto max-w-6xl space-y-4">
     <h1 className="rj-heading-1">Meals</h1>
+    {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
       caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId])}
         organizationId={caps.organizationId} userId={caps.userId} /> :
       <p>Ask your organization owner for access to record or review meals.</p>}
-  </div>
+  </div></PaidMeals.Provider>
 }
 
 function MealWorkspace({ organizationId, userId }: Scope) {
@@ -228,6 +235,7 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
 }
 
 function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refreshDay: () => void }) {
+  const paid = useContext(PaidMeals)
   const [record, setRecord] = useState<MealRecord | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -315,7 +323,7 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
       </ul>
     </details>}
     {record.serviceDetails && <MealOtherCounts key={record.version} record={record} busy={busy} save={save} />}
-    {record.canReview && record.canWrite && !record.reviewCurrent &&
+    {paid && record.canReview && record.canWrite && !record.reviewCurrent &&
       <MealReview key={record.reviewToken} disabled={busy || missing > 0 || staleRoster}
         save={note => save(() => mealCommand("record", id, record.version, "review", { token: record.reviewToken, note }))} />}
   </section>
@@ -367,7 +375,8 @@ function MealOtherCounts({ record, busy, save }: {
 }) {
   const [staff, setStaff] = useState(String(record.serviceDetails?.program_staff_meals ?? ""))
   const [nonProgram, setNonProgram] = useState(String(record.serviceDetails?.non_program_meals ?? ""))
-  const canEdit = record.canRecord && record.canWrite
+  const paid = useContext(PaidMeals)
+  const canEdit = record.canRecord && record.canWrite && paid
   return <form className="rj-card space-y-3 p-4" onSubmit={event => {
     event.preventDefault()
     if (canEdit) void save(() => mealRequest("set_meal_service_counts", {
@@ -375,7 +384,7 @@ function MealOtherCounts({ record, busy, save }: {
       p_non_program: nonProgram === "" ? null : Number(nonProgram),
     }))
   }}>
-    <h3 className="rj-heading-3">Staff and non-program meals</h3>
+    <h3 className="rj-heading-3">Staff and non-program meals{!paid && " — Center plan required"}</h3>
     <p className="text-sm">Enter 0 if none were served. Leave the field blank if the count is unknown.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label>Program staff meals<input className="rj-input" type="number" inputMode="numeric" min={0} max={10000} step={1}
