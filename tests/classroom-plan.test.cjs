@@ -83,3 +83,41 @@ test('downgrade pauses editing until the owner deliberately selects free capacit
   await assert.rejects(db.query('SELECT public.select_free_classroom($1,NULL,$2,$3)',[ids.north,[ids.client],[]]),/owner required/);
  }finally{await db.close()}
 });
+
+test('Stripe checkout binds one interval, payment is idempotent, and cancellation preserves paid time',async()=>{
+ const db=await fixture();try{
+  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261203230722_stripe_classroom_billing.sql'),'utf8'));
+  const value=async(sql,args=[]) => (await db.query(sql,args)).rows[0].v;
+  const reserve=interval=>value("SELECT public.stripe_classroom_checkout($1,'reserve',NULL,$2) v",[ids.org,interval]);
+  const attach=(action,attempt,id)=>value("SELECT public.stripe_classroom_checkout($1,$2,$3,$4) v",[ids.org,action,attempt,id]);
+  const event=(attempt,key,kind,date=null,customer='cus_fixture')=>value("SELECT public.stripe_classroom_event($1,$2,'sub_fixture',$3,$4,'object_fixture',$5) v",[customer,attempt,key,kind,date]);
+  const tier=async()=>(await value('SELECT rejoyce_security.classroom_plan_state($1) v',[ids.org])).tier;
+  await db.exec('SET ROLE service_role');
+  assert.equal(await reserve('year'),null,'legacy terms remain untouched');
+  await db.exec('RESET ROLE');
+  await db.query('INSERT INTO rejoyce_security.classroom_plans(organization_id) VALUES($1)',[ids.org]);
+  await actor(db);
+  await assert.rejects(reserve('year'),/permission denied/);
+  await db.exec('RESET ROLE; SET ROLE service_role');
+  const a=await reserve('year');
+  assert.equal(a.interval,'year');
+  assert.equal((await reserve('month')).attempt,a.attempt,'no parallel monthly checkout');
+  assert.equal((await attach('customer',a.attempt,'cus_fixture')).customer,'cus_fixture');
+  assert.equal(await attach('customer',a.attempt,'cus_other'),null);
+  assert.equal(await event(a.attempt,'evt_wrong_customer','paid','2090-01-01T00:00:00Z','cus_other'),'unmapped');
+  assert.equal(await event(randomUUID(),'evt_wrong_attempt','paid','2090-01-01T00:00:00Z'),'stale');
+  assert.equal(await event(a.attempt,'evt_failed','payment_failed'),'applied');
+  await db.exec('RESET ROLE');assert.equal(await tier(),'free');await db.exec('SET ROLE service_role');
+  assert.equal(await event(a.attempt,'evt_paid','paid','2089-01-01T00:00:00Z'),'applied');
+  assert.equal(await event(a.attempt,'evt_paid','paid','2099-01-01T00:00:00Z'),'duplicate');
+  assert.equal(await event(a.attempt,'evt_renewal','paid','2090-01-01T00:00:00Z'),'applied');
+  assert.equal(await event(a.attempt,'evt_older','paid','2089-01-01T00:00:00Z'),'applied');
+  assert.equal(await event(a.attempt,'evt_cancel','deleted'),'applied');
+  assert.equal(await event(a.attempt,'evt_late_update','changed'),'stale');
+  assert.equal(await event(a.attempt,'evt_risk','risk'),'applied');
+  await db.exec('RESET ROLE');
+  const state=await value('SELECT rejoyce_security.classroom_plan_state($1) v',[ids.org]);
+  assert.equal(state.tier,'paid');
+  assert.equal(new Date(state.paidUntil).toISOString(),'2090-01-01T00:00:00.000Z');
+ }finally{await db.close()}
+});

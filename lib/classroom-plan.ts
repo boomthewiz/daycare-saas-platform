@@ -1,4 +1,5 @@
 export const paidClassroomPlan = Object.freeze({ name: "Center", amountCents: 4900, currency: "USD", interval: "month", classrooms: 5, children: 50, staff: 10, locations: 1 } as const)
+export const centerAnnualAmountCents = 49900
 export const freeClassroomPlan = Object.freeze({ classrooms: 1, children: 10, staff: 2, locations: 1, ownerIncluded: true } as const)
 export type ClassroomPlan = {
  tier: "free" | "paid"; paidUntil: string | null

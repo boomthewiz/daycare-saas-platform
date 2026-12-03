@@ -1,0 +1,188 @@
+import Stripe from "stripe"
+import { createHash } from "node:crypto"
+import { centerAnnualAmountCents, paidClassroomPlan } from "@/lib/classroom-plan"
+import { isDemoEnvironment } from "@/lib/demo-environment"
+import { requireUnlocked } from "@/lib/device-session-server"
+import { supabaseAdmin } from "@/lib/supabase-admin"
+
+const SOURCE = "rejoyce_center_v1"
+export type BillingInterval = "month" | "year"
+const pricing = {month:{amount:paidClassroomPlan.amountCents},year:{amount:centerAnnualAmountCents}} as const
+export const privateBillingHeaders = { "Cache-Control": "private, no-store" }
+export const stripeBillingEvents = [
+  "checkout.session.completed", "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed", "checkout.session.expired",
+  "invoice.paid", "invoice.payment_failed",
+  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
+  "charge.refunded", "charge.dispute.created", "radar.early_fraud_warning.created",
+] as const
+
+export class BillingError extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
+export function billingConfig() {
+  if (isDemoEnvironment) return null
+  const key = process.env.STRIPE_SECRET_KEY
+  const secret = process.env.STRIPE_WEBHOOK_SECRET
+  const month = process.env.STRIPE_CENTER_MONTHLY_PRICE_ID
+  const year = process.env.STRIPE_CENTER_ANNUAL_PRICE_ID
+  const portalId = process.env.STRIPE_CENTER_PORTAL_CONFIG_ID
+  const scope = process.env.REJOYCE_STRIPE_MODE
+  const site = process.env.REJOYCE_STRIPE_RETURN_ORIGIN
+  if (!key || !secret?.startsWith("whsec_") || !month?.startsWith("price_") || !year?.startsWith("price_") || month === year ||
+      !portalId?.startsWith("bpc_") || !site || (scope !== "test" && scope !== "live")) return null
+  const live = scope === "live"
+  const productionDatabase = "https://lvtabzfkajgicjfexvxx.supabase.co"
+  if ((process.env.NEXT_PUBLIC_SUPABASE_URL === productionDatabase) !== live) return null
+  if (!live && site === "https://www.rejoyceapp.com") return null
+  if (!new RegExp("^(?:rk|sk)_" + scope + "_").test(key)) return null
+  const url = new URL(site)
+  if (url.origin !== site || url.protocol !== "https:" || (live && site !== "https://www.rejoyceapp.com")) return null
+  return { stripe: new Stripe(key, { maxNetworkRetries: 2, timeout: 10_000 }),
+    live, secret, priceIds:{month,year}, portalId, site, open: process.env.REJOYCE_CHECKOUT_ENABLED === "true" }
+}
+type Config = NonNullable<ReturnType<typeof billingConfig>>
+type Account = {
+  customer: string | null; attempt: string | null; attemptedAt: string | null
+  interval: BillingInterval | null; session: string | null; subscription: string | null; terminal: boolean
+}
+export async function ownerOrganization(request: Request, config: Config): Promise<string> {
+  if (request.method === "POST" && request.headers.get("origin") !== config.site) throw new BillingError("Request origin is not allowed.", 403)
+  const identity = await requireUnlocked(request)
+  if (!identity) throw new BillingError("Sign in and unlock to manage billing.", 401)
+  const { data: user, error: userError } = await supabaseAdmin.from("users")
+    .select("role, status, organization_id").eq("id", identity.user.id).maybeSingle()
+  if (userError) throw new Error("Owner lookup failed")
+  if (user?.role !== "owner" || user.status !== "active" || !user.organization_id) throw new BillingError("Only the organization owner can manage billing.", 403)
+  return user.organization_id
+}
+export async function billingAccount(org: string, action: "reserve"|"status"|"customer"|"session", attempt?: string, value?: string) {
+  const { data, error } = await supabaseAdmin.rpc("stripe_classroom_checkout", {
+    p_org: org, p_action: action, p_attempt: attempt ?? null, p_value: value ?? null,
+  })
+  if (error) throw new Error("Billing state unavailable")
+  return data as Account | null
+}
+export async function beginCheckout(org: string, c: Config, interval: BillingInterval) {
+  const priceId = c.priceIds[interval]
+  const price = await c.stripe.prices.retrieve(priceId)
+  if (!price.active || price.livemode !== c.live || price.currency !== paidClassroomPlan.currency.toLowerCase() ||
+      price.unit_amount !== pricing[interval].amount || price.recurring?.interval !== interval ||
+      price.recurring.interval_count !== 1 || price.recurring.usage_type !== "licensed") throw new Error("Center price misconfigured")
+  let a = await billingAccount(org, "reserve", undefined, interval)
+  if (!a?.attempt || !a.attemptedAt || a.subscription) throw new BillingError("Checkout is not available for this workspace. Review your plan or contact support.", 409)
+  if (a.interval !== interval) throw new BillingError("An earlier Checkout is pending for another billing interval. Finish it or wait for it to expire before switching.", 409)
+  const attempt = a.attempt
+  const started = Math.floor(Date.parse(a.attemptedAt) / 1000)
+  if (a.session) {
+    const s = await c.stripe.checkout.sessions.retrieve(a.session)
+    if (s.status === "open" && s.customer === a.customer && s.url) return s.url
+    throw new BillingError("Checkout is awaiting confirmation. Refresh billing shortly or contact support.", 409)
+  }
+  // Fixed request parameters allow safe retry after a Stripe response is lost.
+  // Refuse a late replay rather than create a second session past Stripe's idempotency window.
+  if (!Number.isFinite(started) || Date.now() / 1000 > started + 15 * 60) throw new BillingError("This checkout attempt needs review. Contact support before trying again.", 409)
+  if (!a.customer) {
+    const customer = await c.stripe.customers.create({ metadata: { source: SOURCE, workspace_id: org } },
+      { idempotencyKey: SOURCE + "_customer_" + attempt })
+    a = await billingAccount(org, "customer", attempt, customer.id)
+    if (!a?.customer) throw new Error("Could not bind Stripe customer")
+  }
+  const marker = { source: SOURCE, attempt_id: attempt }
+  const suffix = [...createHash("sha256").update(attempt).digest().subarray(0,8)].map(byte=>String.fromCharCode(97+byte%26)).join("")
+  const session = await c.stripe.checkout.sessions.create({
+    mode: "subscription", customer: a.customer, line_items: [{ price: priceId, quantity: 1 }],
+    subscription_data: { metadata: marker, billing_mode: { type: "flexible" } },
+    metadata: marker, integration_identifier: "rejoyce_center_" + suffix,
+    expires_at: started + 50 * 60,
+    success_url: c.site + "/billing?checkout=processing", cancel_url: c.site + "/billing",
+  }, { idempotencyKey: SOURCE + "_checkout_" + attempt })
+  if (!await billingAccount(org, "session", attempt, session.id) || !session.url) throw new Error("Could not record Stripe checkout")
+  return session.url
+}
+export async function openPortal(org: string, c: Config) {
+  const a = await billingAccount(org, "status")
+  if (!a?.customer || !a.subscription) throw new BillingError("There is no Stripe subscription for this workspace.", 409)
+  const configuration = await c.stripe.billingPortal.configurations.retrieve(c.portalId)
+  if (!configuration.active || configuration.livemode !== c.live ||
+      !configuration.features.subscription_cancel.enabled ||
+      configuration.features.subscription_cancel.mode !== "at_period_end" ||
+      configuration.features.subscription_update.enabled) throw new Error("Portal configuration misconfigured")
+  const session = await c.stripe.billingPortal.sessions.create({ customer: a.customer,configuration: c.portalId, return_url:c.site+"/billing" })
+  return session.url
+}
+
+function id(object: string | {id: string} | null | undefined) { return typeof object === "string" ? object : object?.id ?? null }
+function validAttempt(metadata: Stripe.Metadata | null | undefined) {
+  return metadata?.source === SOURCE && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(metadata.attempt_id ?? "") ? metadata.attempt_id : null
+}
+type Kind = "risk"|"expired"|"payment_failed"|"paid"|"deleted"|"changed"
+async function applyEvent(event: Stripe.Event, customer: string | null, attempt: string | null,
+  subscription: string | null, kind: Kind, object: string, until?: string) {
+  if (!customer || (!attempt && kind !== "risk")) return
+  const { error } = await supabaseAdmin.rpc("stripe_classroom_event", {
+    p_customer: customer,p_attempt: attempt,p_sub: subscription,p_event: event.id,p_kind: kind,
+    p_object: object,p_paid_until: until ?? null,
+  })
+  if (error) throw new Error("Billing event could not be applied")
+}
+async function applyInvoice(event: Stripe.Event, invoice: Stripe.Invoice, c: Config, paid: boolean) {
+  const detail = invoice.parent?.subscription_details
+  const subscription = id(detail?.subscription)
+  const attempt = validAttempt(detail?.metadata)
+  if (!attempt || !subscription) return
+  if (invoice.livemode !== c.live || invoice.currency !== "usd") throw new Error("Invoice environment mismatch")
+  if (!paid) return await applyEvent(event,id(invoice.customer),attempt,subscription,"payment_failed",invoice.id)
+  if (invoice.status !== "paid" || invoice.amount_paid <= 0 ||
+      !["subscription_create","subscription_cycle"].includes(invoice.billing_reason ?? "")) return
+  const lines = invoice.lines.has_more ? (await c.stripe.invoices.listLineItems(invoice.id,{ limit: 100 })).data : invoice.lines.data
+  const plan = lines.filter(line => {
+    const price = id(line.pricing?.price_details?.price)
+    const interval = price === c.priceIds.month ? "month" : price === c.priceIds.year ? "year" : null
+    return interval && line.parent?.subscription_item_details?.proration === false &&
+      line.quantity === 1 && line.currency === "usd" && line.amount >= pricing[interval].amount &&
+      invoice.amount_paid >= pricing[interval].amount
+  })
+  if (plan.length !== 1 || plan[0].period.end <= plan[0].period.start) return
+  return await applyEvent(event,id(invoice.customer),attempt,subscription,"paid",invoice.id,new Date(plan[0].period.end*1000).toISOString())
+}
+export async function processBillingEvent(event: Stripe.Event, c: Config) {
+  if (event.livemode !== c.live) throw new BillingError("Wrong Stripe environment.", 400)
+  switch (event.type) {
+    case "invoice.paid":
+    case "invoice.payment_failed":
+      return await applyInvoice(event,event.data.object,c,event.type === "invoice.paid")
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const s = event.data.object
+      const invoice = id(s.invoice)
+      if (s.mode === "subscription" && validAttempt(s.metadata) && s.payment_status === "paid" && invoice)
+        return await applyInvoice(event,await c.stripe.invoices.retrieve(invoice),c,true)
+      return
+    }
+    case "checkout.session.async_payment_failed":
+    case "checkout.session.expired": {
+      const s = event.data.object
+      const attempt = validAttempt(s.metadata), customer = id(s.customer)
+      if (event.type === "checkout.session.expired") return await applyEvent(event,customer,attempt,null,"expired",s.id)
+      return await applyEvent(event,customer,attempt,id(s.subscription),"payment_failed",s.id)
+    }
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
+      const s = event.data.object
+      const terminal = event.type === "customer.subscription.deleted" || ["canceled","incomplete_expired"].includes(s.status)
+      return await applyEvent(event,id(s.customer),validAttempt(s.metadata),s.id,terminal?"deleted":"changed",s.id)
+    }
+    case "charge.refunded":
+      return await applyEvent(event,id(event.data.object.customer),null,null,"risk",event.data.object.id)
+    case "charge.dispute.created":
+    case "radar.early_fraud_warning.created": {
+      const chargeId = id(event.data.object.charge)
+      if (chargeId) {
+        const charge = await c.stripe.charges.retrieve(chargeId)
+        return await applyEvent(event,id(charge.customer),null,null,"risk",event.data.object.id)
+      }
+    }
+  }
+}
