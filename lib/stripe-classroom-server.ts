@@ -6,8 +6,16 @@ import { requireUnlocked } from "@/lib/device-session-server"
 import { supabaseAdmin } from "@/lib/supabase-admin"
 
 const SOURCE = "rejoyce_center_v1"
+const TAX_POLICY = "stripe_address_v1"
 export type BillingInterval = "month" | "year"
 const pricing = {month:{amount:paidClassroomPlan.amountCents},year:{amount:centerAnnualAmountCents}} as const
+type TaxSetup = { productCode: string; registrationId: string; behavior: "inclusive" | "exclusive" }
+const taxUnavailable = () => new BillingError("Paid checkout is not available yet. Request paid access to let us know you're interested.", 503)
+export const centerCheckoutAddressOptions = {
+  automatic_tax: { enabled: true },
+  billing_address_collection: "required",
+  customer_update: { address: "auto" },
+} as const satisfies Pick<Stripe.Checkout.SessionCreateParams, "automatic_tax" | "billing_address_collection" | "customer_update">
 export const privateBillingHeaders = { "Cache-Control": "private, no-store" }
 export const stripeBillingEvents = [
   "checkout.session.completed", "checkout.session.async_payment_succeeded",
@@ -29,6 +37,12 @@ export function billingConfig() {
   const portalId = process.env.STRIPE_CENTER_PORTAL_CONFIG_ID
   const scope = process.env.REJOYCE_STRIPE_MODE
   const site = process.env.REJOYCE_STRIPE_RETURN_ORIGIN
+  const productCode = process.env.STRIPE_CENTER_PRODUCT_TAX_CODE
+  const registrationId = process.env.STRIPE_TEXAS_TAX_REGISTRATION_ID
+  const behavior = process.env.REJOYCE_CENTER_PRICE_TAX_BEHAVIOR
+  const tax: TaxSetup | null = productCode && /^txcd_[0-9]{8}$/.test(productCode) && productCode !== "txcd_00000000" &&
+    registrationId && /^taxreg_[A-Za-z0-9]+$/.test(registrationId) && (behavior === "inclusive" || behavior === "exclusive")
+      ? { productCode, registrationId, behavior } : null
   if (!key || !secret?.startsWith("whsec_") || !month?.startsWith("price_") || !year?.startsWith("price_") || month === year ||
       !portalId?.startsWith("bpc_") || !site || (scope !== "test" && scope !== "live")) return null
   const live = scope === "live"
@@ -39,15 +53,16 @@ export function billingConfig() {
   const url = new URL(site)
   if (url.origin !== site || url.protocol !== "https:" || (live && site !== "https://www.rejoyceapp.com")) return null
   return { stripe: new Stripe(key, { maxNetworkRetries: 2, timeout: 10_000 }),
-    live, secret, priceIds:{month,year}, portalId, site, open: process.env.REJOYCE_CHECKOUT_ENABLED === "true" }
+    live, secret, priceIds:{month,year}, portalId, site, tax, open: process.env.REJOYCE_CHECKOUT_ENABLED === "true" }
 }
 type Config = NonNullable<ReturnType<typeof billingConfig>>
 type Account = {
   customer: string | null; attempt: string | null; attemptedAt: string | null
   interval: BillingInterval | null; session: string | null; subscription: string | null; terminal: boolean
 }
-export async function ownerOrganization(request: Request, config: Config): Promise<string> {
-  if (request.method === "POST" && request.headers.get("origin") !== config.site) throw new BillingError("Request origin is not allowed.", 403)
+export async function ownerOrganization(request: Request, site?: string): Promise<string> {
+  if (isDemoEnvironment) throw new BillingError("Billing is not available in the demo.", 403)
+  if (request.method === "POST" && request.headers.get("origin") !== site) throw new BillingError("Request origin is not allowed.", 403)
   const identity = await requireUnlocked(request)
   if (!identity) throw new BillingError("Sign in and unlock to manage billing.", 401)
   const { data: user, error: userError } = await supabaseAdmin.from("users")
@@ -63,20 +78,51 @@ export async function billingAccount(org: string, action: "reserve"|"status"|"cu
   if (error) throw new Error("Billing state unavailable")
   return data as Account | null
 }
+export async function verifyCenterTaxSetup(c: Config) {
+  if (!c.open || !c.tax) throw taxUnavailable()
+  const { productCode, registrationId, behavior } = c.tax
+  const [settings,registration,monthly,annual] = await Promise.all([
+    c.stripe.tax.settings.retrieve(),
+    c.stripe.tax.registrations.retrieve(registrationId),
+    c.stripe.prices.retrieve(c.priceIds.month,{expand:["product"]}),
+    c.stripe.prices.retrieve(c.priceIds.year,{expand:["product"]}),
+  ]).catch(() => { throw taxUnavailable() })
+  const now = Date.now()/1000
+  if (settings.livemode !== c.live || settings.status !== "active" ||
+      registration.livemode !== c.live || registration.status !== "active" ||
+      registration.country !== "US" || registration.country_options.us?.state !== "TX" ||
+      registration.country_options.us.type !== "state_sales_tax" || registration.active_from > now ||
+      (registration.expires_at !== null && registration.expires_at <= now)) throw taxUnavailable()
+  function verifiedProduct(price: Stripe.Price, interval: BillingInterval) {
+    const product=price.product
+    if (!price.active || price.livemode !== c.live || price.currency !== paidClassroomPlan.currency.toLowerCase() ||
+        price.unit_amount !== pricing[interval].amount || price.recurring?.interval !== interval ||
+        price.recurring.interval_count !== 1 || price.recurring.usage_type !== "licensed" ||
+        price.tax_behavior !== behavior || typeof product === "string" ||
+        product.deleted || !product.active || product.livemode !== c.live || product.tax_code !== productCode) throw taxUnavailable()
+    return product.id
+  }
+  if (verifiedProduct(monthly,"month") !== verifiedProduct(annual,"year")) throw taxUnavailable()
+}
+
 export async function beginCheckout(org: string, c: Config, interval: BillingInterval) {
+  await verifyCenterTaxSetup(c)
   const priceId = c.priceIds[interval]
-  const price = await c.stripe.prices.retrieve(priceId)
-  if (!price.active || price.livemode !== c.live || price.currency !== paidClassroomPlan.currency.toLowerCase() ||
-      price.unit_amount !== pricing[interval].amount || price.recurring?.interval !== interval ||
-      price.recurring.interval_count !== 1 || price.recurring.usage_type !== "licensed") throw new Error("Center price misconfigured")
   let a = await billingAccount(org, "reserve", undefined, interval)
   if (!a?.attempt || !a.attemptedAt || a.subscription) throw new BillingError("Checkout is not available for this workspace. Review your plan or contact support.", 409)
   if (a.interval !== interval) throw new BillingError("An earlier Checkout is pending for another billing interval. Finish it or wait for it to expire before switching.", 409)
   const attempt = a.attempt
   const started = Math.floor(Date.parse(a.attemptedAt) / 1000)
+  if (a.customer) {
+    // Stripe gives a saved shipping address priority over billing for taxes.
+    // ReJoyce does not collect shipping for SaaS; review an unexpected override instead.
+    const customer = await c.stripe.customers.retrieve(a.customer)
+    if (customer.deleted || customer.shipping?.address) throw taxUnavailable()
+  }
   if (a.session) {
     const s = await c.stripe.checkout.sessions.retrieve(a.session)
-    if (s.status === "open" && s.customer === a.customer && s.url) return s.url
+    if (s.status === "open" && s.customer === a.customer && s.automatic_tax.enabled &&
+        s.billing_address_collection === "required" && s.metadata?.tax_policy === TAX_POLICY && s.url) return s.url
     throw new BillingError("Checkout is awaiting confirmation. Refresh billing shortly or contact support.", 409)
   }
   // Fixed request parameters allow safe retry after a Stripe response is lost.
@@ -93,7 +139,8 @@ export async function beginCheckout(org: string, c: Config, interval: BillingInt
   const session = await c.stripe.checkout.sessions.create({
     mode: "subscription", customer: a.customer, line_items: [{ price: priceId, quantity: 1 }],
     subscription_data: { metadata: marker, billing_mode: { type: "flexible" } },
-    metadata: marker, integration_identifier: "rejoyce_center_" + suffix,
+    ...centerCheckoutAddressOptions, adaptive_pricing: { enabled: false },
+    metadata: { ...marker, tax_policy: TAX_POLICY }, integration_identifier: "rejoyce_center_" + suffix,
     expires_at: started + 50 * 60,
     success_url: c.site + "/billing?checkout=processing", cancel_url: c.site + "/billing",
   }, { idempotencyKey: SOURCE + "_checkout_" + attempt })
@@ -140,7 +187,7 @@ async function applyInvoice(event: Stripe.Event, invoice: Stripe.Invoice, c: Con
     const price = id(line.pricing?.price_details?.price)
     const interval = price === c.priceIds.month ? "month" : price === c.priceIds.year ? "year" : null
     return interval && line.parent?.subscription_item_details?.proration === false &&
-      line.quantity === 1 && line.currency === "usd" && line.amount >= pricing[interval].amount &&
+      line.quantity === 1 && line.currency === "usd" && line.amount > 0 &&
       invoice.amount_paid >= pricing[interval].amount
   })
   if (plan.length !== 1 || plan[0].period.end <= plan[0].period.start) return

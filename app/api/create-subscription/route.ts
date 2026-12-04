@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { beginCheckout, billingAccount, billingConfig, BillingError, openPortal, ownerOrganization, privateBillingHeaders } from "@/lib/stripe-classroom-server"
+import { beginCheckout, billingAccount, billingConfig, BillingError, openPortal, ownerOrganization, privateBillingHeaders, verifyCenterTaxSetup } from "@/lib/stripe-classroom-server"
 
 export const runtime = "nodejs"
 const response = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateBillingHeaders })
@@ -9,18 +9,23 @@ const failure = (e: unknown) => e instanceof BillingError
 
 export async function GET(request: Request) {
   try {
+    const org = await ownerOrganization(request)
     const c = billingConfig()
-    if (!c) return response({checkout:false,portal:false})
-    const org = await ownerOrganization(request,c)
+    if (!c) return response({checkout:false,portal:false,canRequest:true})
     const account = await billingAccount(org,"status")
-    return response({checkout:c.open && (!account?.subscription || account.terminal),portal:!!account?.subscription && !account.terminal})
+    const portal = Boolean(account?.subscription && !account.terminal)
+    let checkout = false
+    if (c.open && !portal) {
+      try { await verifyCenterTaxSetup(c); checkout = true } catch { /* Fail closed and show the owner a manual request path. */ }
+    }
+    return response({checkout,portal,canRequest:!checkout && !portal})
   } catch (e) { return failure(e) }
 }
 export async function POST(request: Request) {
   try {
     const c = billingConfig()
     if (!c) return response({error:"Paid access is not available yet."},503)
-    const org = await ownerOrganization(request,c)
+    const org = await ownerOrganization(request,c.site)
     const action = new URL(request.url).searchParams.get("action")
     if (action === "portal") return response({url:await openPortal(org,c)})
     if (action !== "checkout") return response({error:"Unsupported billing action."},400)
