@@ -1,6 +1,6 @@
 import Stripe from "stripe"
 import { createHash } from "node:crypto"
-import { centerAnnualAmountCents, paidClassroomPlan } from "@/lib/classroom-plan"
+import { centerAnnualAmountCents, coreEarlyAnnualAmountCents, paidClassroomPlan } from "@/lib/classroom-plan"
 import { isDemoEnvironment } from "@/lib/demo-environment"
 import { requireUnlocked } from "@/lib/device-session-server"
 import { supabaseAdmin } from "@/lib/supabase-admin"
@@ -8,7 +8,12 @@ import { supabaseAdmin } from "@/lib/supabase-admin"
 const SOURCE = "rejoyce_center_v1"
 const TAX_POLICY = "stripe_address_v1"
 export type BillingInterval = "month" | "year"
-const pricing = {month:{amount:paidClassroomPlan.amountCents},year:{amount:centerAnnualAmountCents}} as const
+const pricing = {
+  month: { amount: paidClassroomPlan.amountCents, interval: "month" },
+  year: { amount: centerAnnualAmountCents, interval: "year" },
+  early_year: { amount: coreEarlyAnnualAmountCents, interval: "year" },
+} as const
+type PlanCode = keyof typeof pricing
 type TaxSetup = { productCode: string; registrationId: string; behavior: "inclusive" | "exclusive" }
 const taxUnavailable = () => new BillingError("Paid checkout is not available yet. Request paid access to let us know you're interested.", 503)
 export const centerCheckoutAddressOptions = {
@@ -34,6 +39,10 @@ export function billingConfig() {
   const secret = process.env.STRIPE_WEBHOOK_SECRET
   const month = process.env.STRIPE_CENTER_MONTHLY_PRICE_ID
   const year = process.env.STRIPE_CENTER_ANNUAL_PRICE_ID
+  const earlyYear = process.env.STRIPE_CORE_EARLY_ANNUAL_PRICE_ID
+  const earlyOfferCutoff = Date.parse(process.env.REJOYCE_CORE_EARLY_OFFER_CUTOFF ?? "")
+  const earlyOfferOpen = process.env.REJOYCE_CORE_EARLY_OFFER_ENABLED === "true"
+  const reviewedOrganizations = new Set((process.env.REJOYCE_CORE_TAX_REVIEWED_ORGS ?? "").split(",").map(id => id.trim()).filter(Boolean))
   const portalId = process.env.STRIPE_CENTER_PORTAL_CONFIG_ID
   const scope = process.env.REJOYCE_STRIPE_MODE
   const site = process.env.REJOYCE_STRIPE_RETURN_ORIGIN
@@ -45,6 +54,8 @@ export function billingConfig() {
       ? { productCode, registrationId, behavior } : null
   if (!key || !secret?.startsWith("whsec_") || !month?.startsWith("price_") || !year?.startsWith("price_") || month === year ||
       !portalId?.startsWith("bpc_") || !site || (scope !== "test" && scope !== "live")) return null
+  if ((earlyYear && (!earlyYear.startsWith("price_") || earlyYear === month || earlyYear === year)) ||
+      (earlyOfferOpen && (!earlyYear || !Number.isFinite(earlyOfferCutoff)))) return null
   const live = scope === "live"
   const productionDatabase = "https://lvtabzfkajgicjfexvxx.supabase.co"
   if ((process.env.NEXT_PUBLIC_SUPABASE_URL === productionDatabase) !== live) return null
@@ -53,12 +64,12 @@ export function billingConfig() {
   const url = new URL(site)
   if (url.origin !== site || url.protocol !== "https:" || (live && site !== "https://www.rejoyceapp.com")) return null
   return { stripe: new Stripe(key, { maxNetworkRetries: 2, timeout: 10_000 }),
-    live, secret, priceIds:{month,year}, portalId, site, tax, open: process.env.REJOYCE_CHECKOUT_ENABLED === "true" }
+    live, secret, priceIds:{month,year,early_year:earlyYear}, portalId, site, tax, earlyOfferCutoff, earlyOfferOpen, reviewedOrganizations, open: process.env.REJOYCE_CHECKOUT_ENABLED === "true" }
 }
 type Config = NonNullable<ReturnType<typeof billingConfig>>
 type Account = {
   customer: string | null; attempt: string | null; attemptedAt: string | null
-  interval: BillingInterval | null; session: string | null; subscription: string | null; terminal: boolean
+  interval: PlanCode | null; session: string | null; subscription: string | null; terminal: boolean
 }
 export async function ownerOrganization(request: Request, site?: string): Promise<string> {
   if (isDemoEnvironment) throw new BillingError("Billing is not available in the demo.", 403)
@@ -78,14 +89,29 @@ export async function billingAccount(org: string, action: "reserve"|"status"|"cu
   if (error) throw new Error("Billing state unavailable")
   return data as Account | null
 }
-export async function verifyCenterTaxSetup(c: Config) {
+export async function checkoutAnnualPlan(org: string, c: Config): Promise<"year" | "early_year"> {
+  if (!c.reviewedOrganizations.has(org)) throw taxUnavailable()
+  const account = await billingAccount(org, "status")
+  if (account?.attempt && !account.terminal && account.interval === "early_year") return "early_year"
+  if (account?.attempt && !account.terminal && account.interval === "year") return "year"
+  if (!c.earlyOfferOpen || !c.priceIds.early_year) return "year"
+  const { data, error } = await supabaseAdmin.from("organizations")
+    .select("created_at").eq("id", org).maybeSingle()
+  if (error || !data?.created_at) throw taxUnavailable()
+  return Date.parse(data.created_at) <= c.earlyOfferCutoff ? "early_year" : "year"
+}
+
+export async function verifyCenterTaxSetup(c: Config, plan: PlanCode = "year") {
   if (!c.open || !c.tax) throw taxUnavailable()
   const { productCode, registrationId, behavior } = c.tax
-  const [settings,registration,monthly,annual] = await Promise.all([
+  const [settings,registration,monthly,annual,earlyAnnual] = await Promise.all([
     c.stripe.tax.settings.retrieve(),
     c.stripe.tax.registrations.retrieve(registrationId),
     c.stripe.prices.retrieve(c.priceIds.month,{expand:["product"]}),
     c.stripe.prices.retrieve(c.priceIds.year,{expand:["product"]}),
+    plan === "early_year" && c.priceIds.early_year
+      ? c.stripe.prices.retrieve(c.priceIds.early_year,{expand:["product"]})
+      : null,
   ]).catch(() => { throw taxUnavailable() })
   const now = Date.now()/1000
   if (settings.livemode !== c.live || settings.status !== "active" ||
@@ -93,24 +119,32 @@ export async function verifyCenterTaxSetup(c: Config) {
       registration.country !== "US" || registration.country_options.us?.state !== "TX" ||
       registration.country_options.us.type !== "state_sales_tax" || registration.active_from > now ||
       (registration.expires_at !== null && registration.expires_at <= now)) throw taxUnavailable()
-  function verifiedProduct(price: Stripe.Price, interval: BillingInterval) {
+  function verifiedProduct(price: Stripe.Price, planCode: PlanCode) {
     const product=price.product
     if (!price.active || price.livemode !== c.live || price.currency !== paidClassroomPlan.currency.toLowerCase() ||
-        price.unit_amount !== pricing[interval].amount || price.recurring?.interval !== interval ||
+        price.unit_amount !== pricing[planCode].amount || price.recurring?.interval !== pricing[planCode].interval ||
         price.recurring.interval_count !== 1 || price.recurring.usage_type !== "licensed" ||
         price.tax_behavior !== behavior || typeof product === "string" ||
         product.deleted || !product.active || product.livemode !== c.live || product.tax_code !== productCode) throw taxUnavailable()
     return product.id
   }
-  if (verifiedProduct(monthly,"month") !== verifiedProduct(annual,"year")) throw taxUnavailable()
+  const productId = verifiedProduct(monthly, "month")
+  if (productId !== verifiedProduct(annual, "year") ||
+      (plan === "early_year" && (!earlyAnnual || productId !== verifiedProduct(earlyAnnual, plan)))) throw taxUnavailable()
 }
 
-export async function beginCheckout(org: string, c: Config, interval: BillingInterval) {
-  await verifyCenterTaxSetup(c)
-  const priceId = c.priceIds[interval]
-  let a = await billingAccount(org, "reserve", undefined, interval)
+export async function beginCheckout(org: string, c: Config, interval: BillingInterval, offeredEarlyPrice = false) {
+  const annualPlan = await checkoutAnnualPlan(org, c)
+  const plan = interval === "month" ? "month" : annualPlan
+  if (interval === "year" && offeredEarlyPrice !== (plan === "early_year")) {
+    throw new BillingError("The annual offer changed. Refresh Billing to see the current price before continuing.", 409)
+  }
+  await verifyCenterTaxSetup(c, plan)
+  const priceId = c.priceIds[plan]
+  if (!priceId) throw taxUnavailable()
+  let a = await billingAccount(org, "reserve", undefined, plan)
   if (!a?.attempt || !a.attemptedAt || a.subscription) throw new BillingError("Checkout is not available for this workspace. Review your plan or contact support.", 409)
-  if (a.interval !== interval) throw new BillingError("An earlier Checkout is pending for another billing interval. Finish it or wait for it to expire before switching.", 409)
+  if (a.interval !== plan) throw new BillingError("An earlier Checkout is pending for another billing interval. Finish it or wait for it to expire before switching.", 409)
   const attempt = a.attempt
   const started = Math.floor(Date.parse(a.attemptedAt) / 1000)
   if (a.customer) {
@@ -134,7 +168,7 @@ export async function beginCheckout(org: string, c: Config, interval: BillingInt
     a = await billingAccount(org, "customer", attempt, customer.id)
     if (!a?.customer) throw new Error("Could not bind Stripe customer")
   }
-  const marker = { source: SOURCE, attempt_id: attempt }
+  const marker = { source: SOURCE, attempt_id: attempt, plan_code: plan }
   const suffix = [...createHash("sha256").update(attempt).digest().subarray(0,8)].map(byte=>String.fromCharCode(97+byte%26)).join("")
   const session = await c.stripe.checkout.sessions.create({
     mode: "subscription", customer: a.customer, line_items: [{ price: priceId, quantity: 1 }],
@@ -154,6 +188,7 @@ export async function openPortal(org: string, c: Config) {
   if (!configuration.active || configuration.livemode !== c.live ||
       !configuration.features.subscription_cancel.enabled ||
       configuration.features.subscription_cancel.mode !== "at_period_end" ||
+      configuration.features.subscription_cancel.proration_behavior !== "none" ||
       configuration.features.subscription_update.enabled) throw new Error("Portal configuration misconfigured")
   const session = await c.stripe.billingPortal.sessions.create({ customer: a.customer,configuration: c.portalId, return_url:c.site+"/billing" })
   return session.url
@@ -185,10 +220,11 @@ async function applyInvoice(event: Stripe.Event, invoice: Stripe.Invoice, c: Con
   const lines = invoice.lines.has_more ? (await c.stripe.invoices.listLineItems(invoice.id,{ limit: 100 })).data : invoice.lines.data
   const plan = lines.filter(line => {
     const price = id(line.pricing?.price_details?.price)
-    const interval = price === c.priceIds.month ? "month" : price === c.priceIds.year ? "year" : null
-    return interval && line.parent?.subscription_item_details?.proration === false &&
-      line.quantity === 1 && line.currency === "usd" && line.amount > 0 &&
-      invoice.amount_paid >= pricing[interval].amount
+    const planCode = detail?.metadata?.plan_code
+    const expectedPlan = planCode === "month" || planCode === "year" || planCode === "early_year" ? planCode : null
+    return expectedPlan && price === c.priceIds[expectedPlan] && line.parent?.subscription_item_details?.proration === false &&
+      line.quantity === 1 && line.currency === "usd" && line.amount >= pricing[expectedPlan].amount &&
+      invoice.amount_paid >= pricing[expectedPlan].amount
   })
   if (plan.length !== 1 || plan[0].period.end <= plan[0].period.start) return
   return await applyEvent(event,id(invoice.customer),attempt,subscription,"paid",invoice.id,new Date(plan[0].period.end*1000).toISOString())

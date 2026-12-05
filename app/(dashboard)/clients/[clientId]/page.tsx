@@ -1,5 +1,6 @@
 "use client"
 
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { useClinicalProgramAccess } from "@/lib/use-clinical-program-access"
 import ChildActivityGroups from "@/components/ChildActivityGroups"
 import { usePortal } from "@/components/PortalProvider"
@@ -1166,11 +1167,11 @@ export default function ClientDetailPage() {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
-            <SubscriptionWriteControls><Link
+            <SubscriptionWriteControls><DeepFocusLink focus="schedule-form"
               href={`/sessions?client=${client.id}`}
               className="rj-button rj-button-primary"
             >
-              <CalendarDays size={19} />{t("Create Session")}</Link></SubscriptionWriteControls>
+              <CalendarDays size={19} />{t("Create Session")}</DeepFocusLink></SubscriptionWriteControls>
 
             <SubscriptionWriteControls><button
               type="button"
@@ -2294,11 +2295,11 @@ function SessionsTab({
           <p className="rj-caption mt-2">{t("Upcoming and completed services for this client.")}</p>
         </div>
 
-        <SubscriptionWriteControls><Link
+        <SubscriptionWriteControls><DeepFocusLink focus="schedule-form"
           href={`/sessions?client=${clientId}`}
           className="rj-button rj-button-primary"
         >
-          <Plus size={19} />{t("Create Session")}</Link></SubscriptionWriteControls>
+          <Plus size={19} />{t("Create Session")}</DeepFocusLink></SubscriptionWriteControls>
       </div>
 
       {sessions.length === 0 ? (

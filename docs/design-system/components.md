@@ -9,3 +9,7 @@ Text entries use the shared `.rj-input` treatment: a plain surface, rounded bord
 - Navigation, action-button, card and status icons remain appropriate outside entry fields.
 
 Verify empty, populated and disabled states at narrow mobile and desktop widths, keyboard focus and relevant native controls. `tests/form-fields.browser.cjs` covers the affected routes with synthetic data; `docs/form-field-cleanup-2026-10-20.md` records its coverage limits.
+
+### Workspace links to a specific item
+
+Use `DeepFocusLink` and a matching `deepFocusTarget` on a heading when a link has an unambiguous destination. For naturally focusable tabs or controls, give the active control `data-workspace-focus-target` without changing its tab order. Apply the target only after scoped access and data are ready. Keep normal route navigation as a normal link, and preserve any existing query parameters. If a checklist section covers multiple records, focus the group heading instead of choosing a record. The workspace waits for the target, moves keyboard focus, respects reduced motion, and does not override browser history restoration.

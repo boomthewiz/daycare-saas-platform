@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { beginCheckout, billingAccount, billingConfig, BillingError, openPortal, ownerOrganization, privateBillingHeaders, verifyCenterTaxSetup } from "@/lib/stripe-classroom-server"
+import { beginCheckout, billingAccount, billingConfig, checkoutAnnualPlan, BillingError, openPortal, ownerOrganization, privateBillingHeaders, verifyCenterTaxSetup } from "@/lib/stripe-classroom-server"
 
 export const runtime = "nodejs"
 const response = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateBillingHeaders })
@@ -15,10 +15,16 @@ export async function GET(request: Request) {
     const account = await billingAccount(org,"status")
     const portal = Boolean(account?.subscription && !account.terminal)
     let checkout = false
+    let earlyAnnual = false
     if (c.open && !portal) {
-      try { await verifyCenterTaxSetup(c); checkout = true } catch { /* Fail closed and show the owner a manual request path. */ }
+      try {
+        const annualPlan = await checkoutAnnualPlan(org, c)
+        await verifyCenterTaxSetup(c, annualPlan)
+        earlyAnnual = annualPlan === "early_year"
+        checkout = true
+      } catch { /* Fail closed and show the owner a manual request path. */ }
     }
-    return response({checkout,portal,canRequest:!checkout && !portal})
+    return response({checkout,portal,canRequest:!checkout && !portal,...(earlyAnnual ? {earlyAnnual} : {})})
   } catch (e) { return failure(e) }
 }
 export async function POST(request: Request) {
@@ -32,6 +38,6 @@ export async function POST(request: Request) {
     if (!c.open) return response({error:"Paid access is not available yet."},503)
     const interval = new URL(request.url).searchParams.get("interval")
     if (interval !== "month" && interval !== "year") return response({error:"Choose monthly or annual billing."},400)
-    return response({url:await beginCheckout(org,c,interval)})
+    return response({url:await beginCheckout(org,c,interval,new URL(request.url).searchParams.get("offer") === "early")})
   } catch (e) { return failure(e) }
 }

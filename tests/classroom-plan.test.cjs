@@ -114,10 +114,12 @@ test('Stripe checkout binds one interval, payment is idempotent, and cancellatio
   assert.equal(await event(a.attempt,'evt_older','paid','2089-01-01T00:00:00Z'),'applied');
   assert.equal(await event(a.attempt,'evt_cancel','deleted'),'applied');
   assert.equal(await event(a.attempt,'evt_late_update','changed'),'stale');
+  assert.equal(await event(a.attempt,'evt_late_paid','paid','2091-01-01T00:00:00Z'),'applied');
+  assert.equal(await event(a.attempt,'evt_late_paid','paid','2099-01-01T00:00:00Z'),'duplicate');
   assert.equal(await event(a.attempt,'evt_risk','risk'),'applied');
   await db.exec('RESET ROLE');
   const state=await value('SELECT rejoyce_security.classroom_plan_state($1) v',[ids.org]);
   assert.equal(state.tier,'paid');
-  assert.equal(new Date(state.paidUntil).toISOString(),'2090-01-01T00:00:00.000Z');
+  assert.equal(new Date(state.paidUntil).toISOString(),'2091-01-01T00:00:00.000Z');
  }finally{await db.close()}
 });

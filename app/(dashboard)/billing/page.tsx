@@ -19,7 +19,7 @@ export default function BillingPage() {
   <PlanLimitsNotice />
   {!access.canWrite && <FreeClassroomSelection refresh={refresh} />}
   <p>Free includes one active classroom, 10 active children, and two staff accounts including the owner. Roster import within these limits and ordinary classroom workflows remain available without a subscription.</p>
-  <p>Center supports up to five active classrooms, 50 active children and 10 staff accounts at one active location. It includes meal review and meal service counts.</p>
+  <p>Core supports up to five active classrooms, 50 active children and 10 staff accounts at one active location. It includes meal review and meal service counts.</p>
   {access.canManageBilling && <CenterBillingActions paid={access.classroomPlan.tier === "paid"} />}
   <p>Historical records are preserved when capacity changes. No automatic charge or automatic paid trial is started.</p>
  </section>

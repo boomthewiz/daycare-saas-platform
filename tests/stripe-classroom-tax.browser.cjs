@@ -21,7 +21,7 @@ async function run(){
       if(url.pathname==='/api/pin-status')return route.fulfill({json:{hasPin:true,resetRequired:false}})
       if(url.pathname==='/api/create-subscription'){
         if(request.method()!=='GET'){billingWrites++;return route.abort()}
-        return route.fulfill({json:{checkout:mode==='open',portal:false,canRequest:mode==='closed'}})
+        return route.fulfill({json:{checkout:mode==='open',portal:false,canRequest:mode==='closed',earlyAnnual:mode==='open'}})
       }
       return route.continue()
     }
@@ -42,13 +42,14 @@ async function run(){
   await page.getByRole('heading',{name:'Your classroom plan',exact:true}).waitFor()
   const requestAccess=page.getByRole('link',{name:'Request paid access',exact:true})
   await requestAccess.waitFor()
-  assert.equal(await requestAccess.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20Center%20paid%20access%20request')
+  assert.equal(await requestAccess.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20Core%20paid%20access%20request')
   assert.equal(await page.getByRole('button',{name:'Start annual billing'}).count(),0)
   assert.equal(billingWrites,0)
   mode='open'
   await page.reload()
   await page.getByRole('button',{name:'Start annual billing'}).waitFor()
   assert.equal(await requestAccess.count(),0)
+  await page.getByText('Limited-time offer: Get Core for $449/year').waitFor()
   await page.getByText('Stripe shows any applicable tax and your total before payment.').waitFor()
   assert.equal(billingWrites,0)
   console.log('Center browser check passed: owner fallback opens an unsent email link, disappears when checkout opens, and the page makes no payment requests on load.')

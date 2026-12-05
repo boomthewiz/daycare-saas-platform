@@ -47,3 +47,4 @@ jobs:
           node --require ./tests/setup.cjs tests/billing-recovery.browser.cjs
           node --require ./tests/setup.cjs tests/billing-recovery-review.browser.cjs
           node tests/stripe-classroom-tax.browser.cjs
+          node tests/request-center-access.browser.cjs

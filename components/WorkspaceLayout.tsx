@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getPinStatus } from "@/lib/pin-status"
 import WorkspaceNavigation from "@/components/WorkspaceNavigation"
@@ -12,6 +12,7 @@ import SchedulingTimezoneProvider from "@/components/SchedulingTimezoneProvider"
 import ServiceModelProvider from "@/components/ServiceModelProvider"
 import PortalProvider from "@/components/PortalProvider"
 import DailyScheduleProvider from "@/components/DailyScheduleProvider"
+import WorkspaceDeepFocus from "@/components/WorkspaceDeepFocus"
 import AccessHelp from "@/components/AccessHelp"
 import EffectiveCapabilitiesProvider from "@/components/EffectiveCapabilitiesProvider"
 
@@ -74,6 +75,7 @@ export default function WorkspaceLayout({
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
         <main className="min-w-0 flex-1 p-3 sm:p-6">
+          <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
           <SubscriptionWriteProvider><AccessHelp /><ProductTours compact />{children}</SubscriptionWriteProvider>
         </main>
       </WorkspaceNavigation>

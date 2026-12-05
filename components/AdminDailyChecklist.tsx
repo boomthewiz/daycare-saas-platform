@@ -1,10 +1,11 @@
 "use client"
 
 import { ClipboardCheck } from "lucide-react"
-import Link from "next/link"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { usePathname } from "next/navigation"
 import { useEffect, useId, useRef, useState } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
+import { taskFocusToken } from "@/lib/deep-focus"
 import { supabase } from "@/lib/supabase"
 
 type Checklist = {
@@ -13,7 +14,7 @@ type Checklist = {
   claimed: boolean
   validForMs: number | null
   attendance: { reviewedAt: string | null } | null
-  tasks: { total: number; pending: number } | null
+  tasks: { total: number; pending: number; target?: string } | null
   meals?: { planned: number; served: number; childServings: number; needsAttention: number } | null
 }
 
@@ -33,7 +34,22 @@ async function fetchChecklist(organizationId: string, userId: string, action: Ac
     p_organization: organizationId, p_user: userId, p_action: action, p_date: date,
   })
   if (error) throw error
-  return data as Checklist | null
+  const checklist = data as Checklist | null
+  // The summary can represent many items. Resolve a specific target only if
+  // the already-authorized Tasks workspace confirms one task on that date.
+  if (checklist?.date && checklist.tasks?.total === 1) {
+    try {
+      const { data: workspace, error: workspaceError } = await supabase.rpc("task_workspace", { p_date: checklist.date, p_page: 0 })
+      if (!workspaceError && workspace?.organizationId === organizationId && workspace?.userId === userId &&
+        workspace?.date === checklist.date && workspace.manager === true && workspace.hasMore === false &&
+        Array.isArray(workspace.rows) && workspace.rows.length === 1) {
+        return { ...checklist, tasks: { ...checklist.tasks, target: taskFocusToken(workspace.rows[0]?.id) ?? undefined } }
+      }
+    } catch {
+      // Leave the grouped link usable if the optional target cannot be resolved.
+    }
+  }
+  return checklist
 }
 
 function canAutoOpen() {
@@ -48,6 +64,8 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const generation = useRef(0)
+  const navigating = useRef(false)
+  const closeForNavigation = () => { navigating.current = true; dialog.current?.close() }
   const [eligible, setEligible] = useState(false)
   const [data, setData] = useState<Checklist | null>(null)
   const [error, setError] = useState(false)
@@ -137,7 +155,8 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
         if (dialog.current?.open) return
         generation.current++
         setBusy(false)
-        if (trigger.current?.getClientRects().length) trigger.current.focus()
+        if (!navigating.current && trigger.current?.getClientRects().length) trigger.current.focus()
+        navigating.current = false
       }}>
       <div className="space-y-4 p-4 sm:p-6">
         <header className="rounded-xl bg-teal-50 px-4 py-3">
@@ -155,7 +174,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
               <h3 className="font-semibold">Review today’s attendance</h3>
               <p className="text-sm">{data.attendance.reviewedAt ? "You acknowledged a review today. Check back as attendance changes." : "Personal reminder. Review check-ins and check-outs as they change throughout the day."}</p>
               <div className="flex flex-wrap gap-2">
-                <Link href="/attendance" className="rj-button rj-button-secondary" onClick={() => dialog.current?.close()}>Open attendance</Link>
+                <DeepFocusLink href="/attendance" focus="attendance-filters" className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>Open attendance</DeepFocusLink>
                 {!data.attendance.reviewedAt && <button type="button" className="rj-button rj-button-secondary"
                   onClick={() => void load("acknowledge_attendance")}>Acknowledge review</button>}
               </div>
@@ -164,14 +183,14 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
               <h3 className="font-semibold">Check today’s organization tasks</h3>
               <p className="text-sm">{data.tasks.total === 0 ? "No tasks recorded for today." :
                 `${data.tasks.pending} pending · ${data.tasks.total - data.tasks.pending} recorded complete`}</p>
-              <Link href="/tasks" className="rj-button rj-button-secondary" onClick={() => dialog.current?.close()}>Open tasks</Link>
+              <DeepFocusLink href={`/tasks?date=${encodeURIComponent(data.date)}`} focus={data.tasks.target ?? "task-list"} className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>{data.tasks.target ? "Open task" : "Open tasks"}</DeepFocusLink>
             </li>}
             {data.meals && <li className="space-y-2 rounded-xl border border-slate-200 p-3">
               <h3 className="font-semibold">Review today’s meals</h3>
               <p className="text-sm">{data.meals.planned === 0 ? "No meals recorded or planned in your branches today." :
                 `${data.meals.served} of ${data.meals.planned} servings recorded · ${data.meals.needsAttention} need attention`}</p>
               {data.meals.served > 0 && <p className="text-sm">{data.meals.childServings} recorded child servings</p>}
-              <Link href="/meals" className="rj-button rj-button-secondary" onClick={() => dialog.current?.close()}>Open meals</Link>
+              <DeepFocusLink href="/meals" focus="meal-services" className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>Open meals</DeepFocusLink>
             </li>}
           </ul>)}
         <div className="flex justify-end">

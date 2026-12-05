@@ -21,7 +21,7 @@ function fixture() {
     registration:{status:'active',livemode:false,country:'US',country_options:{us:{state:'TX',type:'state_sales_tax'}},active_from:now-1800,expires_at:null},
     customer:{id:'cus_fixture',shipping:null},
   }
-  const c={live:false,open:true,site:'https://fixture.invalid',
+  const c={reviewedOrganizations:new Set(['org']),live:false,open:true,site:'https://fixture.invalid',
     tax:{productCode:fakeCode,registrationId:'taxreg_fixture',behavior:'exclusive'},priceIds:{month:'month',year:'year'},
     stripe:{
       tax:{settings:{retrieve:async()=>records.settings},registrations:{retrieve:async()=>records.registration}},
@@ -31,10 +31,10 @@ function fixture() {
     },
   }
   const lib=load(source,{
-    '@/lib/classroom-plan':{centerAnnualAmountCents:49900,paidClassroomPlan:{amountCents:4900,currency:'USD'}},
+    '@/lib/classroom-plan':{centerAnnualAmountCents:49900,coreEarlyAnnualAmountCents:44900,paidClassroomPlan:{amountCents:4900,currency:'USD'}},
     '@/lib/demo-environment':{isDemoEnvironment:false},
     '@/lib/device-session-server':{},
-    '@/lib/supabase-admin':{supabaseAdmin:{rpc:async(_name,args)=>{calls.push({rpc:args.p_action});return {data:account}}}},
+    '@/lib/supabase-admin':{supabaseAdmin:{from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{created_at:'2026-12-01T00:00:00Z'}})})})}),rpc:async(_name,args)=>{if(args.p_action!=='status')calls.push({rpc:args.p_action});return {data:account}}}},
   })
   return {lib,c,calls,records,account}
 }
@@ -89,6 +89,7 @@ test('only verified owners receive the paid-access mail draft fallback on the bi
       ownerOrganization:async()=>{if(failOwner)throw new lib.BillingError('Only owners',403);return 'org'},
       billingConfig:()=>({open:checkoutOpen}),
       billingAccount:async()=>null,
+      checkoutAnnualPlan:async()=> 'year',
       verifyCenterTaxSetup:async()=>{verifyCalled++;if(!taxReady)throw new lib.BillingError('unavailable',503)},
     },
   })
@@ -100,4 +101,49 @@ test('only verified owners receive the paid-access mail draft fallback on the bi
   assert.deepEqual(await (await route.GET(request)).json(),{checkout:true,portal:false,canRequest:false})
   failOwner=true
   assert.equal((await route.GET(request)).status,403)
+})
+
+test('early annual pricing is derived from workspace creation date and never silently repriced',async()=>{
+  const {lib,c,calls,records,account}=fixture()
+  c.earlyOfferOpen=true
+  c.earlyOfferCutoff=Date.parse('2026-12-05T00:00:00Z')
+  c.priceIds.early_year='early'
+  c.stripe.prices.retrieve=async price=>price==='early'?{...records.annual,unit_amount:44900}:price==='year'?records.annual:records.monthly
+  account.interval=null
+  assert.equal(await lib.checkoutAnnualPlan('org',c),'early_year')
+  await assert.rejects(lib.beginCheckout('org',c,'year'),error=>error.status===409)
+  assert.equal(calls.length,0)
+  c.earlyOfferCutoff=Date.parse('2026-11-30T00:00:00Z')
+  assert.equal(await lib.checkoutAnnualPlan('org',c),'year')
+  c.earlyOfferCutoff=Date.parse('2026-12-05T00:00:00Z')
+  account.interval='early_year'
+  await lib.beginCheckout('org',c,'year',true)
+  const checkout=calls.find(call=>call.params).params
+  assert.equal(checkout.line_items[0].price,'early')
+  assert.equal(checkout.subscription_data.metadata.plan_code,'early_year')
+  c.earlyOfferOpen=false
+  assert.equal(await lib.checkoutAnnualPlan('org',c),'early_year','existing attempt keeps its quoted price')
+  account.terminal=true
+  assert.equal(await lib.checkoutAnnualPlan('org',c),'year','a canceled customer must rejoin at the available price')
+  c.reviewedOrganizations.clear()
+  await assert.rejects(lib.beginCheckout('org',c,'month'),error=>error.status===503)
+})
+
+test('early annual renewals fulfill at $449 even after the offer closes',async()=>{
+  const event={id:'evt_early',livemode:false,type:'invoice.paid',data:{object:{
+    id:'in_early',livemode:false,currency:'usd',status:'paid',amount_paid:44900,billing_reason:'subscription_cycle',
+    customer:'cus_fixture',parent:{subscription_details:{subscription:'sub_fixture',metadata:{
+      source:'rejoyce_center_v1',attempt_id:'11111111-1111-4111-8111-111111111111',plan_code:'early_year',
+    }}},
+    lines:{has_more:false,data:[{pricing:{price_details:{price:'early'}},parent:{subscription_item_details:{proration:false}},
+      quantity:1,currency:'usd',amount:44900,period:{start:1796463335,end:1827999335}}]},
+  }}}
+  const {calls,lib:server,c:config}=fixture()
+  config.earlyOfferOpen=false
+  config.priceIds.early_year='early'
+  await server.processBillingEvent(event,config)
+  assert.equal(calls.length,1)
+  event.data.object.lines.data[0].pricing.price_details.price='year'
+  await server.processBillingEvent(event,config)
+  assert.equal(calls.length,1,'a different Stripe price cannot fulfill the early annual invoice')
 })
