@@ -46,7 +46,7 @@ export default function MealsWorkspace() {
   const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
   return <PaidMeals.Provider value={paid}><div className="mx-auto max-w-6xl space-y-4">
     <h1 className="rj-heading-1">Meals</h1>
-    {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
+    {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Core unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
       caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId])}
@@ -385,7 +385,7 @@ function MealOtherCounts({ record, busy, save }: {
       p_non_program: nonProgram === "" ? null : Number(nonProgram),
     }))
   }}>
-    <h3 className="rj-heading-3">Staff and non-program meals{!paid && " — Center plan required"}</h3>
+    <h3 className="rj-heading-3">Staff and non-program meals{!paid && " — Core plan required"}</h3>
     <p className="text-sm">Enter 0 if none were served. Leave the field blank if the count is unknown.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label>Program staff meals<input className="rj-input" type="number" inputMode="numeric" min={0} max={10000} step={1}
