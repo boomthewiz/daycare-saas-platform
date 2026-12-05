@@ -849,6 +849,7 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
       <section className="rj-card p-2">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <OperationsTabButton
+            target="preferences-session-types"
             active={
               activeTab === "session-types"
             }
@@ -861,6 +862,7 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
           />
 
           <OperationsTabButton
+            target="preferences-locations"
             active={activeTab === "locations"}
             label="Branches"
             icon={MapPin}
@@ -871,6 +873,7 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
           />
 
           <OperationsTabButton
+            target="preferences-target-categories"
             active={
               activeTab ===
               "target-categories"
@@ -886,6 +889,7 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
           />
 
           <OperationsTabButton
+            target="preferences-terminology"
             active={
               activeTab === "terminology"
             }
@@ -1571,11 +1575,13 @@ function TerminologyPair({
 }
 
 function OperationsTabButton({
+  target,
   active,
   label,
   icon: Icon,
   onClick,
 }: {
+  target: string
   active: boolean
   label: string
   icon: typeof Settings2
@@ -1584,6 +1590,8 @@ function OperationsTabButton({
   return (
     <button
       type="button"
+      data-workspace-focus-target={active ? target : undefined}
+      aria-pressed={active}
       onClick={onClick}
       className={`flex min-h-14 items-center justify-center gap-3 rounded-[var(--rj-radius-md)] px-4 font-bold transition-colors ${
         active

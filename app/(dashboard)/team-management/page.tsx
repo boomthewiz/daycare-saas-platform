@@ -424,6 +424,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
       <section data-tour="people-tabs" className="rj-card p-2">
         <div className="grid grid-cols-2 gap-2">
           <TabButton
+            target="people-clients"
             active={activeTab === "clients"}
             label={t("Clients")}
             count={filteredClients.length}
@@ -433,6 +434,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
           />
 
           <TabButton
+            target="people-team"
             active={activeTab === "team"}
             label={t("Team Members")}
             count={filteredTeam.length}
@@ -679,6 +681,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
 }
 
 function TabButton({
+  target,
   active,
   label,
   count,
@@ -686,6 +689,7 @@ function TabButton({
   icon: Icon,
   onClick,
 }: {
+  target: string
   active: boolean
   label: string
   count: number
@@ -696,6 +700,8 @@ function TabButton({
   return (
     <button
       type="button"
+      data-workspace-focus-target={active ? target : undefined}
+      aria-pressed={active}
       onClick={onClick}
       className={`flex min-h-14 flex-wrap items-center justify-center gap-2 rounded-[var(--rj-radius-md)] px-3 py-2 font-bold ${
         active

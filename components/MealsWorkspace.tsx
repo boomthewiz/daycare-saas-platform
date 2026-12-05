@@ -1,4 +1,5 @@
 "use client"
+import { deepFocusTarget } from "@/lib/deep-focus"
 
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -131,7 +132,7 @@ function MealsForDay({ scope, classId, day, timezone }: { scope: Scope; classId:
   return <>
     <section className="rj-card space-y-3 p-4 sm:p-5" aria-label="Meal services">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="rj-heading-2">Meal services</h2>
+        <h2 {...deepFocusTarget("meal-services")} className="rj-heading-2">Meal services</h2>
         {canStart && <button className={primary} onClick={() => { setStart({}); setRecordId("") }}>Start meal attendance</button>}
       </div>
       {!data.plans.length && <p>No meal services recorded or planned for this class and date.</p>}
