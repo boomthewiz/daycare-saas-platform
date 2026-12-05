@@ -1,4 +1,6 @@
 "use client"
+import { useSearchParams } from "next/navigation"
+import { deepFocusTarget, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -6,8 +8,15 @@ import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProv
 type Task={id:string;teacher_id:string|null;assignee_name:string|null;title:string;description:string|null;completed:boolean;due_at:string|null;client_name:string|null;legacy_reference:boolean;legacy_date_only:boolean}
 type Result={organizationId:string;userId:string;date:string;timezone:string;manager:boolean;canWrite:boolean;rows:Task[];hasMore:boolean;staff:{id:string;name:string|null}[]}
 export default function TasksWorkspace(){
+ const params=useSearchParams()
+ const initialDate=parseTaskDate(params.get("date"))
+ const focus=params.get("focus")
+ const requestedTask=focus?.startsWith("task-") ? taskFocusToken(focus.slice(5)) : null
+ return <TaskList key={initialDate} initialDate={initialDate} requestedTask={requestedTask} />
+}
+function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:string|null}){
  const {data:caps}=useEffectiveCapabilities()
- const [date,setDate]=useState(""),[page,setPage]=useState(0),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
+ const [date,setDate]=useState(initialDate),[page,setPage]=useState(0),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
  const [assigning,setAssigning]=useState<string|null>(null),[assignee,setAssignee]=useState("")
  const generation=useRef(0),scope=caps?`${caps.organizationId}:${caps.userId}`:""
  const load=useCallback(async()=>{
@@ -36,9 +45,10 @@ export default function TasksWorkspace(){
   <label className="block">Organization-local task date<input className="rj-input" type="date" value={date||data?.date||""} onChange={e=>{setDate(e.target.value);setPage(0)}}/></label>
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
   {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="underline" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
-  {data&&data.organizationId===caps?.organizationId&&data.userId===caps?.userId&&<><p>{data.date} · {data.timezone} · {data.manager?"Organization tasks":"My assigned tasks"} · Page {page+1}</p>
+  {data&&data.organizationId===caps?.organizationId&&data.userId===caps?.userId&&<><h2 {...deepFocusTarget("task-list")} className="rj-heading-2">{data.manager ? "Organization tasks" : "My assigned tasks"}</h2><p>{data.date} · {data.timezone} · {data.manager?"Organization tasks":"My assigned tasks"} · Page {page+1}</p>
+   {requestedTask && date===initialDate && page===0 && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
    {!data.rows.length&&<p>No matching recorded tasks on this page. This does not establish that all care work is complete.</p>}
-   {data.rows.map(task=><article className="rj-card space-y-2 p-4" key={task.id}><h2 className="rj-heading-3">{task.title}</h2>{task.description&&<p>{task.description}</p>}{task.client_name&&<p>Client: {task.client_name}</p>}
+   {data.rows.map(task=><article className="rj-card space-y-2 p-4" key={task.id}><h3 {...(taskFocusToken(task.id) ? deepFocusTarget(taskFocusToken(task.id)!) : {})} className="rj-heading-3">{task.title}</h3>{task.description&&<p>{task.description}</p>}{task.client_name&&<p>Client: {task.client_name}</p>}
     <p>Assigned to: {task.assignee_name||"Unassigned — authorized managers only"}</p>
     {data.manager&&(assigning===task.id?<div><label className="block">Task assignee<select className="rj-input" value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">Unassigned (managers only)</option>{data.staff.map(user=><option key={user.id} value={user.id}>{user.name||user.id}</option>)}</select></label><button className="rj-button rj-button-secondary" disabled={busy||!data.canWrite} onClick={async()=>{
       const request=++generation.current;setBusy(true);setError("")

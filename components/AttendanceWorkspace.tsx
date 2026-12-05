@@ -1,4 +1,5 @@
 "use client"
+import { deepFocusTarget } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
 import Link from "next/link"
@@ -143,7 +144,8 @@ export default function AttendanceWorkspace() {
       {!context.canWrite&&<p>Read-only access. Only eligible visits already open before editing expiry may be checked out. New visits and corrections are unavailable.</p>}
       {context.view&&<>
         <form className="rj-card grid gap-3 p-5 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();void read()}}>
-          <label>Attendance branch<select className="rj-input" value={branch} onChange={event=>change(()=>setBranch(event.target.value))}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
+          <h2 {...deepFocusTarget("attendance-filters")} className="rj-heading-2 sm:col-span-2">Find attendance visits</h2>
+          <label>Attendance branch<select data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>change(()=>setBranch(event.target.value))}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
           <label>Name search<input type="search" maxLength={100} className="rj-input" value={search} onChange={event=>change(()=>setSearch(event.target.value))}/></label>
           <label>From local date<input type="date" required className="rj-input" value={from} onChange={event=>change(()=>setFrom(event.target.value))}/></label><label>Through local date<input type="date" required className="rj-input" value={to} onChange={event=>change(()=>setTo(event.target.value))}/></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>setOpenOnly(event.target.checked))}/>All open visits, including older dates</label>

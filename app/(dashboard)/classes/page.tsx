@@ -1,7 +1,7 @@
 "use client"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 import { useCallback, useEffect, useRef, useState } from "react"
-import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { toggleMember, type ActivityClass, type ClassContext } from "@/lib/activity-groups"
@@ -29,7 +29,7 @@ export default function ClassesPage() {
  return <div className="mx-auto max-w-5xl space-y-5">
   <h1 className="rj-heading-1">Classes</h1><PlanLimitsNotice />
   <p>Build reusable child rosters and suggested staff for group activities. Classes organize scheduling; attendance is recorded separately.</p>
-  {caps?.sessions && <Link href="/sessions?group=1" className="rj-button rj-button-primary mr-3">Schedule group activity</Link>}
+  {caps?.sessions && <DeepFocusLink focus="schedule-form" href="/sessions?group=1" className="rj-button rj-button-primary mr-3">Schedule group activity</DeepFocusLink>}
   {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
   <button className="underline" disabled={busy} onClick={() => { if (!editing || window.confirm("Reload classes? Unsaved edits will be cleared.")) { edit(null); void load() } }}>Reload classes</button>
   {!context && !error && <p role="status">Checking class access…</p>}
@@ -38,7 +38,7 @@ export default function ClassesPage() {
    <label className="block">Find a class<input className="rj-input" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search classes" /></label>
    {context.classes.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item => <article key={item.id} className="min-w-0 space-y-2 break-words rounded-xl border p-4">
     <h3 className="font-semibold">{item.name}{!item.active && " · Archived"}</h3><p>{context.branches.find(location => location.id === item.branch_id)?.name} · {item.child_ids.length} {item.child_ids.length === 1 ? "child" : "children"} · {item.staff_ids.length} suggested staff</p>
-    <div className="flex flex-wrap gap-3">{context.canEdit && <button className="underline" disabled={busy} onClick={() => edit(item)}>Edit {item.name}</button>}{item.active && caps?.sessions && <Link className="underline" href={`/sessions?group=1&class=${item.id}`}>Schedule activity for {item.name}</Link>}{item.active && caps?.attendance && <Link className="underline" href={`/attendance?branch=${encodeURIComponent(item.branch_id)}`}>Open attendance for this branch</Link>}</div>
+    <div className="flex flex-wrap gap-3">{context.canEdit && <button className="underline" disabled={busy} onClick={() => edit(item)}>Edit {item.name}</button>}{item.active && caps?.sessions && <DeepFocusLink focus="schedule-form" className="underline" href={`/sessions?group=1&class=${item.id}`}>Schedule activity for {item.name}</DeepFocusLink>}{item.active && caps?.attendance && <DeepFocusLink focus="attendance-branch" className="underline" href={`/attendance?branch=${encodeURIComponent(item.branch_id)}`}>Open attendance for this branch</DeepFocusLink>}</div>
    </article>)}
    {!context.classes.length && <p>No classes yet. Create a class to reuse its roster when scheduling.</p>}
   </section>{context.canEdit && <form className="rj-card min-w-0 space-y-4 p-5" onSubmit={async event => {

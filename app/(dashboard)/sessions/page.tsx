@@ -1,5 +1,7 @@
 "use client"
 
+import { deepFocusTarget } from "@/lib/deep-focus"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { usePortal } from "@/components/PortalProvider"
 
 import ScheduleTimeReview from "@/components/ScheduleTimeReview"
@@ -939,7 +941,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
             <div>
               <p className="rj-label">New scheduled work</p>
 
-              <h2 className="rj-heading-2 mt-1">
+              <h2 {...deepFocusTarget("schedule-form")} className="rj-heading-2 mt-1">
                 {caps?.clinical ? "Schedule an activity or clinical session" : "Schedule an Activity"}
               </h2>
             </div>
@@ -981,7 +983,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
             </>}
             <SearchableChoice label={intent === "clinical" ? "ABA session type" : "Activity type"} value={sessionType} required options={sessionTypes.map(type=>({value:type.code,label:`${type.name}${type.default_duration_minutes?` · ${type.default_duration_minutes} min`:""}`,recent:!!contextChoices.data?.recent.some(recent=>recent.session_type===type.code)}))} onChange={code=>{setSessionType(code);if(scheduledStart)applyDefaultEndTime(scheduledStart,code)}} createLabel="Create and save activity type" onCreate={async label=>{const duration=Number(newTypeDuration);if(!Number.isInteger(duration)||duration<1||duration>1440)throw new Error("Choose a whole duration from 1 to 1440 minutes.");const result=await supabase.rpc("save_session_type_choice",{p_label:label,p_duration:duration});if(result.error)throw new Error(result.error.message);await fetchPageData(true);setSessionType(result.data.code);if(scheduledStart&&!requestedEnd)setScheduledEnd(addCivilMinutes(scheduledStart,duration))}} />
             <label className="block text-sm">Duration for a new activity type (minutes)<input type="number" min={1} max={1440} step={1} className="rj-input" value={newTypeDuration} onChange={event=>setNewTypeDuration(event.target.value)}/></label>
-            <Link href="/setup/preferences?tab=session-types" className="inline-block underline">Create and save a new activity type in Setup</Link>
+            <DeepFocusLink focus="preferences-session-types" href="/setup/preferences?tab=session-types" className="inline-block underline">Create and save a new activity type in Setup</DeepFocusLink>
             <SessionTypeDescription sessionType={selectedSessionType} />
             {!!contextChoices.data?.recent.length && <details className="rounded-xl border p-3"><summary className="cursor-pointer font-semibold">Reuse recent session details</summary><p className="text-sm">Only your last ten successful selections in this organization are included. Applying one changes details below but never copies a date or creates a session.</p><div className="mt-3 space-y-2">{contextChoices.data.recent.map(recent=><button key={recent.id} type="button" className="block w-full rounded border p-3 text-left" onClick={()=>{if(!clients.some(client=>client.id===recent.child_id)||!providers.some(provider=>provider.id===recent.provider_id)||!sessionTypes.some(type=>type.code===recent.session_type))return;setWorkflowChosen(true);setGroupMode(false);setIntent(recent.workflow_intent || "clinical");setClientId(recent.child_id);setProviderId(recent.provider_id);setSessionType(recent.session_type);if(locationOptions.some(location=>location.name===recent.location)){setSelectedLocation(recent.location||"");setCustomLocation("")}else{setSelectedLocation(recent.location?"custom":"");setCustomLocation(recent.location||"")}setSelectedTags(recent.tag_ids.filter(id=>contextChoices.data?.choices.some(choice=>choice.id===id&&choice.kind==="tag"&&choice.active!==false)));if(scheduledStart&&!requestedEnd)setScheduledEnd(addCivilMinutes(scheduledStart,recent.duration_minutes))}}>Use {getClientName(clients.find(client=>client.id===recent.child_id)!)} · {sessionTypes.find(type=>type.code===recent.session_type)?.name} · {recent.duration_minutes} min · {recent.location||"No location"}</button>)}</div></details>}
             <p role="status">{draftTimezoneMismatch?"The calendar timezone changed. Return to the calendar and select the times again.":scheduleClock.error}</p>

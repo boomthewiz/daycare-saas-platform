@@ -1,4 +1,5 @@
 "use client"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -53,7 +54,7 @@ export default function AttendanceActivation({ revision }: { revision: number })
         <li>Account: {data.active ? "active" : "inactive"}. Editing subscription: {data.canWrite ? "available" : "unavailable — new visits cannot be recorded"}.</li>
         <li>Grants: View {data.view ? "yes" : "missing"}; Record {data.record ? "yes" : "missing"}; Correct {data.correct ? "yes" : "not granted (optional for recording)"}. Record and Correct never imply View. Correction requires View and appropriate attendance branches, and only owner/admin may change correction authority. {data.admin && <Link className="underline" href={`/team-management/${data.userId}`}>Review account grants</Link>}</li>
         <li>{data.owner ? "Owner authority covers organization branches; separate staff scope is not required for the owner." : "Dedicated attendance branches must be assigned separately. Care-team membership and staff locations do not count."} {data.admin && <a className="underline" href="#attendance-branch-access">Review attendance branches</a>}</li>
-        <li>At least one active, authorized branch must have an active child member. {data.canManageBranches && <Link className="underline" href="/setup/preferences?tab=locations">Review branches</Link>} {data.canManageClients ? <Link className="underline" href="/team-management?tab=clients"> Review child membership</Link> : "Ask an authorized child administrator to review missing membership."}</li>
+        <li>At least one active, authorized branch must have an active child member. {data.canManageBranches && <DeepFocusLink focus="preferences-locations" className="underline" href="/setup/preferences?tab=locations">Review branches</DeepFocusLink>} {data.canManageClients ? <DeepFocusLink focus="people-clients" className="underline" href="/team-management?tab=clients"> Review child membership</DeepFocusLink> : "Ask an authorized child administrator to review missing membership."}</li>
       </ul>
       {!data.branches.length && <p>No dedicated attendance branches available for this recorder.</p>}
       <ul className="space-y-1">{data.branches.map(branch => <li key={branch.id}>{branch.name}: {branch.active ? "active" : "inactive"}; {branch.assigned ? "authorized branch" : "attendance assignment missing"}; {branch.hasChild ? "active child membership available" : "active child membership missing"}.</li>)}</ul>

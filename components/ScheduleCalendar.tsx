@@ -1,5 +1,6 @@
 "use client"
 
+import { deepFocusHref } from "@/lib/deep-focus"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
 import { civilDate, dayBoundary, nextCivilDate, addCivilMinutes } from "@/lib/scheduling-timezone"
@@ -123,7 +124,7 @@ export default function ScheduleCalendar() {
     params.set("intent",kind === "clinical" ? "clinical" : "activity")
     if (kind === "group") params.set("group","1")
     setDraft(null)
-    router.push(`/sessions?${params}#create-session`)
+    router.push(deepFocusHref(`/sessions?${params}`, "schedule-form"), { scroll: false })
   }
   function slotAt(clientY: number, element: HTMLElement) {
     const rect = element.getBoundingClientRect()

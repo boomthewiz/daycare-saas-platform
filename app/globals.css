@@ -50,3 +50,7 @@ textarea:focus-visible {
   outline: 3px solid rgba(123, 198, 207, 0.45);
   outline-offset: 3px;
 }
+
+/* Opt-in destinations, with room above the target for workspace chrome. */
+[data-workspace-focus-target] { scroll-margin-block-start: 6rem; }
+[data-workspace-focus-target]:focus { outline: 2px solid var(--rj-teal-700, #0f766e); outline-offset: 4px; border-radius: 0.25rem; }
