@@ -1,6 +1,6 @@
 "use client"
 import { useSearchParams } from "next/navigation"
-import { deepFocusTarget, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
+import { deepFocusRepeatEvent, deepFocusTarget, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -9,10 +9,16 @@ type Task={id:string;teacher_id:string|null;assignee_name:string|null;title:stri
 type Result={organizationId:string;userId:string;date:string;timezone:string;manager:boolean;canWrite:boolean;rows:Task[];hasMore:boolean;staff:{id:string;name:string|null}[]}
 export default function TasksWorkspace(){
  const params=useSearchParams()
+ const [revision,setRevision]=useState(0)
+ useEffect(()=>{
+  const reset=()=>setRevision(n=>n+1)
+  window.addEventListener(deepFocusRepeatEvent,reset)
+  return()=>window.removeEventListener(deepFocusRepeatEvent,reset)
+ },[])
  const initialDate=parseTaskDate(params.get("date"))
  const focus=params.get("focus")
  const requestedTask=focus?.startsWith("task-") ? taskFocusToken(focus.slice(5)) : null
- return <TaskList key={initialDate} initialDate={initialDate} requestedTask={requestedTask} />
+ return <TaskList key={JSON.stringify([initialDate,focus,revision])} initialDate={initialDate} requestedTask={requestedTask} />
 }
 function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:string|null}){
  const {data:caps}=useEffectiveCapabilities()
