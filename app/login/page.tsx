@@ -146,13 +146,13 @@ export default function LoginPage() {
     <section className="w-full max-w-md bg-white/95 rounded-3xl shadow-xl p-8 border border-white">
       <p className="text-center font-semibold text-teal-700 mb-3">ReJoyce</p>
       <h1 className="text-center text-3xl font-bold text-slate-800">{method === "email" && sent ? "Check your email" : "Welcome back"}</h1>
-      <p className="text-center text-slate-600 mt-3 mb-7">{method === "password" ? "Sign in with the password you set in Profile." : sent ? `If your account is active, a sign-in code is on its way to ${email}. Enter it below.` : "Sign in to your account with a code sent to your email."}</p>
-      {recovery && <p className="mb-5 text-sm text-slate-600">Use an email code to sign in, then set a new password in Profile. Recovery requires email delivery.</p>}
+      <p className="text-center text-slate-600 mt-3 mb-7">{method === "password" ? "Enter your email and password." : sent ? `If your account is active, we’ll send a code to ${email}.` : "Enter your email to get a sign-in code."}</p>
+      {recovery && <p className="mb-5 text-sm text-slate-600">Sign in with an email code, then set a password in Profile.</p>}
       <form onSubmit={event => { event.preventDefault(); void (method === "password" ? signInPassword() : sent ? verifyCode() : sendCode()) }}>
         {sent ? <>
           <label htmlFor="email-code" className="block text-sm font-medium text-slate-700 mb-2">Email code</label>
           <input id="email-code" key="code" autoFocus required type="text" inputMode="numeric" autoComplete="one-time-code" pattern="([0-9]{6}|[0-9]{8})" maxLength={8} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} disabled={busy} className="w-full p-4 rounded-xl border border-slate-300 text-center text-2xl tracking-widest" />
-          <p className="mt-2 text-sm text-slate-500">Use the six-digit email code, not your four-digit PIN.</p>
+          <p className="mt-2 text-sm text-slate-500">Enter the code from your email.</p>
         </> : <>
           <label htmlFor="login-email" className="block text-sm font-medium text-slate-700 mb-2">Email address</label>
           <input id="login-email" key="email" autoFocus required type="email" autoComplete="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy} className="w-full p-4 rounded-xl border border-slate-300" />
@@ -173,7 +173,7 @@ export default function LoginPage() {
         <button type="button" disabled={busy} onClick={swapMethod} className="text-teal-800 underline">{method === "email" ? "Use password instead" : "Use email code instead"}</button>
         {method === "password" && <button type="button" disabled={busy} onClick={() => { swapMethod(); setRecovery(true) }} className="text-slate-600 underline">Forgot password or haven’t set one up?</button>}
       </div>
-      <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="inline-block mt-2 font-semibold text-teal-800 underline">Create an organization - explore free classroom access</Link></div>
+      <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="inline-block mt-2 font-semibold text-teal-800 underline">Create a workspace</Link></div>
     </section>
     <style jsx>{`
       @property --rejoyce-login-angle {
