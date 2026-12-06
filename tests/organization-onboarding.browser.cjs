@@ -55,8 +55,8 @@ const session={access_token:token,refresh_token:'synthetic',expires_at:Math.floo
   await page.getByLabel('Organization name',{exact:true}).fill('Synthetic Organization')
   await page.getByLabel('Organization type').selectOption('Other')
   await page.getByLabel('First branch name').fill('Main')
-  await page.getByRole('button',{name:'Create organization and start trial'}).click()
-  await page.getByText('Your organization details will stay here while you verify your email again.').waitFor()
+  await page.getByRole('button',{name:'Create organization'}).click()
+  await page.getByText('Verify your email again to finish. Your details will stay here.').waitFor()
   assert.equal(await page.getByLabel('Organization name',{exact:true}).inputValue(),'Synthetic Organization')
   // Move only the local resend clock; no real email or external clock changes.
   await page.clock.install()
@@ -68,11 +68,11 @@ const session={access_token:token,refresh_token:'synthetic',expires_at:Math.floo
   await page.getByRole('button',{name:'Verify email',exact:true}).click()
   assert.equal(await page.getByLabel('First branch name').inputValue(),'Main')
   createStatus=503
-  await page.getByRole('button',{name:'Create organization and start trial'}).click()
+  await page.getByRole('button',{name:'Create organization'}).click()
   await page.getByRole('alert').filter({hasText:'Unable to complete setup'}).waitFor()
   assert.equal(await page.getByLabel('Your full name').inputValue(),'Synthetic Owner')
   createStatus=200
-  await page.getByRole('button',{name:'Create organization and start trial'}).click()
+  await page.getByRole('button',{name:'Create organization'}).click()
   await page.getByRole('heading',{name:'PIN setup destination'}).waitFor()
   assert.equal(createCalls.length,3)
   assert.deepEqual(createCalls[0],createCalls[1]);assert.deepEqual(createCalls[1],createCalls[2])
