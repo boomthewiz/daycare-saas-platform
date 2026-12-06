@@ -147,3 +147,32 @@ test('early annual renewals fulfill at $449 even after the offer closes',async()
   await server.processBillingEvent(event,config)
   assert.equal(calls.length,1,'a different Stripe price cannot fulfill the early annual invoice')
 })
+
+test('checkout confirmation requires an owner-bound paid Stripe session', async () => {
+  const {lib,c,account}=fixture()
+  const session={customer:account.customer, livemode:false, mode:'subscription', status:'open', payment_status:'unpaid',
+    metadata:{source:'rejoyce_center_v1', attempt_id:account.attempt}}
+  account.session='cs_fixture'
+  c.stripe.checkout.sessions.retrieve=async()=>session
+  assert.equal(await lib.checkoutPaymentStatus(account,c,false),null)
+  assert.equal(await lib.checkoutPaymentStatus(null,c,true),'unknown')
+  assert.equal(await lib.checkoutPaymentStatus(account,c,true),'unpaid')
+  session.status='expired'
+  assert.equal(await lib.checkoutPaymentStatus(account,c,true),'expired')
+  session.status='complete'
+  assert.equal(await lib.checkoutPaymentStatus(account,c,true),'pending')
+  session.payment_status='paid'
+  assert.equal(await lib.checkoutPaymentStatus(account,c,true),'confirmed')
+  session.customer='cus_other'
+  assert.equal(await lib.checkoutPaymentStatus(account,c,true),'unknown')
+})
+
+test('a failed renewal offers payment recovery without claiming a checkout succeeded', async () => {
+  const {lib,c,account}=fixture()
+  account.subscription='sub_fixture'
+  const invoice={status:'open',attempted:true,amount_remaining:4900}
+  c.stripe.subscriptions={retrieve:async()=>({customer:account.customer,livemode:false,latest_invoice:invoice})}
+  assert.equal(await lib.checkoutPaymentStatus(account,c,false),'failed')
+  invoice.status='paid'
+  assert.equal(await lib.checkoutPaymentStatus(account,c,false),null)
+})

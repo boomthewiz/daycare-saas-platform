@@ -176,11 +176,30 @@ export async function beginCheckout(org: string, c: Config, interval: BillingInt
     ...centerCheckoutAddressOptions, adaptive_pricing: { enabled: false },
     metadata: { ...marker, tax_policy: TAX_POLICY }, integration_identifier: "rejoyce_center_" + suffix,
     expires_at: started + 50 * 60,
-    success_url: c.site + "/billing?checkout=processing", cancel_url: c.site + "/billing",
+    success_url: c.site + "/billing?checkout=processing", cancel_url: c.site + "/billing?checkout=canceled",
   }, { idempotencyKey: SOURCE + "_checkout_" + attempt })
   if (!await billingAccount(org, "session", attempt, session.id) || !session.url) throw new Error("Could not record Stripe checkout")
   return session.url
 }
+export async function checkoutPaymentStatus(account: Account | null, c: Config, returned: boolean) {
+  if (account?.subscription && !account.terminal) {
+    const subscription = await c.stripe.subscriptions.retrieve(account.subscription, { expand: ["latest_invoice"] })
+    const invoice = subscription.latest_invoice
+    if (id(subscription.customer) === account.customer && subscription.livemode === c.live &&
+        invoice && typeof invoice !== "string" && invoice.status === "open" && invoice.attempted && invoice.amount_remaining > 0) {
+      return "failed"
+    }
+  }
+  if (!returned) return null
+  if (!account?.session || !account.customer) return "unknown"
+  const session = await c.stripe.checkout.sessions.retrieve(account.session)
+  if (session.livemode !== c.live || id(session.customer) !== account.customer ||
+      validAttempt(session.metadata) !== account.attempt || session.mode !== "subscription") return "unknown"
+  if (session.payment_status === "paid") return "confirmed"
+  if (session.status === "expired") return "expired"
+  return session.status === "complete" ? "pending" : "unpaid"
+}
+
 export async function openPortal(org: string, c: Config) {
   const a = await billingAccount(org, "status")
   if (!a?.customer || !a.subscription) throw new BillingError("There is no Stripe subscription for this workspace.", 409)

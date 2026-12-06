@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { beginCheckout, billingAccount, billingConfig, checkoutAnnualPlan, BillingError, openPortal, ownerOrganization, privateBillingHeaders, verifyCenterTaxSetup } from "@/lib/stripe-classroom-server"
+import { beginCheckout, billingAccount, billingConfig, checkoutAnnualPlan, checkoutPaymentStatus, BillingError, openPortal, ownerOrganization, privateBillingHeaders, verifyCenterTaxSetup } from "@/lib/stripe-classroom-server"
 
 export const runtime = "nodejs"
 const response = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateBillingHeaders })
@@ -14,6 +14,10 @@ export async function GET(request: Request) {
     if (!c) return response({checkout:false,portal:false,canRequest:true})
     const account = await billingAccount(org,"status")
     const portal = Boolean(account?.subscription && !account.terminal)
+    const returned = new URL(request.url).searchParams.get("checkout") === "return"
+    const payment = returned || portal
+      ? await checkoutPaymentStatus(account, c, returned).catch(() => "unknown" as const)
+      : null
     let checkout = false
     let earlyAnnual = false
     if (c.open && !portal) {
@@ -24,7 +28,7 @@ export async function GET(request: Request) {
         checkout = true
       } catch { /* Fail closed and show the owner a manual request path. */ }
     }
-    return response({checkout,portal,canRequest:!checkout && !portal,...(earlyAnnual ? {earlyAnnual} : {})})
+    return response({checkout,portal,canRequest:!checkout && !portal,...(earlyAnnual ? {earlyAnnual} : {}),...(payment ? {payment} : {})})
   } catch (e) { return failure(e) }
 }
 export async function POST(request: Request) {

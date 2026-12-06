@@ -11,7 +11,7 @@ async function run(){
  const token=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:user.id,session_id:'33333333-3333-4333-8333-333333333333',exp:expires})).toString('base64url')+'.synthetic'
  try {
   const context=await browser.newContext()
-  let mode='closed',billingWrites=0
+  let mode='closed',billingWrites=0,payment=null,portal=false
   await context.addInitScript(({user,token,expires})=>localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:expires,token_type:'bearer',user})),{user,token,expires})
   await context.route('**/*',route=>{
     const request=route.request(),url=new URL(request.url()),name=url.pathname.split('/').pop()
@@ -21,7 +21,7 @@ async function run(){
       if(url.pathname==='/api/pin-status')return route.fulfill({json:{hasPin:true,resetRequired:false}})
       if(url.pathname==='/api/create-subscription'){
         if(request.method()!=='GET'){billingWrites++;return route.abort()}
-        return route.fulfill({json:{checkout:mode==='open',portal:false,canRequest:mode==='closed',earlyAnnual:mode==='open'}})
+        return route.fulfill({json:{checkout:mode==='open',portal,canRequest:mode==='closed',earlyAnnual:mode==='open',payment}})
       }
       return route.continue()
     }
@@ -52,6 +52,26 @@ async function run(){
   await page.getByText('Limited-time offer: Get Core for $449/year').waitFor()
   await page.getByText('Stripe shows any applicable tax and your total before payment.').waitFor()
   assert.equal(billingWrites,0)
+  payment='pending'
+  await page.goto(base+'/billing?checkout=processing')
+  await page.getByRole('heading',{name:'Checking your payment'}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Start annual billing'}).count(),0)
+  payment='confirmed'
+  await page.reload()
+  await page.getByRole('heading',{name:'Payment confirmed'}).waitFor()
+  await page.getByText('Your Core access is still being activated.',{exact:false}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Start annual billing'}).count(),0)
+  payment='failed';portal=true
+  await page.goto(base+'/billing')
+  await page.getByRole('heading',{name:'Payment failed'}).waitFor()
+  await page.getByRole('button',{name:'Manage Stripe billing'}).waitFor()
+  payment='expired';portal=false
+  await page.goto(base+'/billing?checkout=processing')
+  await page.getByRole('heading',{name:'Checkout expired'}).waitFor()
+  payment='unknown'
+  await page.reload()
+  await page.getByRole('heading',{name:'We couldn’t verify your billing status'}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Start annual billing'}).count(),0)
   console.log('Center browser check passed: owner fallback opens an unsent email link, disappears when checkout opens, and the page makes no payment requests on load.')
  } finally {await browser.close()}
 }
