@@ -100,7 +100,7 @@ const session = { access_token: token, refresh_token: 'synthetic', expires_at: e
     await page.goto(base + '/login')
     await page.getByRole('button', { name: 'Use password instead', exact: true }).click()
     await page.getByRole('button', { name: 'Forgot password or haven’t set one up?', exact: true }).click()
-    await page.getByText('Recovery requires email delivery.', { exact: false }).waitFor()
+    await page.getByText('Sign in with an email code, then set a password in Profile.', { exact: false }).waitFor()
     sendFailure = false
     await page.getByLabel('Email address', { exact: true }).fill(user.email)
     await page.getByRole('button', { name: 'Send sign-in code', exact: true }).click()
