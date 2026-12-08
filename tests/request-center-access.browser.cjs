@@ -20,6 +20,11 @@ async function main(){
     if(url.pathname==='/api/session-policy')return route.fulfill({json:{enabled:true}})
     if(url.pathname==='/api/device-session')return route.fulfill({json:{state:'unlocked',serverNow:new Date().toISOString(),unlockedUntil:new Date(Date.now()+3600000).toISOString(),fullAuthUntil:new Date(Date.now()+3600000).toISOString(),pinRequiredBy:new Date(Date.now()+86400000).toISOString()}})
     if(url.pathname==='/api/pin-status')return route.fulfill({json:{hasPin:true,resetRequired:false}})
+    if(url.pathname==='/api/create-subscription' && req.method()==='GET'){
+     ownerChecks++
+     return isOwner ? route.fulfill({json:{checkout:false,portal:false,canRequest:true}})
+       : route.fulfill({status:403,json:{error:'Only the owner can manage billing.'}})
+    }
     if(/create-subscription|webhook|invite-user/.test(url.pathname))attempts++
     return route.continue()
    }
@@ -49,11 +54,11 @@ async function main(){
    return
   }
   await link.waitFor()
-  assert.equal(await link.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20Center%20paid%20access%20request')
+  assert.equal(await link.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20Core%20paid%20access%20request')
   assert.equal(ownerChecks,1)
   assert.equal(attempts,0)
   isOwner=false
-  const ownerDenied=page.waitForResponse(res=>res.url().includes('/rpc/is_organization_owner'))
+  const ownerDenied=page.waitForResponse(res=>res.url().includes('/api/create-subscription'))
   await page.reload()
   await ownerDenied
   await page.getByRole('heading',{name:'Your classroom plan'}).waitFor()
@@ -62,11 +67,11 @@ async function main(){
   tier='paid';isOwner=true
   await page.reload();await page.getByRole('heading',{name:'Your classroom plan'}).waitFor()
   assert.equal(await link.count(),0)
-  assert.equal(ownerChecks,2)
+  assert.equal(ownerChecks,3)
   tier='legacy'
   await page.reload();await page.getByRole('heading',{name:'Organization subscription'}).waitFor()
   assert.equal(await link.count(),0)
-  assert.equal(ownerChecks,2)
+  assert.equal(ownerChecks,3)
   assert.equal(attempts,0)
   console.log('Paid-access fallback: eligible owner sees an unsent mailto; delegated admin, paid and legacy accounts do not; no email or charge request is made.')
  } finally {await browser.close()}

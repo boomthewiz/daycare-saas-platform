@@ -10,6 +10,6 @@ export default function PlanLimitsNotice() {
   <p className="font-semibold">{plan.tier === "free" ? "Free classroom" : "Paid classroom plan"}</p>
   <p>{plan.usage.classrooms}/{plan.limits.classrooms} active classrooms · {plan.usage.children}/{plan.limits.children} active children · {plan.usage.staff}/{plan.limits.staff} staff accounts</p>
   <p>One active location is included. Staff seats include the owner, pending invitations and locked accounts. Inactive records and history are preserved.</p>
-  <p>Center ($49 USD/month) unlocks up to five classrooms, 50 active children and 10 staff accounts, plus meal review and service counts. <Link className="underline" href="/billing">Review limits and upgrade availability</Link></p>
+  <p>Core ($49 USD/month) unlocks up to five classrooms, 50 active children and 10 staff accounts, plus meal review and service counts. <Link className="underline" href="/billing">Review limits and upgrade availability</Link></p>
  </aside>
 }
