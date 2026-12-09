@@ -4,8 +4,6 @@ import { Suspense, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getPinStatus } from "@/lib/pin-status"
 import WorkspaceNavigation from "@/components/WorkspaceNavigation"
-import ProductTours from "@/components/ProductTours"
-
 import { BranchProvider } from "@/components/BranchProvider"
 import { SubscriptionWriteProvider } from "@/components/SubscriptionWriteControls"
 import SchedulingTimezoneProvider from "@/components/SchedulingTimezoneProvider"
@@ -77,7 +75,9 @@ export default function WorkspaceLayout({
       <WorkspaceNavigation sticky={stickySidebar}>
         <main className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
-          <DashboardWelcome /><AccessHelp /><ProductTours compact />{children}
+          <DashboardWelcome />
+          <AccessHelp />
+          {children}
         </main>
       </WorkspaceNavigation>
     </div>
