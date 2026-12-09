@@ -55,7 +55,7 @@ export default function ProfileDisclosure({ fullName, checklistId, onChecklist, 
       <span aria-hidden="true">{fullName.trim().charAt(0).toUpperCase() || "U"}</span>
     </summary>
     <div className="absolute top-full right-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-lg">
-      <p className="break-words px-3 py-2 text-xs font-semibold text-slate-600">{fullName}</p>
+      <p className="break-words px-3 py-2 text-xs font-semibold text-slate-600">{fullName || "Signed-in account"}</p>
       {onChecklist && <button type="button" aria-haspopup="dialog" aria-controls={checklistId}
         className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-teal-50 px-3 text-left text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2"
         onClick={onChecklist}>

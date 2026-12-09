@@ -4,7 +4,7 @@ const {createClinicalDatabase,approve,ids,actor}=require('./helpers/clinical-acc
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
- let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false
+ let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false,branchPlan=null
  const errors=[],calls=[]
  const inspect=sql=>{const task=queue.then(async()=>{await db.exec('RESET ROLE');try{return await db.query(sql)}finally{await db.exec('SET ROLE authenticated')}});queue=task.then(()=>{});return task}
  try{
@@ -37,10 +37,11 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
       calls.push({name,body})
       if(name==='save_reviewed_schedule'&&body.p_action==='create_session')calls.push({name:'create_scheduled_context_session',body:body.p_payload})
       if((name==='create_scheduled_context_session'||(name==='save_reviewed_schedule'&&body.p_action==='create_session'&&body.p_review))&&failSessionBefore){failSessionBefore=false;return route.fulfill({status:503,json:{message:'Synthetic pre-commit interruption'}})}
-      if(name==='admin_daily_checklist'&&failChecklist){failChecklist=false;return route.fulfill({status:503,json:{message:'Synthetic checklist unavailable'}})}
+      if(name==='admin_daily_checklist'&&body.p_action==='claim'&&failChecklist){failChecklist=false;return route.fulfill({status:503,json:{message:'Synthetic checklist unavailable'}})}
       if(name==='attendance_activation'&&failReadiness){failReadiness=false;return route.fulfill({status:503,json:{message:'Synthetic readiness unavailable'}})}
       if(name==='attendance_mutate'&&failMutation){failMutation=false;return route.fulfill({status:503,json:{message:'Synthetic interrupted attendance save'}})}
       const keys=args[name];data=(await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) value`,keys.map(key=>body[key]??null))).rows[0].value
+      if(name==='subscription_access'&&branchPlan)data={...data,classroomPlan:branchPlan}
      }else{
       const tables=['clients','users','sessions','session_types','organization_locations','organization_terminology','organizations','target_categories','user_permissions','session_notes','session_note_history','session_note_remarks']
       if(!tables.includes(name))throw new Error('Unexpected table '+name)
@@ -81,11 +82,62 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.equal(await checklist.evaluate(node=>node.getBoundingClientRect().right>innerWidth-50),true)
   await page.keyboard.press('Escape')
   await checklist.waitFor({state:'hidden'})
-  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Today’s checklist')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Today’s checklist')
   await page.reload()
   await page.getByRole('button',{name:'Today’s checklist',exact:true}).waitFor()
   assert.equal(await checklist.count(),0,'reload on the same day does not auto-open')
+  const workspaceHeader=page.locator('header').first()
+  const headerChecklist=workspaceHeader.getByRole('button',{name:'Today’s checklist',exact:true})
+  const welcome=page.getByRole('heading',{name:/^Welcome back, /})
+  const calendar=page.getByRole('heading',{name:'Calendar',exact:true})
+  const branchPicker=workspaceHeader.locator('summary[aria-label^="Switch branch:"]')
+  const branchMenu=workspaceHeader.locator('details[open]').filter({hasText:'Client branches'})
+  const ownerName=(await inspect(`SELECT full_name FROM public.users WHERE id='${ids.owner}'`)).rows[0].full_name
+  await welcome.waitFor()
+  assert.equal(await welcome.innerText(),`Welcome back, ${ownerName}.`)
+  assert.equal(await workspaceHeader.getByText(/Welcome back/).count(),0)
+  assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
+  assert.ok((await branchPicker.boundingBox()).x < (await headerChecklist.boundingBox()).x)
   await page.setViewportSize({width:320,height:640})
+  await branchPicker.click()
+  await branchMenu.getByRole('button',{name:'North',exact:true}).waitFor()
+  assert.equal(await branchMenu.getByRole('button',{name:'Foreign',exact:true}).count(),0)
+  const box=await branchMenu.getByText('Client branches').locator('..').boundingBox()
+  assert.ok(box.x >= 0 && box.x + box.width <= 320,'branch popup fits the narrow header')
+  await branchMenu.getByRole('button',{name:'North',exact:true}).click()
+  assert.equal(await branchPicker.getAttribute('aria-label'),'Switch branch: North')
+  await page.reload()
+  await page.locator('summary[aria-label="Switch branch: North"]').waitFor()
+  await branchPicker.click()
+  await branchMenu.getByRole('button',{name:'All branches',exact:true}).click()
+  branchPlan={tier:'free',limits:{locations:1},usage:{locations:1}}
+  await page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:branches-changed')))
+  await branchPicker.click()
+  await branchMenu.getByText('Your plan includes one active location. You’re at that limit.').waitFor()
+  assert.equal(await branchMenu.getByRole('button',{name:'Create a new branch'}).isDisabled(),true)
+  await branchMenu.getByRole('link',{name:'Edit branch: North'}).click()
+  await page.waitForURL(url=>url.pathname==='/setup/preferences'&&url.searchParams.get('branch')&&url.searchParams.get('focus')==='preferences-branch-editor')
+  const branchEditor = page.locator('[data-workspace-focus-target="preferences-branch-editor"]')
+  await branchEditor.waitFor()
+  assert.match(await branchEditor.innerText(),/Update Branch/)
+  const branchForm=page.locator('section').filter({has:branchEditor})
+  assert.equal(await branchForm.locator('input').first().inputValue(),'North')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-workspace-focus-target')==='preferences-branch-editor')
+  await branchForm.getByRole('button',{name:'Cancel',exact:true}).click()
+  await branchPicker.click()
+  await branchMenu.getByRole('link',{name:'Edit branch: North'}).click()
+  await branchEditor.waitFor()
+  await branchForm.getByRole('button',{name:'Cancel',exact:true}).click()
+  branchPlan=null
+  await page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:branches-changed')))
+  await branchPicker.click()
+  await branchMenu.getByRole('link',{name:'Create a new branch'}).click()
+  await page.waitForURL(url=>url.searchParams.get('branch')==='new')
+  await branchEditor.waitFor()
+  assert.match(await branchEditor.innerText(),/Add Branch/)
+  assert.equal(await branchForm.locator('input').first().inputValue(),'')
+  await page.goto(base+'/dashboard')
+  await headerChecklist.waitFor()
   failChecklist=true
   await openChecklist()
   await checklist.getByRole('alert').getByText('Unable to verify today’s checklist.').waitFor()

@@ -12,6 +12,7 @@ import SchedulingTimezoneProvider from "@/components/SchedulingTimezoneProvider"
 import ServiceModelProvider from "@/components/ServiceModelProvider"
 import PortalProvider from "@/components/PortalProvider"
 import DailyScheduleProvider from "@/components/DailyScheduleProvider"
+import { DashboardWelcome, WorkspaceIdentityProvider } from "@/components/WorkspaceIdentity"
 import WorkspaceDeepFocus from "@/components/WorkspaceDeepFocus"
 import AccessHelp from "@/components/AccessHelp"
 import EffectiveCapabilitiesProvider from "@/components/EffectiveCapabilitiesProvider"
@@ -71,15 +72,15 @@ export default function WorkspaceLayout({
   }
 
   return (
-    <EffectiveCapabilitiesProvider><ServiceModelProvider><SchedulingTimezoneProvider><PortalProvider><BranchProvider><DailyScheduleProvider>
+    <EffectiveCapabilitiesProvider><ServiceModelProvider><SchedulingTimezoneProvider><PortalProvider><BranchProvider><DailyScheduleProvider><SubscriptionWriteProvider><WorkspaceIdentityProvider>
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
         <main className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
-          <SubscriptionWriteProvider><AccessHelp /><ProductTours compact />{children}</SubscriptionWriteProvider>
+          <DashboardWelcome /><AccessHelp /><ProductTours compact />{children}
         </main>
       </WorkspaceNavigation>
     </div>
-    </DailyScheduleProvider></BranchProvider></PortalProvider></SchedulingTimezoneProvider></ServiceModelProvider></EffectiveCapabilitiesProvider>
+    </WorkspaceIdentityProvider></SubscriptionWriteProvider></DailyScheduleProvider></BranchProvider></PortalProvider></SchedulingTimezoneProvider></ServiceModelProvider></EffectiveCapabilitiesProvider>
   )
 }
