@@ -60,7 +60,7 @@ export default function OwnerOnboardingPage() {
  if(available!==true)return <main className="min-h-screen bg-slate-50 px-4 py-10"><section className="mx-auto max-w-xl rounded-3xl border bg-white p-9"><h1 className="text-3xl font-bold">Create your organization</h1><p role="status" className="mt-4">{available===null?"Checking signup availability…":"Organization signup is not available yet. Please check back later."}</p><Link href="/login" className="mt-6 inline-block text-teal-800 underline">Sign in to an existing account</Link></section></main>
  return <main className="min-h-screen bg-slate-50 px-4 py-10"><section className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-6 sm:p-9 shadow-sm">
   <p className="font-semibold text-teal-700">ReJoyce</p><h1 className="mt-3 text-3xl font-bold text-slate-900">Create your organization</h1>
-  <p className="mt-3 text-slate-600">Childcare centers and schools start free: one location, one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
+  <p className="mt-3 text-slate-600">Childcare centers and schools start free: one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
   <p className="mt-3 text-sm font-semibold text-slate-800">Paid access is coming soon.</p>
   <p className="mt-2 text-sm text-slate-600">Other organizations get a 30-day trial, then $79 USD/month for one provider plus $29 per extra provider. Records stay available to read after the trial.</p>
   <form className="mt-7 space-y-4" onSubmit={event=>{event.preventDefault();void perform(step==="email"?"send":step==="code"?"verify":"create")}}>

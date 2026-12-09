@@ -12,7 +12,8 @@ async function main(){
  const token=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:owner.id,session_id:'33333333-3333-4333-8333-333333333333',exp:expires})).toString('base64url')+'.synthetic'
  try {
   const ctx=await browser.newContext()
-  let tier='free', isOwner=true, ownerChecks=0, attempts=0
+  let tier='free', isOwner=true, ownerChecks=0, attempts=0, canWrite=true
+  const selections=[]
   await ctx.addInitScript(({owner,token,expires,storageKey})=>localStorage.setItem(storageKey,JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:expires,token_type:'bearer',user:owner})),{owner,token,expires,storageKey})
   await ctx.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url()),name=url.pathname.split('/').pop()
@@ -33,9 +34,15 @@ async function main(){
    if(name==='current_organization_id')return route.fulfill({json:org})
    if(name==='is_organization_owner'){ownerChecks++;return route.fulfill({json:isOwner})}
    if(name==='subscription_access')return route.fulfill({json:{
-     managed:tier!=='legacy',canWrite:true,canFinishSession:true,canManageBilling:true,serverNow:new Date().toISOString(),
-     classroomPlan:tier==='legacy'?null:{tier,paidUntil:null,limits:{classrooms:1,children:10,staff:2,locations:1},usage:{classrooms:0,children:0,staff:1,locations:0}},
+     managed:tier!=='legacy',canWrite,canFinishSession:true,canManageBilling:true,serverNow:new Date().toISOString(),
+     classroomPlan:tier==='legacy'?null:{tier,paidUntil:null,limits:{classrooms:1,children:10,staff:2},usage:{classrooms:canWrite?1:2,children:1,staff:1}},
    }})
+   if(name==='classroom_selection_context') return route.fulfill({json:{
+    branches:[{id:'north',name:'North branch'},{id:'south',name:'South branch'}],
+    classes:[{id:'one',name:'Preschool',branchId:'north'},{id:'two',name:'Preschool',branchId:'south'}],
+    children:[{id:'child',name:'Synthetic child'}],staff:[],
+   }})
+   if(name==='select_free_classroom'){selections.push(req.postDataJSON());canWrite=true;return route.fulfill({json:null})}
    if(name==='account_service_model')return route.fulfill({json:null})
    return route.fulfill({json:[]})
   })
@@ -67,6 +74,18 @@ async function main(){
   await page.reload();await page.getByRole('heading',{name:'Organization subscription'}).waitFor()
   assert.equal(await link.count(),0)
   assert.equal(ownerChecks,2)
+  assert.equal(attempts,0)
+  tier='free';canWrite=false
+  await page.reload()
+  await page.getByText(/Branches are for organizing your workspace, with no per-branch fee/).waitFor()
+  await page.getByRole('button',{name:'Review active records'}).click()
+  assert.equal(await page.getByLabel('Location',{exact:true}).count(),0)
+  await page.getByRole('combobox',{name:'Classroom'}).selectOption({label:'Preschool · South branch'})
+  await page.getByRole('checkbox',{name:'Synthetic child'}).check()
+  await page.getByRole('checkbox',{name:/I understand/}).check()
+  await page.getByRole('button',{name:'Keep this selection active'}).click()
+  await page.getByRole('heading',{name:'Choose what stays active on Free'}).waitFor({state:'hidden'})
+  assert.deepEqual(selections,[{p_branch:null,p_class:'two',p_children:['child'],p_staff:[]}])
   assert.equal(attempts,0)
   console.log('Paid-access fallback: eligible owner sees an unsent mailto; delegated admin, paid and legacy accounts do not; no email or charge request is made.')
  } finally {await browser.close()}

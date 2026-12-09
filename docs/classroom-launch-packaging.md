@@ -1,6 +1,6 @@
 # Classroom launch packaging — November 29, 2026
 
-Starting price chosen under owner authorization: **Center $49 USD per month**, five active classrooms, 50 active children, ten staff accounts including the owner, one active location. Free: one classroom, ten active children, two staff accounts including owner, one active location. This is an experiment, not a demonstrated revenue optimum. No annual/lifetime discounts or automatic overage fees at launch.
+Starting price chosen under owner authorization: **Center $49 USD per month**, five active classrooms, 50 active children, ten staff accounts including the owner. Free: one classroom, ten active children, two staff accounts including owner. This is an experiment, not a demonstrated revenue optimum. No annual/lifetime discounts or automatic overage fees at launch.
 
 Evidence reviewed November 29:
 - https://www.famly.co/us/pricing — $49/month starting display; child-count pricing; broad billing/parent/staffing suite.
@@ -13,13 +13,13 @@ ReJoyce has a narrower verified offer. $49 gives a single-center workflow produc
 
 - Free keeps CSV/TSV import within capacity, basic activities/attendance and meal recording, ordinary daily review, existing authorized reports/exports, security and scope management.
 - Center adds capacity and the implemented meal review and staff/non-program meal counts. It does not promise payroll, tuition collection, recurring automation, arbitrary document imports, CACFP compliance or multi-site management.
-- The database enforces capacity and premium mutations; UI notices are explanatory. Pending/locked accounts count; uncertain new email deliveries reserve capacity for up to 30 minutes.
+- The database enforces classroom and people capacity and premium mutations; UI notices are explanatory. Branches remain organizational groups without plan limits or fees. Existing branch-scoped authorization remains in force. Pending/locked accounts count; uncertain new email deliveries reserve capacity for up to 30 minutes.
 - New `Childcare Center` and `School` self-service organizations get the classroom package. Existing accounts and other organization types retain historical agreements until an explicitly reviewed migration. Legacy provider pricing remains isolated.
-- Paid expiry preserves all records and blocks premium writes. If active capacity exceeds Free, editing pauses until the owner deliberately chooses what stays active. The selection screen explains loss of access for unselected staff; it never deletes records.
+- Paid expiry preserves all records and blocks premium writes. If active capacity exceeds Free, editing pauses until the owner deliberately chooses what stays active. The selection screen explains loss of access for unselected staff; it never deletes records or changes branch status.
 
 ## Rollout blockers
 
-Deploy the migration and compatible app together, after CI and preview validation. This branch is not evidence of production changes.
+After CI and isolated validation, apply the branch-capacity migration before publishing the corresponding app. The prior app can still send a selected branch, but the updated database will not deactivate branches. Do not roll back the database cap after allowing organizations to create multiple branches: rolling the UI back alone is safe, although older copy may still claim there is a cap.
 
 Checkout remains disabled. The $49 catalog is implemented, but Stripe product/price mapping, signed payment lifecycle webhooks, idempotent entitlement updates, cancellation/downgrade timing and a sandbox payment test remain required before accepting subscriptions. Never grant `paid_until` based on browser input or an unverified success URL. A service-role-controlled entitlement record supports verified manual pilot activation; it is not an automated payment integration. A self-service opt-in 14-day trial is not implemented here; no trial auto-starts for new classroom accounts.
 
