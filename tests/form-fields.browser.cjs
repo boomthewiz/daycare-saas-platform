@@ -92,6 +92,7 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  }
  await page.goto(base+'/dashboard')
  const branchPicker=page.locator('summary[aria-label^="Switch branch:"]')
+ await page.locator('summary[aria-label="Switch branch: All branches"]').waitFor()
  await branchPicker.click()
  await help('What does switching branches do?','It doesn’t move anyone',true)
  assert.ok(await branchPicker.evaluate(el=>el.parentElement.open),'Escape closes help before closing the picker')
