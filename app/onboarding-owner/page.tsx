@@ -3,6 +3,14 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 
+function SignupPlanDetails() {
+ return <div className="space-y-2 text-sm text-slate-600">
+  <p>Childcare centers and schools start free: one location, one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
+  <p className="font-semibold text-slate-800">Paid access is coming soon.</p>
+  <p>Other organizations get a 30-day trial, then $79 USD/month for one provider plus $29 per extra provider. Records stay available to read after the trial.</p>
+ </div>
+}
+
 export default function OwnerOnboardingPage() {
  const [available,setAvailable]=useState<boolean|null>(null)
  const [needsVerification,setNeedsVerification]=useState(false)
@@ -72,17 +80,13 @@ export default function OwnerOnboardingPage() {
     <label className="block text-sm font-medium">First branch name<input required maxLength={160} value={branchName} onChange={e=>setBranchName(e.target.value)} disabled={busy} placeholder="e.g., Main location" className="rj-input mt-2 w-full"/></label>
     <p className="text-sm text-slate-500">Your organization type determines which plan you start on.</p>
    </>}
-   {step==="organization"&&<div className="rounded-2xl border border-slate-200 p-3 text-sm"><p className="mt-3 text-slate-600">Childcare centers and schools start free: one location, one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
-  <p className="mt-3 text-sm font-semibold text-slate-800">Paid access is coming soon.</p>
-  <p className="mt-2 text-sm text-slate-600">Other organizations get a 30-day trial, then $79 USD/month for one provider plus $29 per extra provider. Records stay available to read after the trial.</p></div>}
+   {step==="organization"&&<div className="rounded-2xl border border-slate-200 p-3 text-sm"><SignupPlanDetails /></div>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
    <button disabled={busy||(step==="organization"&&needsVerification)} className="rj-button rj-button-primary w-full">{busy?"Please wait…":step==="email"?"Send verification code":step==="code"?"Verify email":"Create organization"}</button>
   </form>
   {step==="organization"&&needsVerification&&<div className="mt-4 text-sm"><p>Verify your email again to finish. Your details will stay here.</p><button disabled={busy||remaining>0} onClick={()=>void perform("send")} className="mt-2 text-teal-800 underline disabled:opacity-50">{remaining?"Request a new code in "+remaining+"s":"Verify email again"}</button></div>}
   {step==="code"&&<div className="mt-4 flex flex-col gap-3 text-sm"><button disabled={busy||remaining>0} onClick={()=>void perform("send")} className="text-teal-800 underline disabled:opacity-50">{remaining?"Resend in "+remaining+"s":"Resend code"}</button><button disabled={busy} onClick={()=>{setStep("email");setCode("");setError("")}} className="underline">Use a different email</button></div>}
-  {step==="email"&&<details className="mt-4 rounded-2xl border border-slate-200 px-3 py-2 text-sm"><summary className="flex min-h-9 cursor-pointer items-center font-semibold text-teal-800">Compare plans by organization type</summary><div className="pb-2"><p className="mt-3 text-slate-600">Childcare centers and schools start free: one location, one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
-  <p className="mt-3 text-sm font-semibold text-slate-800">Paid access is coming soon.</p>
-  <p className="mt-2 text-sm text-slate-600">Other organizations get a 30-day trial, then $79 USD/month for one provider plus $29 per extra provider. Records stay available to read after the trial.</p></div></details>}
+  {step==="email"&&<details className="mt-4 rounded-2xl border border-slate-200 px-3 py-2 text-sm"><summary className="flex min-h-9 cursor-pointer items-center font-semibold text-teal-800">Compare plans by organization type</summary><div className="py-2"><SignupPlanDetails /></div></details>}
   <p className="mt-7 text-center text-sm text-slate-600">Already have an organization? <Link href="/login" className="text-teal-800 underline">Sign in</Link></p>
  </section></main>
 }

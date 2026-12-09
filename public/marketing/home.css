@@ -18,7 +18,7 @@
   .mk-nav-actions .mk-button-small,.mk-menu-toggle{min-height:44px}
   .mk-menu-toggle{min-width:44px;border-radius:999px}
   .mk-mobile-nav{gap:0;padding:8px 22px}
-  .mk-mobile-nav a{display:flex;align-items:center;min-height:44px;width:fit-content;color:#215d61;font-weight:750}
+  .mk-mobile-nav a{display:flex;align-items:center;min-height:44px;min-width:44px;width:fit-content;color:#215d61;font-weight:750}
   .mk-plan-grid{grid-template-columns:minmax(0,1fr)}
   .mk-price-card,.mk-options-card{padding:clamp(15px,5.5vw,25px)}
 }
