@@ -18,10 +18,10 @@ export default function ProductTours({ compact = false }: { compact?: boolean })
   const close = () => { dialog.current?.close(); setSelected(null); trigger.current?.focus() }
   const contents = <>
     <p className="text-sm text-gray-600">Real ReJoyce screens with fictional sample data. Tours do not change your records. Available features depend on your plan and permissions.</p>
-    <div className="grid gap-4 md:grid-cols-3">
-      {productTours.map(tour => <article key={tour.key} className="rj-card space-y-3 p-4">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {productTours.map(tour => <article key={tour.key} className="rj-card flex flex-col gap-3 p-4">
         <h3 className="text-lg font-bold">{tour.title}</h3><p>{tour.description}</p>
-        <button type="button" className="rj-button rj-button-primary" onClick={event => {
+        <button type="button" className="rj-button rj-button-primary mt-auto self-start" onClick={event => {
           trigger.current = event.currentTarget; setGuide(false); setSelected(tour); dialog.current?.showModal()
         }}>Watch: {tour.title}</button>
         <details><summary className="cursor-pointer underline">Read the steps</summary><ol className="mt-3 list-decimal space-y-2 pl-5">{tour.steps.map(step => <li key={step}>{step}</li>)}</ol></details>
@@ -44,6 +44,7 @@ export default function ProductTours({ compact = false }: { compact?: boolean })
           </section>
         </div>
         <footer className={styles.footer}>
+          <p className="w-full pt-2 text-slate-600">Tour not loading? Try the written guide or open it in a new tab.</p>
           <button type="button" className="min-h-11 underline" aria-pressed={guide} onClick={() => setGuide(!guide)}>{guide ? "Back to tour" : "Read guide"}</button>
           <a className="flex min-h-11 items-center underline" href={tourUrl(selected.id)} target="_blank" rel="noopener noreferrer">Open full tour<span className="sr-only"> on Supademo in a new tab</span></a>
         </footer>
