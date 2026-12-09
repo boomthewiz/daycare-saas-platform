@@ -8,7 +8,8 @@ import PageGuide from "@/components/PageGuide"
 import { useSetupAccess } from "@/lib/use-setup-access"
 import SessionTypeDurationField from "@/components/SessionTypeDurationField"
 import { validateSessionTypeDuration } from "@/lib/session-type-duration"
-import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
+import SubscriptionWriteControls, { useOrganizationWriteAccess } from "@/components/SubscriptionWriteControls"
+import { deepFocusRepeatEvent, deepFocusTarget } from "@/lib/deep-focus"
 
 import {
   FormEvent,
@@ -16,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 import Link from "next/link"
@@ -118,10 +120,15 @@ function PreferencesRoute() {
   const {data:caps}=useEffectiveCapabilities()
   const tab = params.get("tab") === "target-categories" && !caps?.clinical ? null : params.get("tab")
   const initialTab: OperationsTab = tab === "locations" || tab === "target-categories" || tab === "terminology" ? tab : "session-types"
-  return <><ServiceModelSettings /><SchedulingTimezoneSettings /><DailySummaryPreference /><PreferencesContent key={initialTab} initialTab={initialTab} /></>
+  const value = initialTab === "locations" ? params.get("branch") : null
+  const branchRequest = value && (value === "new" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) ? value.toLowerCase() : null
+  return <><ServiceModelSettings /><SchedulingTimezoneSettings /><DailySummaryPreference /><PreferencesContent
+    key={`${initialTab}:${branchRequest ?? ""}`} initialTab={initialTab} branchRequest={branchRequest} /></>
 }
-function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
+function PreferencesContent({ initialTab, branchRequest }: { initialTab: OperationsTab; branchRequest: string | null }) {
   const access = useSetupAccess()
+  const writeAccess = useOrganizationWriteAccess()
+  const pendingBranch = useRef(branchRequest)
   const {data:caps}=useEffectiveCapabilities()
   const canEdit = activeTabPermission
   function activeTabPermission(tab: OperationsTab) {
@@ -326,10 +333,19 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
             []) as SessionTypeRecord[]
         )
 
-        setLocations(
-          (locationResult.data ||
-            []) as LocationRecord[]
-        )
+        const currentLocations = (locationResult.data || []) as LocationRecord[]
+        setLocations(currentLocations)
+        const request = pendingBranch.current
+        pendingBranch.current = null
+        if (request) {
+          const branch = currentLocations.find(location => location.id === request)
+          if (request === "new" || branch) {
+            setEditingId(branch?.id ?? null)
+            setOptionName(branch?.name ?? "")
+            setOptionDescription(branch?.description ?? "")
+            setShowOptionForm(true)
+          }
+        }
 
         setTargetCategories(
           (categoryResult.data ||
@@ -444,15 +460,34 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
 
     window.scrollTo({
       top: 0,
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     })
   }
+
+  useEffect(() => {
+    if (!branchRequest || !access.sessions || !writeAccess.allowed) return
+    const reopen = () => {
+      if (showOptionForm && activeTab === "locations") return
+      const branch = locations.find(location => location.id === branchRequest)
+      if (branchRequest !== "new" && !branch) return
+      setActiveTab("locations")
+      setDurationError(null)
+      setEditingId(branch?.id ?? null)
+      setOptionName(branch?.name ?? "")
+      setOptionDescription(branch?.description ?? "")
+      setShowOptionForm(true)
+      setPageError(null)
+      setSuccessMessage(null)
+    }
+    window.addEventListener(deepFocusRepeatEvent, reopen)
+    return () => window.removeEventListener(deepFocusRepeatEvent, reopen)
+  }, [access.sessions, activeTab, branchRequest, locations, showOptionForm, writeAccess.allowed])
 
   const saveOption = async (
     event: FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault()
-    if (!canEdit(activeTab)) { setPageError("You do not have permission to edit these settings."); return }
+    if (!canEdit(activeTab) || !writeAccess.allowed) { setPageError("You do not have permission to edit these settings."); return }
 
     if (!organizationId) {
       setPageError(
@@ -937,7 +972,7 @@ function PreferencesContent({ initialTab }: { initialTab: OperationsTab }) {
             </div>
           </section>
 
-          {showOptionForm && (
+          {showOptionForm && (activeTab !== "locations" || (canEdit("locations") && writeAccess.allowed)) && (
             <OptionForm
               activeTab={activeTab}
               editing={Boolean(editingId)}
@@ -1095,7 +1130,7 @@ function OptionForm({
               : "New Configuration"}
           </p>
 
-          <h2 className="rj-heading-2 mt-1">
+          <h2 className="rj-heading-2 mt-1" {...(activeTab === "locations" ? deepFocusTarget("preferences-branch-editor") : {})}>
             {editing ? "Update" : "Add"}{" "}
             {getSingularLabel(activeTab)}
           </h2>

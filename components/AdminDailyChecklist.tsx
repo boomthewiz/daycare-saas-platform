@@ -1,7 +1,6 @@
 "use client"
 
 import { ClipboardCheck, X } from "lucide-react"
-import { createPortal } from "react-dom"
 import ProfileDisclosure, { type ProfileDisclosureHandle } from "@/components/ProfileDisclosure"
 import styles from "./AdminDailyChecklist.module.css"
 import DeepFocusLink from "@/components/DeepFocusLink"
@@ -23,9 +22,9 @@ type Checklist = {
 
 type Action = "read" | "claim" | "acknowledge_attendance"
 
-type EntryProps = { fullName: string; shortcutTarget: HTMLDivElement | null }
+type EntryProps = { fullName: string }
 
-export default function AdminDailyChecklist({ fullName, shortcutTarget }: EntryProps) {
+export default function AdminDailyChecklist({ fullName }: EntryProps) {
   const pathname = usePathname()
   const { data: caps, loading } = useEffectiveCapabilities()
   if (loading || !caps || !(caps.attendance || caps.clients || caps.sessions || (caps.meals && caps.adminDailySummary))) {
@@ -33,7 +32,7 @@ export default function AdminDailyChecklist({ fullName, shortcutTarget }: EntryP
   }
 
   return <ChecklistControl key={JSON.stringify([caps.organizationId, caps.userId, pathname, caps.attendance, caps.clients, caps.sessions, caps.meals, caps.adminDailySummary])}
-    organizationId={caps.organizationId} userId={caps.userId} owner={caps.owner} dashboard={pathname === "/dashboard"} fullName={fullName} shortcutTarget={shortcutTarget} />
+    organizationId={caps.organizationId} userId={caps.userId} owner={caps.owner} dashboard={pathname === "/dashboard"} fullName={fullName} />
 }
 
 async function fetchChecklist(organizationId: string, userId: string, action: Action, date: string | null = null) {
@@ -64,7 +63,7 @@ function canAutoOpen() {
     && document.activeElement === document.body
 }
 
-function ChecklistControl({ organizationId, userId, owner, dashboard, fullName, shortcutTarget }: EntryProps & {
+function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }: EntryProps & {
   organizationId: string; userId: string; owner: boolean; dashboard: boolean
 }) {
   const title = useId()
@@ -174,14 +173,16 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName, 
   }
 
   return <>
+    {dashboard && available && <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
+      aria-label="Today’s checklist" title="Today’s checklist"
+      className="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-50 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 min-[390px]:w-auto min-[390px]:px-3"
+      onClick={() => openFrom("shortcut")}>
+      <ClipboardCheck size={18} aria-hidden="true" />
+      <span className="hidden min-[390px]:inline sm:hidden">Checklist</span>
+      <span className="hidden sm:inline">Today’s checklist</span>
+    </button>}
     <ProfileDisclosure ref={profile} fullName={fullName} checklistId={available ? panelId : undefined}
       onChecklist={available ? () => openFrom("profile") : undefined} />
-    {dashboard && shortcutTarget && available && createPortal(
-      <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
-        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-50 px-4 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2"
-        onClick={() => openFrom("shortcut")}>
-        <ClipboardCheck size={18} aria-hidden="true" /> Today’s checklist
-      </button>, shortcutTarget)}
     <dialog ref={dialog} id={panelId} aria-labelledby={title} className={styles.panel}
       onClose={() => {
         if (dialog.current?.open) return

@@ -1,15 +1,21 @@
 "use client"
 
-import { createContext, useContext, type ReactNode } from "react"
+import { createContext, useContext, useEffect, type ReactNode } from "react"
+import type { ClassroomPlan } from "@/lib/classroom-plan"
 import { useSubscriptionAccess } from "@/lib/use-subscription-access"
 
-const WriteAccess = createContext({ allowed: false, checking: true, error: "", refresh: async () => {} })
+const WriteAccess = createContext({ allowed: false, checking: true, classroomPlan: null as ClassroomPlan | null, error: "", refresh: async () => {} })
 
 export function useOrganizationWriteAccess() { return useContext(WriteAccess) }
 
 export function SubscriptionWriteProvider({ children }: { children: ReactNode }) {
   const { access, error, refresh } = useSubscriptionAccess()
-  return <WriteAccess.Provider value={{ allowed: access?.canWrite === true, checking: !access && !error, error, refresh }}>
+  useEffect(() => {
+    const recheck = () => { void refresh() }
+    window.addEventListener("rejoyce:branches-changed", recheck)
+    return () => window.removeEventListener("rejoyce:branches-changed", recheck)
+  }, [refresh])
+  return <WriteAccess.Provider value={{ allowed: access?.canWrite === true, checking: !access && !error, classroomPlan: access?.classroomPlan ?? null, error, refresh }}>
     {children}
   </WriteAccess.Provider>
 }
