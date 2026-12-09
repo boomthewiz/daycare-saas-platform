@@ -1,14 +1,23 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { usePathname } from "next/navigation"
 import { supabase } from "@/lib/supabase"
 import { sessionRequest } from "@/lib/device-session-client"
 import type { DeviceState } from "@/lib/device-session-server"
 import SubscriptionBanner from "@/components/SubscriptionBanner"
+import MobilePinPad from "@/components/MobilePinPad"
 
 const IDLE = 5 * 60 * 1000
 const HEARTBEAT = 60 * 1000
+const mobilePinQuery = "(pointer: coarse) and (max-width: 950px)"
+const getMobilePin = () => window.matchMedia(mobilePinQuery).matches
+const serverMobilePin = () => false
+function subscribeMobilePin(onChange: () => void) {
+  const query = window.matchMedia(mobilePinQuery)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
 const publicPaths = new Set(["/demo", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
 type Screen = DeviceState["state"] | "checking" | "offline"
 
@@ -20,6 +29,13 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
   const [curtain, setCurtain] = useState(false)
   const [identity, setIdentity] = useState("")
   const [pin, setPin] = useState("")
+  const pinDraft = useRef("")
+  const submittingPin = useRef(false)
+  const mobilePin = useSyncExternalStore(subscribeMobilePin, getMobilePin, serverMobilePin)
+  const updatePin = useCallback((value: string) => {
+    pinDraft.current = value
+    setPin(value)
+  }, [])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [enabled, setEnabled] = useState<boolean | null>(null)
@@ -82,9 +98,9 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
 
   const lock = useCallback(() => {
     show("locked")
-    setPin("")
+    updatePin("")
     void check("lock")
-  }, [check, show])
+  }, [check, show, updatePin])
 
   useEffect(() => {
     if (exempt) return
@@ -97,7 +113,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
     void supabase.auth.getUser().then(({ data }) => setIdentity(data.user?.id || ""))
     void check()
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") { generation.current++; setMounted(false); show("full_login") }
+      if (event === "SIGNED_OUT") { generation.current++; updatePin(""); setMounted(false); show("full_login") }
       if (event === "SIGNED_IN") {
         setIdentity(session?.user.id || "")
         // Never await Supabase calls from inside its auth callback.
@@ -151,14 +167,31 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
       document.removeEventListener("visibilitychange", visibility)
       window.clearInterval(timer)
     }
-  }, [exempt, check, lock, show])
+  }, [exempt, check, lock, show, updatePin])
 
-  const unlock = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (busy || !/^\d{4}$/.test(pin)) return
+  const verifyPin = async (entered: string) => {
+    if (submittingPin.current || busy || mode.current !== "locked" || document.hidden || !/^\d{4}$/.test(entered)) return
+    submittingPin.current = true
     setBusy(true); setError("")
-    await check("unlock", pin)
-    setPin(""); setBusy(false)
+    updatePin(entered)
+    try {
+      await check("unlock", entered)
+    } finally {
+      updatePin("")
+      submittingPin.current = false
+      setBusy(false)
+    }
+  }
+  const unlock = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void verifyPin(pinDraft.current)
+  }
+  const dial = (key: string) => {
+    if (submittingPin.current || busy) return
+    const next = key === "delete" ? pinDraft.current.slice(0, -1) : pinDraft.current + key
+    if (next.length > 4) return
+    if (next.length === 4) void verifyPin(next)
+    else updatePin(next)
   }
   const signOut = async () => {
     if (signingOut.current) return
@@ -191,17 +224,19 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
       <button className="px-3 py-1 text-sm text-slate-600" onClick={lock}>Lock</button>
       <button className="px-3 py-1 text-sm text-slate-600" onClick={signOut} disabled={busy}>Sign out</button>
     </div>}
-    {covered && <main className="fixed inset-0 z-50 grid place-items-center bg-slate-50 p-6 overflow-auto">
-      <section className="w-full max-w-sm rounded-3xl border border-slate-100 bg-white p-8 shadow-sm text-center" aria-label="Unlock ReJoyce">
+    {covered && <main className={`fixed inset-0 z-50 grid place-items-center bg-slate-50 overflow-auto ${mobilePin ? "p-3" : "p-6"}`}>
+      <section className={`w-full max-w-sm rounded-3xl border border-slate-100 bg-white shadow-sm text-center ${mobilePin ? "p-5" : "p-8"}`} aria-label="Unlock ReJoyce">
         <p className="text-sm font-semibold text-teal-700 mb-3">ReJoyce</p>
         <h1 className="text-2xl font-bold text-slate-800 mb-3">{screen === "full_login" ? "Sign in to continue" : screen === "inactive" ? "Account unavailable" : screen === "checking" || curtain ? "Checking your session…" : "Welcome back"}</h1>
-        {screen === "locked" && !curtain && <form onSubmit={unlock}>
-          <p className="text-slate-500 mb-6">Enter your PIN to pick up where you left off.</p>
-          <label className="sr-only" htmlFor="unlock-pin">Four-digit PIN</label>
-          <input id="unlock-pin" autoFocus type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,""))} className="w-full rounded-xl border p-4 text-center text-2xl tracking-widest" />
-          <button disabled={busy || pin.length !== 4} className="mt-4 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Unlock"}</button>
+        {screen === "locked" && !curtain && <>
+          {mobilePin ? <MobilePinPad entered={pin.length} busy={busy} dial={dial} /> : <form onSubmit={unlock}>
+            <p className="text-slate-500 mb-6">Enter your PIN to pick up where you left off.</p>
+            <label className="sr-only" htmlFor="unlock-pin">Four-digit PIN</label>
+            <input id="unlock-pin" autoFocus type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={e => updatePin(e.target.value.replace(/\D/g,""))} className="w-full rounded-xl border p-4 text-center text-2xl tracking-widest" />
+            <button disabled={busy || pin.length !== 4} className="mt-4 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Unlock"}</button>
+          </form>}
           <a href="/login" target="_blank" rel="noopener noreferrer" className="block mt-4 w-full rounded-xl border border-teal-700 py-3 font-semibold text-teal-800">Sign in again</a><p className="mt-2 text-xs text-slate-500">Forgot your PIN or switching accounts? Keep this tab open to preserve your work.</p>
-        </form>}
+        </>}
         {screen === "full_login" && <><p className="text-slate-500 mb-5">Sign in again with an email code or password.</p><a href="/login" target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-teal-700 py-3 text-white">Continue to sign in</a><p className="mt-3 text-sm text-slate-500">Keep this page open to preserve your work.</p></>}
         {screen === "inactive" && <p>Contact your administrator to restore access.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
