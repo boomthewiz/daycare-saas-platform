@@ -1,4 +1,5 @@
 "use client"
+import ContextHelp from "@/components/ContextHelp"
 import { deepFocusTarget } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
@@ -148,7 +149,17 @@ export default function AttendanceWorkspace() {
           <label>Attendance branch<select data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>change(()=>setBranch(event.target.value))}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
           <label>Name search<input type="search" maxLength={100} className="rj-input" value={search} onChange={event=>change(()=>setSearch(event.target.value))}/></label>
           <label>From local date<input type="date" required className="rj-input" value={from} onChange={event=>change(()=>setFrom(event.target.value))}/></label><label>Through local date<input type="date" required className="rj-input" value={to} onChange={event=>change(()=>setTo(event.target.value))}/></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>setOpenOnly(event.target.checked))}/>All open visits, including older dates</label>
+          <div className="flex flex-wrap items-center">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>setOpenOnly(event.target.checked))}/>All open visits, including older dates</label>
+            <ContextHelp label="What do attendance statuses mean?">
+              <dl className="grid gap-1">
+                <div><dt className="inline font-semibold">Open:</dt> <dd className="inline">Checkout hasn’t been entered yet.</dd></div>
+                <div><dt className="inline font-semibold">Checked out:</dt> <dd className="inline">Checkout has been entered.</dd></div>
+                <div><dt className="inline font-semibold">Voided:</dt> <dd className="inline">The visit was removed from attendance counts.</dd></div>
+                <div><dt className="inline font-semibold">Carry-in:</dt> <dd className="inline">The visit started before the selected date range.</dd></div>
+              </dl>
+            </ContextHelp>
+          </div>
           <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||!branch||!context.timezone}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||!current} onClick={()=>void read(true)}>Export this page</button>}</div>
         </form>
         {current&&<section className="rj-card space-y-4 p-5" aria-busy={busy}><p>Generated {current.asOf} · Page {page+1} · {current.rows.length} visits · {current.timezone}. Open means no recorded checkout, not independently verified presence.</p>
@@ -168,6 +179,10 @@ export default function AttendanceWorkspace() {
         </section>}
       </>}
       {!!context.staff.length&&<details id="attendance-branch-access" className="rj-card space-y-3 p-5"><summary className="cursor-pointer font-semibold">Administer attendance branch access</summary><p>Grant attendance permissions in the account editor separately. These branch assignments do not change clinical or classroom access.</p><label className="block">Staff account<select className="rj-input" value={staff} onChange={event=>{setStaff(event.target.value);setScopes(context.scopes.filter(item=>item.user_id===event.target.value).map(item=>item.branch_id))}}><option value="">Select staff</option>{context.staff.map(item=><option key={item.id} value={item.id}>{item.name||item.id}</option>)}</select></label>
+        <div className="flex flex-wrap items-center">
+          <p className="font-medium">Allowed attendance branches</p>
+          <ContextHelp label="How does attendance branch access work?">These branches are separate from classroom, schedule, and care-team assignments. Staff also need attendance permissions in their account.</ContextHelp>
+        </div>
         {context.branches.map(item=><label key={item.id} className="flex gap-2"><input type="checkbox" checked={scopes.includes(item.id)} onChange={event=>setScopes(previous=>event.target.checked?[...previous,item.id]:previous.filter(id=>id!==item.id))}/>{item.name}</label>)}
         <button className="rj-button rj-button-secondary" disabled={busy||!staff||!context.canWrite} onClick={async()=>{
           const request=++generation.current;setBusy(true);setError("")

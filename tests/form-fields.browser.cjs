@@ -22,7 +22,7 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  if(name==='admin_daily_checklist')return route.fulfill({json:null})
  if(denyCapabilities&&name==='effective_capabilities')return route.fulfill({status:403,json:{message:'Synthetic identity not authorized'}})
  if(refreshGate&&['effective_capabilities','onboarding_progress','account_service_model'].includes(name)){waitingNames.add(name);if(waitingNames.size===3)markWaiting();await refreshGate}
- const values={clinical_program_access:{organizationId:org,userId:id,clientId:child,read:true,edit:true},scheduling_timezone:{organizationId:org,userId:id,timezone:'America/Chicago',version:1,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},account_service_model:{organizationId:org,userId:id,model:'unconfirmed',version:0,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},activity_class_context:{organizationId:org,userId:id,canEdit:true,canWrite:true,classes:[],children:[],staff:[],branches:[branch]},list_group_activities:{rows:[],hasMore:false},current_organization_id:org,effective_capabilities:caps,onboarding_progress:{can_clients:true,can_users:true,can_sessions:true,can_write:true,session_type:true,client:true,staff_ready:true,scheduled,branch:true,care:true,staff:[]},subscription_access:{managed:false,canWrite:true,canFinishSession:true},session_people_readiness:{missing_clients:false,missing_staff:false},session_context_v2:{organizationId:org,userId:id,choices:[],recent:[],tags:[]},search_session_choices:{rows:[],hasMore:false},care_context:{staff:[],groups:[],location_ids:[],member_ids:[],primary_id:null,version:null},attendance_activation:{branches:[],blockers:[],ready:false},attendance_context:{organizationId:org,userId:id,view:true,record:false,correct:false,reports:true,canWrite:true,timezone:'America/Chicago',branches:[branch],staff:[],scopes:[]},attendance_read:{asOf:new Date().toISOString(),timezone:'America/Chicago',page:0,hasMore:false,rows:[],children:[]},task_workspace:{organizationId:org,userId:id,date:'2026-10-20',timezone:'America/Chicago',manager:true,canWrite:true,rows:[],hasMore:false,staff:[]}}
+ const values={clinical_program_access:{organizationId:org,userId:id,clientId:child,read:true,edit:true},scheduling_timezone:{organizationId:org,userId:id,timezone:'America/Chicago',version:1,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},account_service_model:{organizationId:org,userId:id,model:'unconfirmed',version:0,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},activity_class_context:{organizationId:org,userId:id,canEdit:true,canWrite:true,classes:[],children:[],staff:[],branches:[branch]},list_group_activities:{rows:[],hasMore:false},current_organization_id:org,effective_capabilities:caps,onboarding_progress:{can_clients:true,can_users:true,can_sessions:true,can_write:true,session_type:true,client:true,staff_ready:true,scheduled,branch:true,care:true,staff:[]},subscription_access:{managed:false,canWrite:true,canFinishSession:true},session_people_readiness:{missing_clients:false,missing_staff:false},session_context_v2:{organizationId:org,userId:id,choices:[],recent:[],tags:[]},search_session_choices:{rows:[],hasMore:false},care_context:{staff:[],groups:[],location_ids:[],member_ids:[],primary_id:null,version:null},attendance_activation:{branches:[],blockers:[],ready:false},attendance_context:{organizationId:org,userId:id,view:true,record:false,correct:false,reports:true,canWrite:true,timezone:'America/Chicago',branches:[branch],staff:[{id,name:'Synthetic Owner'}],scopes:[]},attendance_read:{asOf:new Date().toISOString(),timezone:'America/Chicago',page:0,hasMore:false,rows:[],children:[]},task_workspace:{organizationId:org,userId:id,date:'2026-10-20',timezone:'America/Chicago',manager:true,canWrite:true,rows:[],hasMore:false,staff:[]}}
  if(Object.hasOwn(values,name))data=values[name];else if(name.startsWith('can_'))data=true;else if(name==='is_frontline_staff')data=false;else{unknown.push(name);return route.fulfill({status:400,json:{message:'Unconfigured visual fixture: '+name}})}
  }else{if(req.method()!=='GET'){blocked.push(name);return route.fulfill({status:403,json:{message:'No business writes in visual fixture'}})}const tables={users:[person],clients:[client],sessions:[],organization_locations:[branch],session_types:[{id:'type-one',organization_id:org,name:'Ordinary activity',code:'activity',active:true,default_duration_minutes:30,sort_order:0}],organization_terminology:[],organizations:[{id:org,name:'Synthetic organization'}],user_permissions:[],client_locations:[],client_targets:[],client_behaviors:[],session_notes:[],target_categories:[]};data=tables[name]||[];if(single)data=data[0]||null}
  return route.fulfill({json:data})})
@@ -76,6 +76,40 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);if(overflow)console.log('overflow elements',await page.locator('main').evaluate(el=>[...el.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>innerWidth+2&&getComputedStyle(x).position!=='absolute').slice(-10).map(x=>({tag:x.tagName,class:x.className,text:x.textContent.slice(0,65),right:x.getBoundingClientRect().right}))));results.push({route,width,state:styles.disabled?'disabled populated':'empty and populated',...styles,overflow});
  if(width===375||width===1280)await page.screenshot({path:'work/form-field-evidence/'+route.replace(/\W/g,'_')+'-'+width+'.png',fullPage:true});console.log('checked',route,width,'overflow',overflow)
  }
+ // Contextual hints are disclosures, not form actions. Exercise all four at the phone breakpoint.
+ await page.setViewportSize({width:320,height:700})
+ const help=async (name,copy,openWithKeyboard=false)=>{
+  const button=page.getByRole('button',{name,exact:true});await button.waitFor()
+  const id=await button.getAttribute('aria-controls')
+  const panel=page.locator('[id='+JSON.stringify(id)+']')
+  assert.equal(await panel.isVisible(),false)
+  if(openWithKeyboard)await button.press('Enter');else await button.click()
+  await panel.getByText(copy,{exact:false}).waitFor()
+  assert.equal(await button.getAttribute('aria-expanded'),'true')
+  assert.ok(await panel.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth),'help fits a 320px viewport')
+  await button.press('Escape');await panel.waitFor({state:'hidden'})
+  assert.ok(await button.evaluate(el=>el===document.activeElement),'Escape preserves trigger focus')
+ }
+ await page.goto(base+'/dashboard')
+ const branchPicker=page.locator('summary[aria-label^="Switch branch:"]')
+ await branchPicker.click()
+ await help('What does switching branches do?','It doesn’t move anyone',true)
+ assert.ok(await branchPicker.evaluate(el=>el.parentElement.open),'Escape closes help before closing the picker')
+ await page.getByRole('button',{name:'Synthetic branch',exact:true}).click()
+ assert.equal(await branchPicker.getAttribute('aria-label'),'Switch branch: Synthetic branch')
+ await page.goto(base+'/attendance')
+ await help('What do attendance statuses mean?','Checkout hasn’t been entered yet.')
+ assert.equal(await page.getByRole('checkbox',{name:'All open visits, including older dates'}).isChecked(),true,'help does not change the filter')
+ await page.getByText('Administer attendance branch access',{exact:true}).click()
+ await help('How does attendance branch access work?','Staff also need attendance permissions')
+ await page.goto(base+'/reports')
+ await help('What does the CSV export include?','up to 100 rows.')
+ await page.getByText('Scheduled activity, not attendance',{exact:true}).waitFor()
+ const csvHelp=page.getByRole('button',{name:'What does the CSV export include?',exact:true})
+ await csvHelp.click()
+ await page.getByRole('heading',{level:1,name:'Reports',exact:true}).click()
+ assert.equal(await csvHelp.getAttribute('aria-expanded'),'false','clicking outside dismisses help')
+ results.push({route:'contextual help',width:320,state:'verified keyboard, dismissal, narrow fit and no form action',passed:true})
  // Broad default-state rendering inventory. Dynamic record workflows need richer fixtures.
  const inventory=['/','/login','/staff-login','/set-pin','/onboarding','/onboarding-owner','/request-access','/children','/teachers','/dashboard','/attendance','/tasks','/my-sessions','/my-sessions/history','/team-management/import','/team-management/care-setup','/clients','/setup','/setup/preferences','/setup/appearance','/setup/care-teams','/setup/roles','/operations','/reports','/profile','/billing','/access-requests']
  await page.setViewportSize({width:375,height:900})
