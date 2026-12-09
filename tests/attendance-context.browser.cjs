@@ -64,10 +64,16 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    });return queue
   })
   page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message))
+  await page.goto(base+'/demo')
+  const publicTours=page.getByRole('region',{name:'ReJoyce product tours'})
+  await publicTours.getByRole('button',{name:/^Watch:/}).first().waitFor()
+  await publicTours.getByText('Read the steps',{exact:true}).first().click()
+  assert.ok(await publicTours.locator('details[open] ol').first().isVisible(),'public written guides remain accessible')
   await page.goto(base+'/dashboard')
   const checklist=page.getByRole('dialog',{name:'Today’s checklist'})
   const profile=page.locator('summary[aria-label="Profile"]')
   const isDashboard=()=>new URL(page.url()).pathname==='/dashboard'
+  const productTours=page.getByRole('region',{name:'ReJoyce product tours'})
   const menuChecklist=()=>page.locator('details[open]').getByRole('button',{name:'Today’s checklist',exact:true})
   const openChecklist=async()=>{
    if(isDashboard())return page.getByRole('button',{name:'Today’s checklist',exact:true}).click()
@@ -94,6 +100,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   const branchMenu=workspaceHeader.locator('details[open]').filter({hasText:'Client branches'})
   const ownerName=(await inspect(`SELECT full_name FROM public.users WHERE id='${ids.owner}'`)).rows[0].full_name
   await welcome.waitFor()
+  assert.equal(await productTours.count(),0,'dashboard does not render public product tours')
   assert.equal(await welcome.innerText(),`Welcome back, ${ownerName}.`)
   assert.equal(await workspaceHeader.getByText(/Welcome back/).count(),0)
   assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
@@ -119,6 +126,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.waitForURL(url=>url.pathname==='/setup/preferences'&&url.searchParams.get('branch')&&url.searchParams.get('focus')==='preferences-branch-editor')
   const branchEditor = page.locator('[data-workspace-focus-target="preferences-branch-editor"]')
   await branchEditor.waitFor()
+  assert.equal(await productTours.count(),0,'workspace settings do not render public product tours')
   assert.match(await branchEditor.innerText(),/Update Branch/)
   const branchForm=page.locator('section').filter({has:branchEditor})
   assert.equal(await branchForm.locator('input').first().inputValue(),'North')
