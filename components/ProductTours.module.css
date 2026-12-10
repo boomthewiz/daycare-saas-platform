@@ -49,3 +49,5 @@
   .content { overflow-y: auto; overscroll-behavior: contain; }
   .frame { min-height: 28rem; }
 }
+
+@media (max-height: 600px) { .footer p { padding-top: .25rem; font-size: .75rem; } }
