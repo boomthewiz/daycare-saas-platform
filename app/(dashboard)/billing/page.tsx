@@ -18,9 +18,9 @@ export default function BillingPage() {
  if(access.classroomPlan) return <section className="rj-card mx-auto max-w-2xl space-y-5 p-6">
   <h1 className="rj-heading-1">Your classroom plan</h1>
   <PlanLimitsNotice />
-  {!access.canWrite && <FreeClassroomSelection refresh={refresh} />}
+  {!access.canWrite && <FreeClassroomSelection refresh={refresh} legacyBranchLimit={access.classroomPlan.limits.locations !== undefined} />}
   <p>Free includes one active classroom, 10 active children, and two staff accounts including the owner. Roster import within these limits and ordinary classroom workflows remain available without a subscription.</p>
-  <p><strong>Paid access is coming soon.</strong> The planned Center plan is ${paidClassroomPlan.amountCents / 100} USD/month for up to five active classrooms, 50 active children and 10 staff accounts at one active location. It includes meal review and meal service counts.</p>
+  <p><strong>Paid access is coming soon.</strong> The planned Center plan is ${paidClassroomPlan.amountCents / 100} USD/month for up to five active classrooms, 50 active children and 10 staff accounts. There’s no charge per branch. It includes meal review and meal service counts.</p>
   {access.classroomPlan.tier === "free" && <RequestCenterAccess />}
   <p>Historical records are preserved when capacity changes. No automatic charge or automatic paid trial is started.</p>
  </section>

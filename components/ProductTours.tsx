@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { productTours, tourEmbedUrl, tourUrl, type ProductTour } from "@/lib/product-tours"
 import styles from "./ProductTours.module.css"
 
-export default function ProductTours({ compact = false }: { compact?: boolean }) {
+export default function ProductTours() {
   const dialog = useRef<HTMLDialogElement>(null)
   const [selected, setSelected] = useState<ProductTour | null>(null)
   const [guide, setGuide] = useState(false)
@@ -30,7 +30,7 @@ export default function ProductTours({ compact = false }: { compact?: boolean })
     </div>
   </>
   return <section aria-label="ReJoyce product tours" className="space-y-4">
-    {compact ? <details className="rj-card p-4"><summary className="cursor-pointer font-bold">Product tours and quick guides</summary><div className="mt-4 space-y-4">{contents}</div></details> : contents}
+    {contents}
     <dialog ref={dialog} aria-labelledby="product-tour-heading" onCancel={close} onClose={() => setSelected(null)} className={styles.dialog}>
       <header className={styles.header}><h2 id="product-tour-heading" className="min-w-0 text-lg font-bold">{selected?.title}</h2><button type="button" autoFocus className="rj-button rj-button-secondary shrink-0" onClick={close}>Close</button></header>
       {selected && <>

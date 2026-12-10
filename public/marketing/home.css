@@ -29,3 +29,6 @@
   .mk-trial-art strong{font-size:clamp(1.35rem,7vw,1.85rem)}
   .mk-trial-spark{display:none}
 }
+
+.mk-mobile-nav[hidden]{display:none}
+@media(max-width:760px){.mk-mobile-nav{max-height:calc(100dvh - 90px);overflow-y:auto;overscroll-behavior:contain}}

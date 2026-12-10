@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase"
 
 function SignupPlanDetails() {
  return <div className="space-y-2 text-sm text-slate-600">
-  <p>Childcare centers and schools start free: one location, one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
+  <p>Childcare centers and schools start free: one classroom, 10 active children and two staff accounts, including the owner. No card required.</p>
   <p className="font-semibold text-slate-800">Paid access is coming soon.</p>
   <p>Other organizations get a 30-day trial, then $79 USD/month for one provider plus $29 per extra provider. Records stay available to read after the trial.</p>
  </div>
@@ -65,15 +65,15 @@ export default function OwnerOnboardingPage() {
   }catch(cause){setError(cause instanceof Error?cause.message:"Unable to continue.")}
   finally{inFlight.current=false;setBusy(false)}
  }
- if(available!==true)return <main className="min-h-screen bg-slate-50 px-4 py-10"><section className="mx-auto max-w-xl rounded-3xl border bg-white p-9"><h1 className="text-3xl font-bold">Create your organization</h1><p role="status" className="mt-4">{available===null?"Checking signup availability…":"Organization signup is not available yet. Please check back later."}</p><Link href="/login" className="mt-6 inline-block text-teal-800 underline">Sign in to an existing account</Link></section></main>
+ if(available!==true)return <main className="min-h-screen bg-slate-50 px-4 py-5 sm:py-10"><section className="mx-auto max-w-xl rounded-3xl border bg-white p-5 sm:p-9"><h1 className="text-3xl font-bold">Create your organization</h1><p role="status" className="mt-4">{available===null?"Checking signup availability…":"Organization signup is not available yet. Please check back later."}</p><Link href="/login" className="mt-6 inline-block text-teal-800 underline">Sign in to an existing account</Link></section></main>
  return <main className="min-h-screen bg-slate-50 px-4 py-5 sm:py-10"><section className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 sm:p-9 shadow-sm">
   <p className="font-semibold text-teal-700">ReJoyce</p><h1 className="mt-3 text-3xl font-bold text-slate-900">Create your organization</h1>
-  {step==="email"&&<p className="mt-3 text-slate-600">Childcare centers and schools can start free with one classroom. No card required.</p>}
+  {step==="email"&&<p className="mt-3 text-slate-600">Childcare centers and schools can start free with one classroom. No card required. Other organization types can start with a 30-day trial.</p>}
   <form className="mt-5 space-y-4" onSubmit={event=>{event.preventDefault();void perform(step==="email"?"send":step==="code"?"verify":"create")}}>
    {step==="email"&&<label className="block text-sm font-medium">Email address<input required type="email" autoComplete="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} disabled={busy} className="rj-input mt-2 w-full"/></label>}
-   {step==="code"&&<><p className="text-sm text-slate-600">Enter the email code sent to {email}.</p><label className="block text-sm font-medium">Email code<input required autoComplete="one-time-code" inputMode="numeric" pattern="([0-9]{6}|[0-9]{8})" maxLength={8} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} disabled={busy} className="rj-input mt-2 w-full"/></label></>}
+   {step==="code"&&<><p className="break-words text-sm text-slate-600">Enter the email code sent to {email}.</p><label className="block text-sm font-medium">Email code<input required autoComplete="one-time-code" inputMode="numeric" pattern="([0-9]{6}|[0-9]{8})" maxLength={8} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} disabled={busy} className="rj-input mt-2 w-full"/></label></>}
    {step==="organization"&&<>
-    <p className="text-sm text-teal-800">Email verified: {email}</p>
+    <p className="break-words text-sm text-teal-800">Email verified: {email}</p>
     <label className="block text-sm font-medium">Your full name<input required autoComplete="name" maxLength={160} value={fullName} onChange={e=>setFullName(e.target.value)} disabled={busy} className="rj-input mt-2 w-full"/></label>
     <label className="block text-sm font-medium">Organization name<input required autoComplete="organization" maxLength={160} value={name} onChange={e=>setName(e.target.value)} disabled={busy} className="rj-input mt-2 w-full"/></label>
     <label className="block text-sm font-medium">Organization type<select required value={organizationType} onChange={e=>setOrganizationType(e.target.value)} disabled={busy} className="rj-input mt-2 w-full"><option value="">Select type</option>{["Childcare Center","School","Therapy Practice","Assisted Living","Healthcare","Other"].map(type=><option key={type}>{type}</option>)}</select></label>
@@ -86,7 +86,7 @@ export default function OwnerOnboardingPage() {
   </form>
   {step==="organization"&&needsVerification&&<div className="mt-4 text-sm"><p>Verify your email again to finish. Your details will stay here.</p><button disabled={busy||remaining>0} onClick={()=>void perform("send")} className="mt-2 text-teal-800 underline disabled:opacity-50">{remaining?"Request a new code in "+remaining+"s":"Verify email again"}</button></div>}
   {step==="code"&&<div className="mt-4 flex flex-col gap-3 text-sm"><button disabled={busy||remaining>0} onClick={()=>void perform("send")} className="text-teal-800 underline disabled:opacity-50">{remaining?"Resend in "+remaining+"s":"Resend code"}</button><button disabled={busy} onClick={()=>{setStep("email");setCode("");setError("")}} className="underline">Use a different email</button></div>}
-  {step==="email"&&<details className="mt-4 rounded-2xl border border-slate-200 px-3 py-2 text-sm"><summary className="flex min-h-9 cursor-pointer items-center font-semibold text-teal-800">Compare plans by organization type</summary><div className="py-2"><SignupPlanDetails /></div></details>}
+  {step==="email"&&<details className="mt-4 rounded-2xl border border-slate-200 px-3 py-2 text-sm"><summary className="flex min-h-11 cursor-pointer items-center font-semibold text-teal-800">Compare plans by organization type</summary><div className="py-2"><SignupPlanDetails /></div></details>}
   <p className="mt-7 text-center text-sm text-slate-600">Already have an organization? <Link href="/login" className="text-teal-800 underline">Sign in</Link></p>
  </section></main>
 }
