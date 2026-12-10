@@ -34,7 +34,7 @@ nav .plans-link { display: none; }
 .hero, .benefits, .plan { border: 1px solid var(--border); border-radius: 1.35rem; padding: clamp(.9rem, 3vw, 2.2rem); }
 .hero { background: linear-gradient(135deg, var(--mint) 10%, #f8fbf3 60%, var(--lilac)); }
 .eyebrow { color: #23574c; font-size: .82rem; font-weight: 740; }
-h1 { max-width: 14ch; font-size: clamp(2rem, 6vw, 4.2rem); letter-spacing: -.055em; line-height: 1.04; margin-top: .38rem; text-wrap: balance; }
+h1 { max-width: 20ch; font-size: clamp(2rem, 6vw, 4.2rem); letter-spacing: -.055em; line-height: 1.04; margin-top: .38rem; text-wrap: balance; }
 .intro { max-width: 46ch; margin-top: .6rem; color: var(--subtle); }
 .actions { flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: .32rem; min-height: 2.75rem; padding: .42rem .75rem; text-decoration: none; font-weight: 740; border: 1px solid transparent; border-radius: 999px; }
@@ -62,7 +62,13 @@ h2 { font-size: 1.15rem; line-height: 1.2; }
 }
 @media (min-width: 53rem) {
   .opening { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: 1rem; margin-top: 2rem; }
+  h1 { max-width: 15ch; }
   .benefits h2 { font-size: 1.4rem; }
   .benefits li { grid-template-columns: 1fr; gap: .05rem; padding: .64rem 0; font-size: .95rem; }
   .plan { margin-top: 1rem; }
+}
+@media (min-width: 37rem) and (max-height: 31rem) {
+  .opening { margin-top: .75rem; }
+  .hero { padding: 1rem; }
+  h1 { font-size: clamp(2rem, 5vw, 2.6rem); }
 }
