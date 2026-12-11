@@ -140,7 +140,7 @@ export default function ScheduleCalendar() {
   const refresh = () => { window.dispatchEvent(new Event("rejoyce:schedule-changed")); void branch.reload(); void refreshAccount(); void refreshClock() }
   const message = rangeError || branch.error || error || permissionError || accountError || clockError || (clock&&!timezone?"Confirm the organization scheduling timezone in Setup before using the calendar.":"")
 
-  return <section aria-label="Schedule calendar" className="rj-calendar min-w-0 overflow-hidden rounded-2xl border border-[var(--rj-border)] bg-white">
+  return <section aria-label="Schedule calendar" data-workspace-ready={!loading && !branch.loading && (clock || clockError) ? "/dashboard" : undefined} className="rj-calendar min-w-0 overflow-hidden rounded-2xl border border-[var(--rj-border)] bg-white">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rj-border)] p-3 sm:p-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold sm:mr-2">{t("Calendar")}</h1>

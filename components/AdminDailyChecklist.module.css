@@ -14,10 +14,18 @@
   box-shadow: 0 20px 60px #102b3440;
   transform-origin: top right;
 }
-.panel[open] {
+.panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.panel:not([open]) {
+  display: none;
+}
+.panel[open] {
   animation: drop-in 280ms cubic-bezier(.16, 1, .3, 1) both;
+}
+:global([data-workspace-motion-pilot]) .panel[open] {
+  animation: none;
 }
 .panel::backdrop { background: rgb(19 40 45 / .16); }
 @keyframes drop-in {

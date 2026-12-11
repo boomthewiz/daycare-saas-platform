@@ -72,7 +72,7 @@ export default function WorkspaceLayout({
     <EffectiveCapabilitiesProvider><ServiceModelProvider><SchedulingTimezoneProvider><PortalProvider><BranchProvider><DailyScheduleProvider><SubscriptionWriteProvider><WorkspaceIdentityProvider>
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
-        <main className="min-w-0 flex-1 p-3 sm:p-6">
+        <main data-workspace-content className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
           <DashboardWelcome />
           {children}
