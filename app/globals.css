@@ -112,7 +112,8 @@ textarea:focus-visible {
       translate: 0 0;
       transition-duration: 180ms;
     }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup]:not([open]) { pointer-events: none; }
+    [data-workspace-motion-pilot] dialog[data-workspace-popup]:not([open]),
+    [data-workspace-motion-pilot] dialog[data-workspace-popup]:not([open])::backdrop { pointer-events: none; }
     [data-workspace-motion-pilot] dialog[data-workspace-popup]::backdrop {
       opacity: 0;
       transition: opacity 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;

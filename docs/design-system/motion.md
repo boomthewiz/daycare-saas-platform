@@ -23,3 +23,5 @@ After the destination is ready, replace the old content and fade in the new main
 ### First implementation
 
 Pilot Dashboard, Attendance, and Tasks before expanding to other routes. Reproduce the flicker on a throttled connection and check for sidebar remounts, early mobile menu dismissal, and destination-level data fetching. A link’s pending state only describes route navigation. A destination that fetches primary data in the browser also needs to signal when that data is ready. Compare fast and slow navigation, rapid repeated clicks, failed loads, keyboard use, and reduced motion before adopting the pattern.
+
+The pilot applies the page animation to desktop sidebar navigation between the three pilot routes in browsers that support same-document View Transitions. It releases the snapshot after 2.5 seconds if the destination has yet to settle, so the route can show its normal recovery controls. Back, Forward, and reduced-motion navigation use normal route rendering. On mobile, the menu stays open until the selected pilot page reports readiness or reaches the same timeout.
