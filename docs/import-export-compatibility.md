@@ -53,3 +53,23 @@ Source: [center-management reports](https://www.lillio.com/features/manage-your-
 Unit tests cover original Brightwheel labels with reordered and extra columns, preferred ID selection, ambiguity, all five profiles, guardian-field rejection, explicit roles, split names, source inactivity and stable namespaces. Browser tests load synthetic CSV fixtures for all five sources and check population review and Brightwheel role/status preview without writes. Existing database and invitation tests verify authoritative isolation/security. Synthetic fixtures establish the implemented mapping contract, not vendor-certified or real-account acceptance.
 
 No new migration is required. Changes remain on the import work branch for a separate release review; API/SFTP and real invitations are not enabled or tested.
+
+### Direct Excel roster import
+
+People → Import accepts standard `.xlsx` workbooks in addition to CSV, TSV,
+and pasted values. The raw file stays in the browser and is not stored on
+the server. Select one visible worksheet containing a unique text heading
+on each column, then map and preview up to 100 people. Use text cells for
+external IDs, particularly when an ID starts with zero. Mapped formula cells
+need to be pasted as values. Encrypted, legacy, or unusual Excel packages
+can be exported as CSV. Limits include 1 MB compressed, 12 MiB declared
+expanded package size, 2 MiB per XML part read, and 128 used columns.
+
+Preview checks candidate IDs or emails for matches, shows skipped and
+needs-fix rows, and projects capacity from the selected ready rows when
+the plan supplies reliable counts. Confirming only submits the selected
+rows through the existing guarded import/invitation paths; staff start
+unselected. A paused or uncertain invitation stays excluded from new
+previews in the same page session. Review People before retrying it.
+No cloud spreadsheet connection, classroom remapping or automatic sync
+is enabled by this change.

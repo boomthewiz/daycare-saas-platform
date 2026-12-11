@@ -41,6 +41,7 @@ jobs:
           for attempt in $(seq 1 30); do curl --fail --silent http://localhost:3047/login > /dev/null && break; sleep 1; done
           npm run test:browser
           node tests/session-heartbeat.browser.cjs
+          node tests/people-import.browser.cjs
           node tests/form-fields.browser.cjs
           node --require ./tests/setup.cjs tests/classes-group-activities.browser.cjs
           node --require ./tests/setup.cjs tests/launch-foundation.browser.cjs
