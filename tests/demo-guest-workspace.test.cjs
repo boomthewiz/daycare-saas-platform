@@ -127,6 +127,7 @@ test('demo SQL provisions separate tenants and existing device policy rejects ex
       CREATE TABLE public.clients(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid REFERENCES public.organizations(id),first_name text,last_name text);
       CREATE TABLE public.client_locations(organization_id uuid,location_id uuid,client_id uuid);
       CREATE TABLE public.tasks(organization_id uuid,client_id uuid,title text,description text,generated_date date,due_at timestamptz);
+      CREATE TABLE public.session_types(organization_id uuid,name text,code text,default_duration_minutes integer);
       ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
       GRANT USAGE ON SCHEMA auth TO authenticated;
       GRANT SELECT ON public.clients TO authenticated;
@@ -138,6 +139,7 @@ test('demo SQL provisions separate tenants and existing device policy rejects ex
     await db.exec(`
       CREATE TABLE rejoyce_security.activity_classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,name text);
       CREATE TABLE rejoyce_security.activity_class_children(organization_id uuid,class_id uuid,child_id uuid);
+      CREATE TABLE rejoyce_security.activity_class_staff(organization_id uuid,class_id uuid,user_id uuid);
       CREATE TABLE rejoyce_security.service_model_settings(organization_id uuid,model text,version integer,updated_by uuid,updated_at timestamptz);
       CREATE TABLE rejoyce_security.reporting_settings(organization_id uuid,timezone text,updated_by uuid);
       CREATE TABLE rejoyce_security.scheduling_timezone_settings(organization_id uuid,timezone text,version integer,updated_by uuid,updated_at timestamptz);
@@ -169,6 +171,10 @@ test('demo SQL provisions separate tenants and existing device policy rejects ex
     assert.ok(new Date(one.expires).getTime()-Date.now()<=30*60*1000)
     const { rows:[count] } = await db.query("SELECT count(*)::int AS count FROM rejoyce_security.activity_classes WHERE name='Sunshine Classroom'")
     assert.equal(count.count,2)
+    const { rows:[staff] } = await db.query("SELECT count(*)::int count FROM rejoyce_security.demo_guest_workspaces w JOIN public.users u ON u.id=w.sample_staff_id AND u.organization_id=w.organization_id LEFT JOIN auth.users a ON a.id=u.id WHERE u.role='teacher' AND u.email IS NULL AND u.pin_hash IS NULL AND a.id IS NULL")
+    assert.equal(staff.count, 2, 'the sample staff cannot sign in')
+    const { rows:[types] } = await db.query("SELECT count(*)::int count FROM public.session_types WHERE code='play'")
+    assert.equal(types.count, 2, 'each guest can schedule a sample activity')
     for (const guest of [one,two]) {
       await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:guest.user,session_id:guest.session})])
       await db.exec('SET ROLE authenticated;')

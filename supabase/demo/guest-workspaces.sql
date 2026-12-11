@@ -14,6 +14,7 @@ CREATE TABLE rejoyce_security.demo_guest_workspaces (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   guest_user_id uuid UNIQUE,
+  sample_staff_id uuid UNIQUE,
   guest_session_id uuid UNIQUE,
   organization_id uuid UNIQUE,
   expires_at timestamptz,
@@ -33,8 +34,8 @@ BEGIN
     RAISE EXCEPTION 'Demo device policy unavailable' USING ERRCODE='42501';
   END IF;
   PERFORM pg_advisory_xact_lock(41802, 90);
-  -- Caps include failed attempts and all aliases/instances. Intentionally retain
-  -- attempts until a verified, tenant-scoped cleanup process exists.
+  -- Caps include failed attempts and all aliases/instances. The demo-only
+  -- retention job removes expired reservations after the rate-limit windows.
   IF (SELECT count(*) FROM rejoyce_security.demo_guest_workspaces) >= 100
      OR (SELECT count(*) FROM rejoyce_security.demo_guest_workspaces
           WHERE requested_at > clock_timestamp()-interval '1 hour') >= 20
@@ -59,6 +60,7 @@ DECLARE
   sunshine_class uuid;
   sample_child uuid;
   sample_child2 uuid;
+  sample_staff uuid := gen_random_uuid();
 BEGIN
   IF NOT coalesce((SELECT enforced FROM rejoyce_security.session_policy WHERE singleton),false)
      OR NOT coalesce((SELECT enabled FROM rejoyce_security.demo_guest_config WHERE singleton),false)
@@ -88,6 +90,11 @@ BEGIN
     VALUES ('Sunshine Demo Center','Childcare Center') RETURNING id INTO guest_workspace;
   INSERT INTO public.users (id,organization_id,full_name,role,email,pin_hash)
     VALUES (p_user,guest_workspace,'Demo Guest','owner',synthetic_email,p_pin_hash);
+  -- The fictional staff profile has no Auth identity, email, password or PIN.
+  INSERT INTO public.users (id,organization_id,full_name,role)
+    VALUES (sample_staff,guest_workspace,'Taylor Sample','teacher');
+  INSERT INTO public.session_types (organization_id,name,code,default_duration_minutes)
+    VALUES (guest_workspace,'Outdoor play','play',30);
   INSERT INTO rejoyce_security.service_model_settings(organization_id,model,version,updated_by,updated_at)
     VALUES (guest_workspace,'daycare',1,p_user,stamp);
   INSERT INTO rejoyce_security.reporting_settings(organization_id,timezone,updated_by)
@@ -106,10 +113,12 @@ BEGIN
     VALUES (guest_workspace,guest_branch,'Sunshine Classroom') RETURNING id INTO sunshine_class;
   INSERT INTO rejoyce_security.activity_class_children (organization_id,class_id,child_id)
     VALUES (guest_workspace,sunshine_class,sample_child),(guest_workspace,sunshine_class,sample_child2);
+  INSERT INTO rejoyce_security.activity_class_staff (organization_id,class_id,user_id)
+    VALUES (guest_workspace,sunshine_class,sample_staff);
   INSERT INTO public.tasks (organization_id,client_id,title,description,generated_date,due_at)
     VALUES (guest_workspace,sample_child,'Confirm lunch participation','Practice with this fictional record.',demo_day,stamp+interval '15 minutes'),
            (guest_workspace,sample_child2,'Review classroom handoff','Practice with this fictional record.',demo_day,stamp+interval '20 minutes');
-  UPDATE rejoyce_security.demo_guest_workspaces SET guest_user_id=p_user,guest_session_id=p_session,
+  UPDATE rejoyce_security.demo_guest_workspaces SET guest_user_id=p_user,sample_staff_id=sample_staff,guest_session_id=p_session,
     organization_id=guest_workspace,expires_at=expiry WHERE id=p_reservation;
   INSERT INTO public.device_sessions (session_id,user_id,full_auth_at,last_pin_at,unlocked_until)
     VALUES (p_session,p_user,stamp,stamp,least(stamp+interval '5 minutes',expiry));
