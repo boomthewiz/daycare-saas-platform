@@ -12,42 +12,56 @@ export default function AttendanceActivation({ revision }: { revision: number })
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const generation = useRef(0)
+  const verified = useRef<Activation | null>(null)
   const scope = caps ? `${caps.organizationId}:${caps.userId}` : ""
   const previousScope = useRef(scope)
-  const load = useCallback(async () => {
+  const load = useCallback(async (explicit = false) => {
     const request = ++generation.current
-    setData(null); setError(""); setBusy(false)
-    if (!scope) return
+    if (!scope) { verified.current = null; setData(null); setError(""); setBusy(false); return }
     const user = previousScope.current === scope ? selected : ""
     previousScope.current = scope
     if (user !== selected) setSelected("")
-    setBusy(true)
+    const previous = verified.current
+    const showProgress = explicit || !previous || previous.actorId !== caps?.userId || previous.organizationId !== caps?.organizationId
+    if (showProgress) { setError(""); setBusy(true) }
     try {
       const result = await supabase.rpc("attendance_activation", { p_user: user || null })
       if (request !== generation.current) return
+      if (!showProgress && (result.status === 0 || result.status >= 500)) return
       if (result.error || !result.data || !Array.isArray(result.data.branches) || typeof result.data.ready !== "boolean") throw new Error(result.error?.message || "Unable to verify readiness.")
       if (result.data.organizationId !== caps?.organizationId || result.data.actorId !== caps?.userId) throw new Error("Account changed. Refresh access.")
-      setData(result.data as Activation)
-    } catch (cause) { if (request === generation.current) setError(cause instanceof Error ? cause.message : "Readiness unavailable.") }
+      const next = result.data as Activation
+      if (!previous || JSON.stringify(previous) !== JSON.stringify(next)) { verified.current = next; setData(next) }
+      setError("")
+    } catch (cause) {
+      if (request === generation.current) {
+        verified.current = null
+        setData(null)
+        setError(cause instanceof Error ? cause.message : "Readiness unavailable.")
+      }
+    }
     finally { if (request === generation.current) setBusy(false) }
   }, [scope, selected, caps?.organizationId, caps?.userId])
   useEffect(() => {
     const counter = generation
     void load()
-    const device = (event: Event) => { if ((event as CustomEvent<string>).detail === "unlocked") void load(); else { generation.current++; setData(null); setBusy(false); setError("") } }
-    const refresh = () => { if (!document.hidden) void load() }
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => { generation.current++; setData(null); if (event !== "INITIAL_SESSION" && event !== "TOKEN_REFRESHED") setSelected(""); setError(""); setBusy(false); window.setTimeout(refresh, 0) })
-    window.addEventListener("rejoyce:device-state", device); window.addEventListener("focus", refresh); window.addEventListener("rejoyce:capabilities-changed", refresh)
-    return () => { counter.current++; subscription.unsubscribe(); window.removeEventListener("rejoyce:device-state", device); window.removeEventListener("focus", refresh); window.removeEventListener("rejoyce:capabilities-changed", refresh) }
-  }, [load, revision])
+    const clear = () => { counter.current++; verified.current = null; setData(null); setBusy(false); setError("") }
+    const device = (event: Event) => { if ((event as CustomEvent<string>).detail === "unlocked") void load(); else clear() }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "INITIAL_SESSION") return
+      if (!session || session.user.id !== caps?.userId) { clear(); setSelected("") }
+    })
+    window.addEventListener("rejoyce:device-state", device)
+    return () => { counter.current++; subscription.unsubscribe(); window.removeEventListener("rejoyce:device-state", device) }
+  }, [caps?.userId, load, revision])
   return <section id="attendance-activation" aria-label="Attendance activation checklist" className="rj-card space-y-3 p-5" aria-busy={busy}>
     <h2 className="rj-heading-2">Attendance activation checklist</h2>
     <p>Configuration for recording a new branch visit. Viewing this checklist changes no settings, grants or visits.</p>
-    <button className="rj-button rj-button-secondary" disabled={busy} onClick={() => void load()}>Refresh readiness</button>
+    <button className="rj-button rj-button-secondary" disabled={busy} onClick={() => void load(true)}>Refresh readiness</button>
     {busy && <p role="status">Verifying configuration…</p>}{error && <p role="alert">Readiness unverified: {error} Retry after unlocking or reviewing access.</p>}
-    {data && <>
+    {data && data.organizationId === caps?.organizationId && data.actorId === caps?.userId && <>
       {data.admin && <><p>Owner configuration: {data.ownerReady ? "Ready for an active owner to record visits" : "Not ready for new visits"}. An owner-only organization does not need additional staff.</p><p>Organization-wide rollout is not certified here. Review each intended recorder and each operating branch separately; a ready owner does not establish staff readiness.</p>
-        <label className="block">Recorder to check<select className="rj-input" value={selected} onChange={event => { generation.current++; setData(null); setSelected(event.target.value) }}><option value="">My account</option>{data.staff.map(user => <option key={user.id} value={user.id}>{user.name || user.id}</option>)}</select></label></>}
+        <label className="block">Recorder to check<select className="rj-input" value={selected} onChange={event => { generation.current++; verified.current = null; setData(null); setSelected(event.target.value) }}><option value="">My account</option>{data.staff.map(user => <option key={user.id} value={user.id}>{user.name || user.id}</option>)}</select></label></>}
       <p role="status"><strong>{data.userId === data.actorId ? "My recorder readiness" : `Selected recorder: ${data.name}`} — {data.ready ? "Ready for new visits in at least one eligible branch" : "Not ready for new visits"}</strong></p>
       <ul className="list-disc space-y-2 pl-5">
         <li>{data.timezone ? `Configured IANA reporting timezone: ${data.timezone}` : "Missing: explicit organization reporting timezone."} {data.canSetTimezone ? <Link className="underline" href="/reports">Configure timezone in Reports</Link> : "Ask an authorized scheduling administrator to configure it."}</li>

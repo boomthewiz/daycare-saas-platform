@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { usePortal } from "@/components/PortalProvider"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
-import { useDailySchedule } from "@/components/DailyScheduleProvider"
 import {
   ChevronDown,
   LoaderCircle,
@@ -33,7 +32,6 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
   const slide = !mobile && isWorkspaceMotionPilot(pathname)
   const nav = useRef<HTMLElement>(null)
   const highlight = useRef<HTMLSpanElement>(null)
-  const daily = useDailySchedule()
 
 
   const { data: capabilities, loading: loadingPermissions, error, refresh } = useEffectiveCapabilities()
@@ -163,17 +161,6 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           </>
         )}
       </nav>
-
-      {!mobile && <section aria-label={t("Today's session totals")} className="mt-6 border-t px-3 py-4 text-sm">
-        {daily.error ? <button title={daily.error} onClick={() => void daily.refresh()} className="min-h-11 text-gray-500 underline">{collapsed ? "Retry" : "Retry today's totals"}</button> : <>
-          <div title={`${t("Today’s Sessions")}: ${daily.today ?? "Loading"}`} className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} gap-2 py-2`}>
-            {!collapsed && <span className="text-gray-500">{t("Today’s Sessions")}</span>}<span className="font-bold" aria-label={collapsed ? `${t("Today’s Sessions")}: ${daily.today ?? "Loading"}` : undefined}>{daily.today ?? "—"}</span>
-          </div>
-          <div title={`Completed: ${daily.completed ?? "Loading"}`} className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} gap-2 py-2`}>
-            {!collapsed && <span className="text-gray-500">Completed</span>}<span className="font-bold text-teal-700" aria-label={collapsed ? `Completed: ${daily.completed ?? "Loading"}` : undefined}>{daily.completed ?? "—"}</span>
-          </div>
-        </>}
-      </section>}
 
       {/* Footer */}
       <div className="mt-auto hidden p-4 sm:block">

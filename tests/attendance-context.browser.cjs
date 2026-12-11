@@ -116,6 +116,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
   assert.ok((await branchPicker.boundingBox()).x < (await headerChecklist.boundingBox()).x)
   const sidebar=page.locator('#desktop-navigation')
+  assert.equal(await sidebar.getByRole('region',{name:"Today's session totals"}).count(),0)
   const ready=href=>page.locator(`[data-workspace-ready="${href}"]`)
   await ready('/dashboard').waitFor()
   await sidebar.locator('[data-sidebar-route="/attendance"]').click()
@@ -162,6 +163,14 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.ok(box.x >= 0 && box.x + box.width <= 320,'branch popup fits the narrow header')
   await branchMenu.getByRole('button',{name:'North',exact:true}).click()
   assert.equal(await branchPicker.getAttribute('aria-label'),'Switch branch: North')
+  await page.setViewportSize({width:1280,height:900})
+  const selectorBeforeNavigation=await branchPicker.elementHandle()
+  await sidebar.locator('[data-sidebar-route="/attendance"]').click()
+  await ready('/attendance').waitFor()
+  assert.equal(await selectorBeforeNavigation.evaluate(node=>node.isConnected&&node.getAttribute('aria-label')==='Switch branch: North'),true)
+  await sidebar.locator('[data-sidebar-route="/dashboard"]').click()
+  await ready('/dashboard').waitFor()
+  await page.setViewportSize({width:320,height:640})
   await page.reload()
   await page.locator('summary[aria-label="Switch branch: North"]').waitFor()
   await branchPicker.click()
@@ -264,6 +273,23 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.getByLabel('All open visits, including older dates',{exact:true}).uncheck()
   await page.getByRole('button',{name:'Load visits and child choices',exact:true}).click()
   await page.getByRole('button',{name:'Export this page',exact:true}).waitFor()
+  const table=page.getByRole('table',{name:'Recorded branch visits'})
+  const visitSnapshot=await table.elementHandle()
+  let releaseAttendance
+  const attendanceGate=new Promise(resolve=>{releaseAttendance=resolve})
+  const pauseContext=async route=>{await attendanceGate;await route.fallback()}
+  await page.route('**/rpc/attendance_context',pauseContext)
+  const contextRequest=page.waitForRequest(request=>request.url().endsWith('/rpc/attendance_context'))
+  const refreshedVisits=page.waitForResponse(response=>response.url().endsWith('/rpc/attendance_read')&&response.ok())
+  try{
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+   await contextRequest
+   assert.equal(await visitSnapshot.evaluate(node=>node.isConnected),true,'pending refresh keeps visit rows visible')
+   assert.equal(await page.getByText('Verifying configuration…').count(),0)
+  }finally{releaseAttendance()}
+  await refreshedVisits
+  await page.unroute('**/rpc/attendance_context',pauseContext)
+  assert.equal(await visitSnapshot.evaluate(node=>node.isConnected),true,'unchanged refresh keeps the same visit table')
   const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export this page',exact:true}).click()
   assert.ok(await page.getByText('Synthetic destination',{exact:true}).count()>0,'export keeps visible visit rows')
   const csv=fs.readFileSync(await(await download).path(),'utf8');assert.ok(csv.includes('Not recorded'));assert.ok(!csv.includes('Browser verified correction'))
