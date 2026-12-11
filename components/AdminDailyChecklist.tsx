@@ -183,7 +183,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
     </button>}
     <ProfileDisclosure ref={profile} fullName={fullName} checklistId={available ? panelId : undefined}
       onChecklist={available ? () => openFrom("profile") : undefined} />
-    <dialog ref={dialog} id={panelId} aria-labelledby={title} className={styles.panel}
+    <dialog ref={dialog} id={panelId} aria-labelledby={title} className={styles.panel} data-workspace-popup
       onClose={() => {
         if (dialog.current?.open) return
         generation.current++

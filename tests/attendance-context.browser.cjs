@@ -4,7 +4,7 @@ const {createClinicalDatabase,approve,ids,actor}=require('./helpers/clinical-acc
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
- let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false,branchPlan=null
+ let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false,branchPlan=null,taskResponseGate=null
  const errors=[],calls=[]
  const inspect=sql=>{const task=queue.then(async()=>{await db.exec('RESET ROLE');try{return await db.query(sql)}finally{await db.exec('SET ROLE authenticated')}});queue=task.then(()=>{});return task}
  try{
@@ -27,6 +27,12 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
     return route.continue()
    }
    if(url.origin!=='https://workflow-test.supabase.co')return route.abort()
+   if(name==='task_workspace'&&taskResponseGate) {
+    return taskResponseGate.then(()=>route.fulfill({json:{
+     organizationId:ids.org,userId:ids.owner,date:'2026-12-11',timezone:'America/Chicago',
+     manager:true,canWrite:true,rows:[],hasMore:false,staff:[]
+    }}))
+   }
    queue=queue.then(async()=>{
     try{
      let data=[];const body=request.postData()?request.postDataJSON():{}
@@ -64,6 +70,9 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    });return queue
   })
   page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message))
+  await page.goto(base+'/product')
+  assert.match(await page.locator('.hero').evaluate(node=>getComputedStyle(node).backgroundImage),/linear-gradient.*rgb\(234, 247, 238\)/)
+  assert.equal(await page.locator('.plan').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(242, 237, 252)')
   await page.goto(base+'/demo')
   const publicTours=page.getByRole('region',{name:'ReJoyce product tours'})
   await publicTours.getByRole('button',{name:/^Watch:/}).first().waitFor()
@@ -84,7 +93,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await checklist.getByText('No tasks recorded for today.').waitFor()
   await checklist.getByRole('button',{name:'Acknowledge review'}).waitFor()
   assert.equal(await checklist.getByRole('heading',{name:'Today’s checklist'}).evaluate(heading=>heading===document.activeElement),true)
-  assert.match(await checklist.evaluate(node=>getComputedStyle(node).animationName),/drop-in/)
+  assert.match(await checklist.evaluate(node=>getComputedStyle(node).transitionProperty),/opacity/)
   assert.equal(await checklist.evaluate(node=>node.getBoundingClientRect().right>innerWidth-50),true)
   await page.keyboard.press('Escape')
   await checklist.waitFor({state:'hidden'})
@@ -106,6 +115,45 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.equal(await workspaceHeader.getByText(/Welcome back/).count(),0)
   assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
   assert.ok((await branchPicker.boundingBox()).x < (await headerChecklist.boundingBox()).x)
+  const sidebar=page.locator('#desktop-navigation')
+  const ready=href=>page.locator(`[data-workspace-ready="${href}"]`)
+  await ready('/dashboard').waitFor()
+  await sidebar.locator('[data-sidebar-route="/attendance"]').click()
+  await ready('/attendance').waitFor()
+  await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-workspace-transition'))
+  const help=page.getByRole('button',{name:'What do attendance statuses mean?'})
+  await help.click()
+  assert.equal(await help.getAttribute('aria-expanded'),'true')
+  const helpPanel=page.locator(`[id="${await help.getAttribute('aria-controls')}"]`)
+  assert.equal(await helpPanel.getAttribute('aria-hidden'),'false')
+  await page.keyboard.press('Escape')
+  assert.equal(await help.getAttribute('aria-expanded'),'false')
+  let releaseTasks
+  taskResponseGate=new Promise(resolve=>{releaseTasks=resolve})
+  try{
+   await sidebar.locator('[data-sidebar-route="/tasks"]').click()
+   await page.waitForURL('**/tasks')
+   assert.equal(await ready('/tasks').count(),0,'waits for primary task data')
+   assert.equal(await page.locator('html').getAttribute('data-workspace-transition'),'')
+  }finally{
+   releaseTasks()
+  }
+  await ready('/tasks').waitFor()
+  taskResponseGate=null
+  await page.waitForFunction(()=>{
+   const active=document.querySelector('#desktop-navigation [aria-current="page"]')
+   const indicator=document.querySelector('#desktop-navigation .rj-sidebar-highlight')
+   return !document.documentElement.hasAttribute('data-workspace-transition') &&
+    active?.getAttribute('href')==='/tasks' && Math.abs(active.getBoundingClientRect().top-indicator.getBoundingClientRect().top)<1
+  })
+  await page.goBack()
+  await ready('/attendance').waitFor()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await sidebar.locator('[data-sidebar-route="/dashboard"]').click()
+  await ready('/dashboard').waitFor()
+  assert.equal(await page.locator('html').getAttribute('data-workspace-transition'),null)
+  assert.ok(await sidebar.locator('.rj-sidebar-highlight').evaluate(node=>parseFloat(getComputedStyle(node).transitionDuration)<.001))
+  await page.emulateMedia({reducedMotion:'no-preference'})
   await page.setViewportSize({width:320,height:640})
   await branchPicker.click()
   await branchMenu.getByRole('button',{name:'North',exact:true}).waitFor()

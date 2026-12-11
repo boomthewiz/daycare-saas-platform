@@ -46,7 +46,7 @@ function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:
   window.addEventListener("focus",refresh);window.addEventListener("rejoyce:device-state",device)
   return()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:device-state",device)}
  },[load])
- return <main className="mx-auto max-w-4xl space-y-4 p-5"><h1 className="rj-heading-1">Tasks</h1>
+ return <div className="mx-auto max-w-4xl space-y-4 p-5" data-workspace-ready={data || error ? "/tasks" : undefined}><h1 className="rj-heading-1">Tasks</h1>
   <p>Assigned staff see their tasks; authorized child/scheduling managers see organization tasks. This page does not establish daily-care completion or D5 reporting completeness.</p>
   <label className="block">Organization-local task date<input className="rj-input" type="date" value={date||data?.date||""} onChange={e=>{setDate(e.target.value);setPage(0)}}/></label>
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
@@ -73,5 +73,5 @@ function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:
    </article>)}
    <nav aria-label="Task pages"><button disabled={busy||!page} onClick={()=>setPage(p=>p-1)}>Previous tasks</button> · <button disabled={busy||!data.hasMore} onClick={()=>setPage(p=>p+1)}>Next tasks</button></nav>
   </>}
- </main>
+ </div>
 }

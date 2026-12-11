@@ -136,7 +136,7 @@ export default function AttendanceWorkspace() {
   }
   const change=(update:()=>void)=>{generation.current++;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");update()}
   const display=(instant:string|null)=>instant?`${new Date(instant).toLocaleString(undefined,{timeZone:context?.timezone||"UTC"})} (${context?.timezone||"UTC"})`:"No recorded checkout"
-  return <div className="space-y-5"><header><h1 className="rj-heading-1">Attendance</h1><p className="mt-2">Branch-level recorded child presence. Classroom not recorded; this does not verify authorized pickup or staffing ratios.</p></header>
+  return <div className="space-y-5" data-workspace-ready={context || error ? "/attendance" : undefined}><header><h1 className="rj-heading-1">Attendance</h1><p className="mt-2">Branch-level recorded child presence. Classroom not recorded; this does not verify authorized pickup or staffing ratios.</p></header>
     {error&&<p role="alert">{error} <button className="underline" onClick={()=>void loadContext()}>Reload access</button></p>}{notice&&<p role="status">{notice}</p>}
     {!context?<button className="rj-button rj-button-secondary" onClick={()=>void loadContext()}>Load attendance access</button>:<>
       <AttendanceActivation revision={activationRevision} />
