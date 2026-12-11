@@ -53,7 +53,16 @@ function workbookFixture(oversized = false) {
   const errors=[], calls=[], existing=new Set(), evidence=[]
   let denied=false, readonly=false, currentOrg=org, failInvitation=true, capacityLimit=10
   try {
-    await context.addInitScript(({key,session})=>localStorage.setItem(key,JSON.stringify(session)), {key:`sb-${new URL(sourceUrl).hostname.split('.')[0]}-auth-token`,session})
+    await context.addInitScript(({key,session})=>{
+      localStorage.setItem(key,JSON.stringify(session))
+      const text=File.prototype.text
+      File.prototype.text = async function () {
+        if(this.name!=='slow.csv')return text.call(this)
+        window.__startedSlowRoster = true
+        await new Promise(resolve=>{window.__finishSlowRoster = resolve})
+        return text.call(this)
+      }
+    }, {key:`sb-${new URL(sourceUrl).hostname.split('.')[0]}-auth-token`,session})
     await context.route('**/*', async route=>{
       const request=route.request(), url=new URL(request.url()), name=url.pathname.split('/').pop()
       if(url.origin===base){
@@ -110,7 +119,7 @@ function workbookFixture(oversized = false) {
     await page.getByRole('alert').filter({hasText:'at least one person'}).waitFor()
     const xlsx = (buffer, name = 'two-rosters.xlsx') => page.getByLabel('Excel, CSV, or TSV file').setInputFiles({name,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer})
     await xlsx(workbookFixture(), 'two-rosters.xlsx')
-    const picker = page.getByLabel('Worksheet', { exact:true })
+    const picker = page.getByRole('combobox', { name:/Worksheet/ })
     await picker.waitFor()
     assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose one worksheet','North roster','South roster'])
     assert.equal(await page.getByRole('button',{name:'Preview import',exact:true}).count(),0)
@@ -148,6 +157,15 @@ function workbookFixture(oversized = false) {
     await xlsx(workbookFixture(true), 'too-large.xlsx')
     await page.getByRole('alert').filter({hasText:'too large to expand safely'}).waitFor()
     capacityLimit=10
+    const rosterFile = page.getByLabel('Excel, CSV, or TSV file')
+    await rosterFile.setInputFiles({name:'slow.csv',mimeType:'text/csv',buffer:Buffer.from('external_id,first_name\nSlow,Slow Name')})
+    await page.waitForFunction(()=>window.__startedSlowRoster)
+    await rosterFile.setInputFiles({name:'newer.csv',mimeType:'text/csv',buffer:Buffer.from('external_id,first_name\nNew,New Name')})
+    await page.getByText('newer.csv: 1 rows loaded.',{exact:true}).waitFor()
+    await page.evaluate(()=>window.__finishSlowRoster())
+    await page.getByRole('button',{name:'Preview import',exact:true}).click()
+    await page.getByRole('cell',{name:'New Name',exact:true}).waitFor()
+    assert.equal(await page.getByRole('cell',{name:'Slow Name',exact:true}).count(),0)
     await load('external_id\tfirst_name\n0001\tSam\n0002\t\n0001\tDuplicate\n0003\tJo')
     await page.getByLabel('Branch for this list').selectOption('north')
     await page.getByRole('button',{name:'Preview import',exact:true}).click()
