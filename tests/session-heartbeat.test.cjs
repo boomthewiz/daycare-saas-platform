@@ -14,10 +14,10 @@ function guard() {
   const jsx = (type, props) => ({ type, props })
   const context = {
     exports: {}, URL, Date, CustomEvent: class { constructor(type, options) { this.type=type; this.detail=options.detail } }, performance: { now: () => now },
-    window: { location: { href: 'https://example.invalid/dashboard', assign: () => calls.push('redirect') }, dispatchEvent: event => { if(event.type==='rejoyce:device-state')deviceStates.push(event.detail) }, setTimeout: fn => fn(), setInterval: fn => { interval = fn; return 1 }, clearInterval() {}, addEventListener: (name, fn) => { events[name] = fn }, removeEventListener() {} },
+    window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), location: { href: 'https://example.invalid/dashboard', assign: () => calls.push('redirect') }, dispatchEvent: event => { if(event.type==='rejoyce:device-state')deviceStates.push(event.detail) }, setTimeout: fn => fn(), setInterval: fn => { interval = fn; return 1 }, clearInterval() {}, addEventListener: (name, fn) => { events[name] = fn }, removeEventListener() {} },
     document: { get hidden() { return hidden }, addEventListener: (name, fn) => { events[name] = fn }, removeEventListener() {} },
     fetch: async () => { calls.push('policy'); return { ok: true, json: async () => ({ enabled: true }) } },
-    require: name => name === 'react' ? { useRef: value => { const index = refIndex++; return refs[index] || (refs[index] = { current: value }) }, useState: value => { const index = stateIndex++; if (values.length <= index) values[index] = value; return [values[index], next => { values[index] = next }] }, useCallback: fn => fn, useEffect: fn => { effect = fn } }
+    require: name => name === 'react' ? { useRef: value => { const index = refIndex++; return refs[index] || (refs[index] = { current: value }) }, useState: value => { const index = stateIndex++; if (values.length <= index) values[index] = value; return [values[index], next => { values[index] = next }] }, useCallback: fn => fn, useEffect: fn => { effect = fn }, useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() }
       : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'fragment' }
       : name === 'next/navigation' ? { usePathname: () => '/dashboard' }
       : name === '@/lib/supabase' ? { supabase: { auth: { getUser: async () => ({ data: { user: { id: 'synthetic' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({ error: null }) } } }
