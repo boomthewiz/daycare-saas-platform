@@ -41,7 +41,12 @@ export function suggestImportMapping(headers: string[], kind: ImportKind, source
 export const importRoles = ["manager", "director", "therapist", "teacher", "educator", "assistant", "aide", "caregiver", "staff"] as const
 export const clientFields = ["external_id", "first_name", "last_name", "preferred_name"] as const
 export const staffFields = ["full_name", "email", "role"] as const
-export type ImportRow = { row: number; values: Record<string, string>; error: string | null }
+export type ImportRow = { row: number; values: Record<string, string>; error: string | null; excluded?: true }
+type ImportOptions = {
+  roleMapping?: Record<string, string>; statusColumn?: number; staffNameColumns?: [number, number]; idPrefix?: string
+  sourceRowNumbers?: number[]
+  checkCells?: (dataRowIndex: number, columns: number[]) => string | null
+}
 export function parseCsv(source: string): string[][] {
   return parseTable(source, ",")
 }
@@ -73,7 +78,7 @@ export function parseTable(source: string, delimiter: "," | "\t"): string[][] {
   return rows
 }
 export function normalizeHeader(value: string) { return value.trim().toLowerCase().replace(/\s+/g, "_") }
-export function validateImportRows(csv: string[][], kind: ImportKind, mapping: Record<string, number>, options: { roleMapping?: Record<string, string>; statusColumn?: number; staffNameColumns?: [number, number]; idPrefix?: string } = {}): ImportRow[] {
+export function validateImportRows(csv: string[][], kind: ImportKind, mapping: Record<string, number>, options: ImportOptions = {}): ImportRow[] {
   if (csv.length < 2 || !csv[0]?.length) throw new Error("Include a header row and at least one person.")
   if (csv.length > 101) throw new Error("Import up to 100 people at a time.")
   if (options.idPrefix && !/^[a-zA-Z0-9._-]{1,40}$/.test(options.idPrefix)) throw new Error("ID namespace must contain 1–40 letters, numbers, dots, underscores or hyphens.")
@@ -92,11 +97,20 @@ export function validateImportRows(csv: string[][], kind: ImportKind, mapping: R
     if (kind === "staff" && options.roleMapping) values.role = Object.hasOwn(options.roleMapping,values.role) ? options.roleMapping[values.role] : ""
     return values
   })
-  return validatePeopleRows(records, kind, csv.slice(1).map(cells => {
+  const sourceExcluded = new Set<number>()
+  const errors = csv.slice(1).map((cells, index) => {
     if (cells.length !== csv[0].length) return "This row has a different number of columns than the header."
-    if (options.statusColumn !== undefined && options.statusColumn >= 0 && !["active", "current", "enrolled"].includes(cells[options.statusColumn]?.trim().toLowerCase())) return "Source status is not active/current/enrolled — excluded."
+    const cellError = options.checkCells?.(index, [...mapped, ...extras])
+    if (cellError) return cellError
+    if (options.statusColumn !== undefined && options.statusColumn >= 0 && !["active", "current", "enrolled"].includes(cells[options.statusColumn]?.trim().toLowerCase())) {
+      sourceExcluded.add(index)
+      return "Source status is not active/current/enrolled — excluded."
+    }
     return null
-  }), 2)
+  })
+  return validatePeopleRows(records, kind, errors, 2).map((row, index) => ({
+    ...row, row: options.sourceRowNumbers?.[index] ?? row.row, ...(sourceExcluded.has(index) ? { excluded: true as const } : {}),
+  }))
 }
 // Canonical validation is independent of transport. Future adapters must map
 // their source fields here before preview; this does not authorize a write.
