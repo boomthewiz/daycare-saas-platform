@@ -7,6 +7,15 @@ export function proxy(request: NextRequest) {
     return new NextResponse("Demo database configuration must be isolated before this environment can run.", { status: 503, headers: { "X-Robots-Tag": "noindex, nofollow, noarchive" } })
   }
   const path = request.nextUrl.pathname
+  if (path === "/") {
+    const destination = request.nextUrl.clone()
+    destination.pathname = "/login"
+    destination.search = ""
+    const response = NextResponse.redirect(destination)
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive")
+    response.headers.set("Cache-Control", "no-store")
+    return response
+  }
   if (demoBlockedPaths.some(blocked => path === blocked || path.startsWith(`${blocked}/`))) {
     return NextResponse.json({ error: "This fictional demo does not send invitations or sign-in emails, create organizations, or process billing. Use the main ReJoyce site for your account." }, { status: 403, headers: { "X-Robots-Tag": "noindex, nofollow, noarchive", "Cache-Control": "no-store" } })
   }

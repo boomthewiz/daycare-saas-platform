@@ -1,0 +1,198 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Synthetic database/Auth test harness. */
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const { randomUUID } = require('node:crypto')
+const test = require('node:test')
+const ts = require('typescript')
+const { PGlite } = require('@electric-sql/pglite')
+
+const DEMO = 'https://demo.rejoyceapp.com'
+const DB = 'https://edpzfikqquwnfyuqyhxe.supabase.co'
+const hash = '$2b$10$'+'a'.repeat(53)
+
+function loadRoute(options = {}) {
+  const user = randomUUID(), reservation = randomUUID(), sid = randomUUID()
+  const calls = []
+  const supabaseAdmin = {
+    async rpc(name,args) {
+      calls.push([name,args])
+      if (name === 'reserve_demo_guest_workspace') return options.reserve || { data: reservation, error: null }
+      return options.provision || { data: new Date(Date.now()+30*60*1000).toISOString(), error: null }
+    },
+    auth: { admin: {
+      async createUser(config) {
+        calls.push(['create',config])
+        return options.create || { data: { user: { id: user } }, error: null }
+      },
+      async deleteUser(id) { calls.push(['delete',id]) },
+    } },
+  }
+  const imports = {
+    'next/server': { NextResponse: { json: (body,{status,headers}) => new Response(JSON.stringify(body), {status,headers}) } },
+    'node:crypto': require('node:crypto'),
+    'bcryptjs': { hash: async () => hash },
+    '@supabase/supabase-js': { createClient(url) {
+      assert.equal(url,DB)
+      return { auth: { async signInWithPassword(config) {
+        calls.push(['signIn',config])
+        return options.signIn || { data: { session: { access_token: 'synthetic-access', refresh_token: 'synthetic-refresh' } },error:null }
+      } } }
+    } },
+    '@/lib/demo-environment': { demoDatabaseUrl:DB, isDemoEnvironment:options.demo !== false },
+    '@/lib/supabase-admin': { supabaseAdmin },
+    '@/lib/device-session-server': { verifiedIdentity: async request => {
+      assert.equal(request.headers.get('authorization'),'Bearer synthetic-access')
+      return options.identity === false ? null : { user:{id:user}, sessionId:sid }
+    } },
+  }
+  const src = fs.readFileSync('app/api/demo-session/route.ts','utf8')
+  const { outputText } = ts.transpileModule(src, { compilerOptions: { module:ts.ModuleKind.CommonJS, esModuleInterop:true } })
+  const exports = {}
+  vm.runInNewContext(outputText, { exports, require(name) {
+    assert.ok(Object.hasOwn(imports,name),name)
+    return imports[name]
+  }, Request, process: { env: {
+    NEXT_PUBLIC_SUPABASE_URL: options.db || DB,
+    DEMO_GUEST_SESSIONS_ENABLED: options.flag ?? 'true',
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture',
+  } } })
+  const post = headers => exports.POST(new Request(DEMO+'/api/demo-session',{
+    method:'POST',headers:{ origin:DEMO, 'sec-fetch-site':'same-origin',...headers },
+  }))
+  return { post,calls,user,reservation,sid }
+}
+
+test('guest POST is inert outside the opt-in demo database and rejects browser cross-origin', async () => {
+  for (const options of [{demo:false},{db:'https://production.invalid'},{flag:''}]) {
+    const h = loadRoute(options)
+    assert.equal((await h.post({host:'demo.rejoyceapp.com'})).status,503)
+    assert.deepEqual(h.calls,[])
+  }
+  const h = loadRoute()
+  assert.equal((await h.post({origin:'https://not-rejoyce.invalid'})).status,403)
+  assert.equal((await h.post({'sec-fetch-site':'same-site'})).status,403)
+  assert.deepEqual(h.calls,[])
+})
+
+test('only a reserved and verified synthetic Auth user receives per-guest tokens', async () => {
+  const h = loadRoute()
+  const response = await h.post()
+  assert.equal(response.status,200)
+  assert.match(response.headers.get('cache-control'),/no-store/)
+  assert.deepEqual(Object.keys(await response.clone().json()).sort(),['expiresAt','session'])
+  assert.deepEqual((await response.json()).session,{access_token:'synthetic-access',refresh_token:'synthetic-refresh'})
+  assert.deepEqual(h.calls.map(([name])=>name),['reserve_demo_guest_workspace','create','signIn','provision_demo_guest_workspace'])
+  const created = h.calls[1][1]
+  assert.equal(created.email,'guest-'+h.reservation+'@rejoyce-demo.invalid')
+  assert.equal(created.email_confirm,true)
+  assert.equal(created.app_metadata.rejoyce_demo_guest,true)
+  assert.ok(created.password.length>=40)
+  assert.equal(h.calls[3][1].p_user,h.user)
+  assert.equal(h.calls[3][1].p_session,h.sid)
+})
+
+test('bounded admission does not create Auth and ambiguous setup releases no tokens', async () => {
+  const exhausted = loadRoute({reserve:{data:null,error:null}})
+  assert.equal((await exhausted.post()).status,429)
+  assert.deepEqual(exhausted.calls.map(([name])=>name),['reserve_demo_guest_workspace'])
+  for (const options of [{identity:false},{provision:{error:{message:'secret provider detail'}}}]) {
+    const h = loadRoute(options)
+    const response = await h.post()
+    assert.equal(response.status,503)
+    const payload = await response.json()
+    assert.deepEqual(Object.keys(payload),['error'])
+    assert.doesNotMatch(payload.error,/secret/)
+    assert.deepEqual(h.calls.at(-1),['delete',h.user])
+  }
+})
+
+test('demo SQL provisions separate tenants and existing device policy rejects expiry', async () => {
+  const db = new PGlite()
+  try {
+    await db.exec(`
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE ROLE service_role;
+      CREATE ROLE supabase_auth_admin;
+      CREATE SCHEMA auth;
+      CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz,raw_app_meta_data jsonb);
+      CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id),created_at timestamptz DEFAULT now(),not_after timestamptz);
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid$$;
+      CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT current_setting('request.jwt.claims',true)::jsonb$$;
+      CREATE TABLE public.organizations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,organization_type text);
+      CREATE TABLE public.users(id uuid PRIMARY KEY,organization_id uuid REFERENCES public.organizations(id),full_name text,role text,email text,pin_hash text,
+        status text DEFAULT 'active',pin_reset_required boolean DEFAULT false);
+      CREATE TABLE public.organization_locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid REFERENCES public.organizations(id),name text);
+      CREATE TABLE public.clients(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid REFERENCES public.organizations(id),first_name text,last_name text);
+      CREATE TABLE public.client_locations(organization_id uuid,location_id uuid,client_id uuid);
+      CREATE TABLE public.tasks(organization_id uuid,client_id uuid,title text,description text,generated_date date,due_at timestamptz);
+      ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
+      GRANT USAGE ON SCHEMA auth TO authenticated;
+      GRANT SELECT ON public.clients TO authenticated;
+      CREATE FUNCTION public.fixture_org() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$SELECT organization_id FROM public.users WHERE id=auth.uid()$$;
+      CREATE POLICY fixture_tenant ON public.clients TO authenticated USING(organization_id=public.fixture_org());
+    `)
+    const existing = fs.readFileSync('supabase/migrations/20260919061400_enforce_pin_session_policy.sql','utf8')
+    await db.exec(existing.split('-- RPC guards are appended below')[0])
+    await db.exec(`
+      CREATE TABLE rejoyce_security.activity_classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,name text);
+      CREATE TABLE rejoyce_security.activity_class_children(organization_id uuid,class_id uuid,child_id uuid);
+      CREATE TABLE rejoyce_security.service_model_settings(organization_id uuid,model text,version integer,updated_by uuid,updated_at timestamptz);
+      CREATE TABLE rejoyce_security.reporting_settings(organization_id uuid,timezone text,updated_by uuid);
+      CREATE TABLE rejoyce_security.scheduling_timezone_settings(organization_id uuid,timezone text,version integer,updated_by uuid,updated_at timestamptz);
+    `)
+    await db.exec(fs.readFileSync('supabase/demo/guest-workspaces.sql','utf8'))
+    await assert.rejects(db.query('SELECT public.reserve_demo_guest_workspace()'),{code:'42501'})
+    await db.exec('UPDATE rejoyce_security.session_policy SET enforced=true;')
+    await assert.rejects(db.query('SELECT public.reserve_demo_guest_workspace()'),{code:'42501'})
+    await db.exec('UPDATE rejoyce_security.demo_guest_config SET enabled=true;')
+    await db.exec('SET ROLE authenticated;')
+    await assert.rejects(db.query('SELECT public.reserve_demo_guest_workspace()'),{code:'42501'})
+    await assert.rejects(db.query('SELECT public.provision_demo_guest_workspace(NULL,NULL,NULL,NULL)'),{code:'42501'})
+    await db.exec('RESET ROLE;')
+
+    async function createFixture() {
+      const user=randomUUID(), session=randomUUID()
+      await db.exec('SET ROLE service_role;')
+      const { rows:[{ id }] } = await db.query('SELECT public.reserve_demo_guest_workspace() AS id')
+      await db.exec('RESET ROLE;')
+      await db.query("INSERT INTO auth.users VALUES ($1,$2,now(),'{\"rejoyce_demo_guest\":true}'::jsonb)",[user,'guest-'+id+'@rejoyce-demo.invalid'])
+      await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[session,user])
+      await db.exec('SET ROLE service_role;')
+      const { rows:[{ expires }] } = await db.query('SELECT public.provision_demo_guest_workspace($1,$2,$3,$4) AS expires',[id,user,session,hash])
+      await assert.rejects(db.query('SELECT public.provision_demo_guest_workspace($1,$2,$3,$4)',[id,user,session,hash]),{code:'42501'})
+      await db.exec('RESET ROLE;')
+      return {user,session,id,expires}
+    }
+    const one = await createFixture(), two = await createFixture()
+    assert.ok(new Date(one.expires).getTime()-Date.now()<=30*60*1000)
+    const { rows:[count] } = await db.query("SELECT count(*)::int AS count FROM rejoyce_security.activity_classes WHERE name='Sunshine Classroom'")
+    assert.equal(count.count,2)
+    for (const guest of [one,two]) {
+      await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:guest.user,session_id:guest.session})])
+      await db.exec('SET ROLE authenticated;')
+      const { rows } = await db.query('SELECT organization_id FROM public.clients ORDER BY first_name')
+      assert.equal(rows.length,2)
+      assert.equal(rows[0].organization_id,rows[1].organization_id)
+      guest.visibleTenant=rows[0].organization_id
+      await db.exec('RESET ROLE;')
+    }
+    assert.notEqual(one.visibleTenant,two.visibleTenant)
+    const alternate=randomUUID()
+    await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[alternate,two.user])
+    await assert.rejects(db.query("INSERT INTO public.device_sessions VALUES($1,$2,now(),now(),now()+interval '99 minutes')",
+      [alternate,two.user]),{code:'42501'})
+    await db.query("UPDATE public.device_sessions SET unlocked_until=clock_timestamp()+interval '99 minutes' WHERE session_id=$1",[two.session])
+    const { rows:[cap] } = await db.query('SELECT unlocked_until<=not_after AS locked FROM public.device_sessions JOIN auth.sessions ON id=session_id WHERE session_id=$1',[two.session])
+    assert.equal(cap.locked,true)
+    await db.query("UPDATE auth.sessions SET not_after=clock_timestamp()-interval '1 second' WHERE id=$1",[two.session])
+    await db.exec('SET ROLE authenticated;')
+    assert.equal((await db.query('SELECT id FROM public.clients')).rows.length,0)
+    await db.exec('RESET ROLE;')
+    const { rows:[ended] } = await db.query("SELECT public.manage_device_session($1,$2,'activity') AS state",[two.user,two.session])
+    assert.equal(ended.state.state,'full_login')
+    await db.exec("INSERT INTO rejoyce_security.demo_guest_workspaces(requested_at) SELECT clock_timestamp() FROM generate_series(1,10);")
+    assert.equal((await db.query('SELECT public.reserve_demo_guest_workspace() AS res')).rows[0].res,null)
+  } finally { await db.close() }
+})

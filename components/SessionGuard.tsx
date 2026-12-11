@@ -7,6 +7,7 @@ import { sessionRequest } from "@/lib/device-session-client"
 import type { DeviceState } from "@/lib/device-session-server"
 import SubscriptionBanner from "@/components/SubscriptionBanner"
 import MobilePinPad from "@/components/MobilePinPad"
+import { isDemoEnvironment } from "@/lib/demo-environment"
 
 const IDLE = 5 * 60 * 1000
 const HEARTBEAT = 60 * 1000
@@ -28,6 +29,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
   const [mounted, setMounted] = useState(false)
   const [curtain, setCurtain] = useState(false)
   const [identity, setIdentity] = useState("")
+  const [demoGuest, setDemoGuest] = useState(false)
   const [pin, setPin] = useState("")
   const pinDraft = useRef("")
   const submittingPin = useRef(false)
@@ -110,12 +112,16 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
     lastActivity.current = 0
     lastHeartbeat.current = performance.now()
     lastCheck.current = performance.now()
-    void supabase.auth.getUser().then(({ data }) => setIdentity(data.user?.id || ""))
+    void supabase.auth.getUser().then(({ data }) => {
+      setIdentity(data.user?.id || "")
+      if (isDemoEnvironment) setDemoGuest(data.user?.app_metadata?.rejoyce_demo_guest === true)
+    })
     void check()
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") { generation.current++; updatePin(""); setMounted(false); show("full_login") }
       if (event === "SIGNED_IN") {
         setIdentity(session?.user.id || "")
+        if (isDemoEnvironment) setDemoGuest(session?.user.app_metadata?.rejoyce_demo_guest === true)
         // Never await Supabase calls from inside its auth callback.
         window.setTimeout(() => { void check() }, 0)
       }
@@ -229,7 +235,11 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
       <section className={`w-full max-w-sm rounded-3xl border border-slate-100 bg-white shadow-sm text-center ${mobilePin ? "p-5" : "p-8"}`} aria-label="Unlock ReJoyce">
         <p className="text-sm font-semibold text-teal-700 mb-3">ReJoyce</p>
         <h1 className="text-2xl font-bold text-slate-800 mb-3">{screen === "full_login" ? "Sign in to continue" : screen === "inactive" ? "Account unavailable" : screen === "checking" || curtain ? "Checking your session…" : "Welcome back"}</h1>
-        {screen === "locked" && !curtain && <>
+        {isDemoEnvironment && demoGuest && !curtain && (screen === "locked" || screen === "full_login") && <>
+          <p className="mb-4 text-slate-600">This temporary demo session has ended. Start a fresh workspace with the original sample data.</p>
+          <a href="/login" className="block w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">Back to demo welcome</a>
+        </>}
+        {!(isDemoEnvironment && demoGuest) && screen === "locked" && !curtain && <>
           {mobilePin ? <MobilePinPad entered={pin.length} busy={busy} dial={dial} /> : <form onSubmit={unlock}>
             <p className="text-slate-500 mb-6">Enter your PIN to pick up where you left off.</p>
             <label className="sr-only" htmlFor="unlock-pin">Four-digit PIN</label>
@@ -238,7 +248,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
           </form>}
           <a href="/login" target="_blank" rel="noopener noreferrer" className="block mt-4 w-full rounded-xl border border-teal-700 py-3 font-semibold text-teal-800">Sign in again</a><p className="mt-2 text-xs text-slate-500">Forgot your PIN or switching accounts? Keep this tab open to preserve your work.</p>
         </>}
-        {screen === "full_login" && <><p className="text-slate-500 mb-5">Sign in again with an email code or password.</p><a href="/login" target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-teal-700 py-3 text-white">Continue to sign in</a><p className="mt-3 text-sm text-slate-500">Keep this page open to preserve your work.</p></>}
+        {!(isDemoEnvironment && demoGuest) && screen === "full_login" && <><p className="text-slate-500 mb-5">Sign in again with an email code or password.</p><a href="/login" target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-teal-700 py-3 text-white">Continue to sign in</a><p className="mt-3 text-sm text-slate-500">Keep this page open to preserve your work.</p></>}
         {screen === "inactive" && <p>Contact your administrator to restore access.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
         {screen === "offline" && <button className="mt-4 underline" onClick={() => void check()}>Reconnect and try again</button>}

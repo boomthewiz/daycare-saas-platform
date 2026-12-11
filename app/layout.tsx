@@ -57,7 +57,7 @@ export default function RootLayout({
       </head>
 
       <body>
-        {isDemoEnvironment && <aside className="bg-amber-100 px-4 py-2 text-center text-sm font-bold text-amber-950">Fictional demo workspace. Do not enter real child, family or staff information. <a className="underline" href="https://www.rejoyceapp.com">Go to ReJoyce</a></aside>}
+        {isDemoEnvironment && <aside className="bg-amber-100 px-4 py-2 text-center text-sm font-bold text-amber-950"><strong>ReJoyce demo sandbox.</strong> Fictional sample data only. Do not enter real child, family or staff information. <a className="underline" href="https://www.rejoyceapp.com">Go to ReJoyce</a></aside>}
         <SessionGuard>{children}</SessionGuard>
       </body>
     </html>

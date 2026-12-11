@@ -48,3 +48,16 @@ jobs:
           node --require ./tests/setup.cjs tests/billing-recovery.browser.cjs
           node --require ./tests/setup.cjs tests/billing-recovery-review.browser.cjs
           node tests/request-center-access.browser.cjs
+
+      - name: Synthetic demo welcome and sign-in
+        env:
+          NEXT_PUBLIC_SITE_URL: https://demo.rejoyceapp.com
+          NEXT_PUBLIC_SUPABASE_URL: https://edpzfikqquwnfyuqyhxe.supabase.co
+          TEST_BASE_URL: http://127.0.0.1:3053
+        run: |
+          npx next build --webpack
+          npm start -- --hostname 127.0.0.1 --port 3053 > /tmp/rejoyce-demo-test.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do curl --fail --silent "$TEST_BASE_URL/login" > /dev/null && break; sleep 1; done
+          node tests/demo-welcome.browser.cjs
