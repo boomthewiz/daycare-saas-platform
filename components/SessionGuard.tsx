@@ -186,12 +186,13 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
     event.preventDefault()
     void verifyPin(pinDraft.current)
   }
-  const dial = (key: string) => {
-    if (submittingPin.current || busy) return
-    const next = key === "delete" ? pinDraft.current.slice(0, -1) : pinDraft.current + key
-    if (next.length > 4) return
+  const enterPin = (next: string) => {
+    if (submittingPin.current || busy || next.length > 4) return
     if (next.length === 4) void verifyPin(next)
     else updatePin(next)
+  }
+  const dial = (key: string) => {
+    enterPin(key === "delete" ? pinDraft.current.slice(0, -1) : pinDraft.current + key)
   }
   const signOut = async () => {
     if (signingOut.current) return
@@ -232,7 +233,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
           {mobilePin ? <MobilePinPad entered={pin.length} busy={busy} dial={dial} /> : <form onSubmit={unlock}>
             <p className="text-slate-500 mb-6">Enter your PIN to pick up where you left off.</p>
             <label className="sr-only" htmlFor="unlock-pin">Four-digit PIN</label>
-            <input id="unlock-pin" autoFocus type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={e => updatePin(e.target.value.replace(/\D/g,""))} className="w-full rounded-xl border p-4 text-center text-2xl tracking-widest" />
+            <input id="unlock-pin" autoFocus type="password" inputMode="numeric" autoComplete="off" maxLength={4} readOnly={busy} value={pin} onChange={e => enterPin(e.target.value.replace(/\D/g,""))} className="w-full rounded-xl border p-4 text-center text-2xl tracking-widest" />
             <button disabled={busy || pin.length !== 4} className="mt-4 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Unlock"}</button>
           </form>}
           <a href="/login" target="_blank" rel="noopener noreferrer" className="block mt-4 w-full rounded-xl border border-teal-700 py-3 font-semibold text-teal-800">Sign in again</a><p className="mt-2 text-xs text-slate-500">Forgot your PIN or switching accounts? Keep this tab open to preserve your work.</p>
