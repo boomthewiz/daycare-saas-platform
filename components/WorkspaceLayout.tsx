@@ -12,7 +12,6 @@ import PortalProvider from "@/components/PortalProvider"
 import DailyScheduleProvider from "@/components/DailyScheduleProvider"
 import { DashboardWelcome, WorkspaceIdentityProvider } from "@/components/WorkspaceIdentity"
 import WorkspaceDeepFocus from "@/components/WorkspaceDeepFocus"
-import AccessHelp from "@/components/AccessHelp"
 import EffectiveCapabilitiesProvider from "@/components/EffectiveCapabilitiesProvider"
 
 export default function WorkspaceLayout({
@@ -76,7 +75,6 @@ export default function WorkspaceLayout({
         <main className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
           <DashboardWelcome />
-          <AccessHelp />
           {children}
         </main>
       </WorkspaceNavigation>

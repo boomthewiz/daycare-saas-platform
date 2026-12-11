@@ -101,6 +101,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   const ownerName=(await inspect(`SELECT full_name FROM public.users WHERE id='${ids.owner}'`)).rows[0].full_name
   await welcome.waitFor()
   assert.equal(await productTours.count(),0,'dashboard does not render public product tours')
+  assert.equal(await page.getByText('Access info',{exact:true}).count(),0,'dashboard has no general Access info control')
   assert.equal(await welcome.innerText(),`Welcome back, ${ownerName}.`)
   assert.equal(await workspaceHeader.getByText(/Welcome back/).count(),0)
   assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
@@ -127,6 +128,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   const branchEditor = page.locator('[data-workspace-focus-target="preferences-branch-editor"]')
   await branchEditor.waitFor()
   assert.equal(await productTours.count(),0,'workspace settings do not render public product tours')
+  assert.equal(await page.getByText('Access info',{exact:true}).count(),0,'workspace settings have no general Access info control')
   assert.match(await branchEditor.innerText(),/Update Branch/)
   const branchForm=page.locator('section').filter({has:branchEditor})
   assert.equal(await branchForm.locator('input').first().inputValue(),'North')

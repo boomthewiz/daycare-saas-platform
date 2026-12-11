@@ -10,6 +10,6 @@ Today's sidebar totals count sessions starting today, including completed/cancel
 
 The mobile down arrow opens a full-screen native navigation dialog. The up arrow and Escape close it. Focus remains in the dialog while open and returns to its trigger on close.
 
-The automatic read-only banner is hidden. Each page has an optional Access info control explaining role permissions and, when relevant, subscription restrictions or access-check failures. Its retry action preserves recovery. Disabled write controls and database checks remain authoritative.
+The automatic read-only banner is hidden. The shared Access info control has been removed. Page-specific notices and retry actions remain. Disabled write controls and database checks remain authoritative.
 
 Validation: `tests/calendar.test.cjs` covers local date validation, DST, overnight events, overlap allocation and pagination. `tests/calendar.browser.cjs` uses loopback-only synthetic adapters to verify slot selection/save, branches, date ranges, errors, keyboard navigation, mobile dialog, counters and owner/staff/delegated/read-only access. Existing session-heartbeat browser checks verify PIN locks and unsaved fields. No production customer data is used.

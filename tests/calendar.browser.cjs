@@ -176,10 +176,7 @@ const events = [
       } else if (scenario === 'staff' || scenario === 'readonly') {
         assert.equal(await page.getByRole('button',{name:'Create Session',exact:true}).count(),0)
         assert.ok(await page.getByRole('button',{name:/Create Session Monday/}).first().isDisabled())
-        await page.getByText('Access info',{exact:true}).click()
-        await page.getByText(/primary administrator to review your access/).waitFor()
-        if (scenario === 'readonly') await page.getByText(/current subscription/).waitFor()
-        else assert.equal(await page.getByText(/current subscription/).count(),0)
+        assert.equal(await page.getByText('Access info',{exact:true}).count(),0)
       } else {
         assert.ok(await page.getByRole('button',{name:'Create Session',exact:true}).isEnabled())
       }
