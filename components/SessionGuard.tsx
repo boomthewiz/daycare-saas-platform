@@ -51,6 +51,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
   const signingOut = useRef(false)
 
   const show = useCallback((next: Screen) => {
+    if (mode.current === next) return
     mode.current = next; setScreen(next)
     window.dispatchEvent(new CustomEvent("rejoyce:device-state", { detail: next }))
   }, [])

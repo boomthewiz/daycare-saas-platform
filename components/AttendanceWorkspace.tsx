@@ -1,7 +1,7 @@
 "use client"
 import ContextHelp from "@/components/ContextHelp"
 import { deepFocusTarget } from "@/lib/deep-focus"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
 import Link from "next/link"
 import AttendanceActivation from "@/components/AttendanceActivation"
@@ -12,6 +12,15 @@ type Context = { organizationId: string; userId: string; view: boolean; record: 
 type Visit = { id: string; child_id: string; name: string; branch_id: string; branch_name: string; check_in: string; check_out: string | null; version: number; timezone: string; open_visit: boolean; carry_in: boolean; voided: boolean }
 type ReadResult = { asOf: string; timezone: string; page: number; hasMore: boolean; rows: Visit[]; children: {id: string; name: string}[] }
 type History = { version: number; action: string; check_in: string; check_out: string | null; branch_name: string; reason: string | null; actor_id: string; recorded_at: string }
+
+function attendanceScope(context: Context) {
+  return JSON.stringify([
+    context.organizationId, context.userId, context.timezone, context.view,
+    context.record, context.correct, context.reports, context.canWrite,
+    context.branches.map(branch => [branch.id, branch.active]).sort()
+  ])
+}
+
 export default function AttendanceWorkspace() {
   const [context, setContext] = useState<Context | null>(null)
   const [branch, setBranch] = useState("")
@@ -37,19 +46,40 @@ export default function AttendanceWorkspace() {
   const [scopes, setScopes] = useState<string[]>([])
   const [activationRevision, setActivationRevision] = useState(0)
   const generation = useRef(0)
+  const contextGeneration = useRef(0)
+  const verifiedContext = useRef<Context | null>(null)
+  const backgroundRead = useRef(0)
+  const deviceAvailable = useRef(true)
   const operation = useRef<{key: string; id: string} | null>(null)
   const key = JSON.stringify([context?.organizationId,context?.userId,branch,from,to,openOnly,search,page])
   const current = data?.key === key ? data.value : null
-  const loadContext = useCallback(async () => {
-    const request = ++generation.current
-    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setError(""); setBusy(false)
+  const clearContext = useCallback(() => {
+    contextGeneration.current++
+    generation.current++
+    verifiedContext.current = null
+    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setBusy(false)
+  }, [])
+  const loadContext = useCallback(async (background = false) => {
+    const request = ++contextGeneration.current
     try {
       const result = await supabase.rpc("attendance_context")
-      if (request !== generation.current) return
-      if (result.error || !result.data || !Array.isArray(result.data.branches)) throw new Error("Unable to verify attendance access. Unlock your device and retry.")
+      if (request !== contextGeneration.current) return false
+      if (result.error || !result.data || !Array.isArray(result.data.branches)) {
+        if (background && verifiedContext.current && (result.status === 0 || result.status >= 500)) return false
+        throw new Error("Unable to verify attendance access. Unlock your device and retry.")
+      }
       const next = result.data as Context
-      setContext(next)
+      const previous = verifiedContext.current
       setActivationRevision(previous => previous + 1)
+      if (!background || !previous) setError("")
+      if (previous && JSON.stringify(previous) === JSON.stringify(next)) return true
+      const scopeChanged = previous && attendanceScope(previous) !== attendanceScope(next)
+      if (scopeChanged) {
+        generation.current++
+        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setBusy(false)
+      }
+      verifiedContext.current = next
+      setContext(next)
       const requestedBranch = new URLSearchParams(window.location.search).get("branch")
       setBranch(previous => {
         if (next.branches.some(item => item.id === previous)) return previous
@@ -61,40 +91,77 @@ export default function AttendanceWorkspace() {
         const today = ["year","month","day"].map(type=>parts.find(part=>part.type===type)?.value).join("-")
         setFrom(previous=>previous||today); setTo(previous=>previous||today)
       }
-    } catch(cause) { if(request===generation.current)setError(cause instanceof Error?cause.message:"Unable to load attendance.") }
-  },[])
+      return Boolean(previous && !scopeChanged)
+    } catch(cause) {
+      if (request === contextGeneration.current) {
+        clearContext()
+        setError(cause instanceof Error ? cause.message : "Unable to load attendance.")
+      }
+    }
+    return false
+  }, [clearContext])
+  const refreshVisible = useEffectEvent(async () => {
+    if (!deviceAvailable.current || document.hidden || busy) return
+    const request = generation.current
+    if (await loadContext(true) && current && !editing && request === generation.current) await read(false, page, true)
+  })
   useEffect(()=>{
     const counter=generation
+    const contextCounter=contextGeneration
     void loadContext()
     const device=(event: Event)=>{
-      if((event as CustomEvent<string>).detail==="unlocked")void loadContext()
-      else {counter.current++;setContext(null);setData(null);setEditing(null);setBusy(false)}
+      deviceAvailable.current = (event as CustomEvent<string>).detail === "unlocked"
+      if(deviceAvailable.current)void loadContext()
+      else {clearContext();setError("")}
     }
-    const refresh=()=>{if(!document.hidden)void loadContext()}
+    const refresh=()=>{void refreshVisible()}
+    let authRefresh: number | undefined
     window.addEventListener("rejoyce:device-state",device);window.addEventListener("focus",refresh)
-    const {data:{subscription}}=supabase.auth.onAuthStateChange(()=>{counter.current++;setContext(null);setData(null);setEditing(null);window.setTimeout(refresh,0)})
-    return ()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("rejoyce:device-state",device);window.removeEventListener("focus",refresh)}
-  },[loadContext])
-  const read=async(exportPage=false,nextPage=page)=>{
+    window.addEventListener("rejoyce:capabilities-changed", refresh)
+    const timer = window.setInterval(refresh, 30_000)
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if (event === "INITIAL_SESSION") return
+      if (!session || (verifiedContext.current && session.user.id !== verifiedContext.current.userId)) clearContext()
+      window.clearTimeout(authRefresh)
+      if (session) authRefresh = window.setTimeout(refresh, 0)
+    })
+    return ()=>{
+      counter.current++;contextCounter.current++;subscription.unsubscribe()
+      window.clearTimeout(authRefresh);window.clearInterval(timer)
+      window.removeEventListener("rejoyce:device-state",device);window.removeEventListener("focus",refresh)
+      window.removeEventListener("rejoyce:capabilities-changed",refresh)
+    }
+  },[clearContext,loadContext])
+  const read=async(exportPage=false,nextPage=page,background=false)=>{
     if(!context?.view||!branch)return
-    const request=++generation.current
+    const request=background ? generation.current : ++generation.current
+    const refresh=background ? ++backgroundRead.current : null
     const responseKey=JSON.stringify([context.organizationId,context.userId,branch,from,to,openOnly,search,nextPage])
-    setBusy(true);setError("");if(!exportPage)setData(null)
+    if (!background) { setBusy(true);setError("") }
     try {
       const result=await supabase.rpc("attendance_read",{p_branch:branch,p_from:from,p_to:to,p_open:openOnly,p_search:search,p_page:nextPage,p_export:exportPage})
-      if(request!==generation.current)return
+      if(request!==generation.current || (refresh !== null && refresh !== backgroundRead.current))return
+      if (background && (result.status === 401 || result.status === 403)) {
+        clearContext()
+        setError("Unable to verify attendance access. Unlock your device and retry.")
+        return
+      }
       if(result.error)throw new Error(result.error.message)
       const next=result.data as ReadResult
       if(!next||!Array.isArray(next.rows))throw new Error("Unexpected attendance response.")
-      if(!exportPage)setData({key:responseKey,value:next})
+      if(!exportPage)setData(previous => {
+        if (background && previous?.key === responseKey &&
+          JSON.stringify({ ...previous.value, asOf: "" }) === JSON.stringify({ ...next, asOf: "" })) return previous
+        return {key:responseKey,value:next}
+      })
       else {
         const rows=[["Child","Event branch","Check-in UTC","Check-out UTC","Classroom","Generated UTC","Report timezone","From","Through","Mode","Name filter","Page"],...next.rows.map(row=>[row.name,row.branch_name,row.check_in,row.check_out||"No recorded checkout","Not recorded",next.asOf,next.timezone,from,to,openOnly?"All open visits regardless of date":"Recorded visits overlapping date range",search,String(nextPage+1)])]
         const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}))
         const anchor=document.createElement("a");anchor.href=url;anchor.download=`attendance-page-${nextPage+1}.csv`;anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000)
         setNotice("Exported only this freshly authorized page. Correction reasons are excluded.")
       }
-    }catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
-    finally{if(request===generation.current)setBusy(false)}
+    }catch(cause){if(!background&&request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
+    finally{if(!background&&request===generation.current)setBusy(false)}
   }
   const mutate=async(action:"check_in"|"check_out"|"correct"|"void",visit?:Visit)=>{
     const request=++generation.current
