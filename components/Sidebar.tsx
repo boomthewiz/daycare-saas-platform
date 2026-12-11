@@ -1,17 +1,17 @@
 "use client"
 
-import { useMemo } from "react"
+import { useLayoutEffect, useMemo, useRef } from "react"
 import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { usePortal } from "@/components/PortalProvider"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
-import { useDailySchedule } from "@/components/DailyScheduleProvider"
 import {
   ChevronDown,
   LoaderCircle,
 } from "lucide-react"
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
+import { isWorkspaceMotionPilot } from "@/lib/workspace-motion"
 
 const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/sessions"]
 const groups = [
@@ -20,10 +20,18 @@ const groups = [
   { name: "Reporting", links: ["/reports", "/reviews"] },
 ]
 
-export default function Sidebar({ sticky = false, mobile = false, collapsed = false, onNavigate }: { sticky?: boolean; mobile?: boolean; collapsed?: boolean; onNavigate?: () => void }) {
+export default function Sidebar({ sticky = false, mobile = false, collapsed = false, onNavigate, pending }: {
+  sticky?: boolean
+  mobile?: boolean
+  collapsed?: boolean
+  onNavigate?: (href: string, event: { preventDefault: () => void }) => void
+  pending?: { from: string; to: string } | null
+}) {
   const { t } = usePortal()
   const pathname = usePathname()
-  const daily = useDailySchedule()
+  const slide = !mobile && isWorkspaceMotionPilot(pathname)
+  const nav = useRef<HTMLElement>(null)
+  const highlight = useRef<HTMLSpanElement>(null)
 
 
   const { data: capabilities, loading: loadingPermissions, error, refresh } = useEffectiveCapabilities()
@@ -34,6 +42,36 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
   const isActiveRoute = (item: NavigationItem) =>
     pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`))
 
+  useLayoutEffect(() => {
+    const group = nav.current?.querySelector('[aria-current="page"]')?.closest("details")
+    if (group) group.open = true
+  }, [pathname, visibleNavItems])
+
+  useLayoutEffect(() => {
+    const container = nav.current
+    const indicator = highlight.current
+    if (!container || !indicator) return
+    const active = pending
+      ? container.querySelector<HTMLElement>(`[data-sidebar-route="${pending.from}"]`)
+      : container.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!slide || !active) {
+      indicator.hidden = true
+      return
+    }
+    const position = () => {
+      const row = active.getBoundingClientRect()
+      const bounds = container.getBoundingClientRect()
+      indicator.style.transform = `translateY(${row.top - bounds.top}px)`
+      indicator.style.height = `${row.height}px`
+      indicator.hidden = row.height === 0
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(container)
+    observer.observe(active)
+    return () => observer.disconnect()
+  }, [collapsed, pathname, pending, slide, visibleNavItems])
+
   function renderLink(item: NavigationItem) {
     const Icon = item.icon
 
@@ -43,19 +81,20 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
       <Link
         key={item.href}
         href={item.href}
-        onClick={onNavigate}
+        data-sidebar-route={item.href}
+        onNavigate={event => onNavigate?.(item.href, event)}
         aria-label={t(item.name)}
         aria-current={
           isActive ? "page" : undefined
         }
         title={t(item.name)}
-        className={`flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl transition ${
+        className={`relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl transition ${
           collapsed
             ? "justify-center"
             : "sm:justify-start"
         } ${
           isActive
-            ? "bg-gray-100 text-gray-900 font-semibold"
+            ? `${slide ? "" : "bg-gray-100 "}text-gray-900 font-semibold`
             : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         }`}
       >
@@ -66,6 +105,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         />
 
         <span className={`min-w-0 break-words leading-tight ${mobile ? "text-left text-base" : `text-center text-[10px] ${collapsed ? "sm:hidden" : "sm:text-left sm:text-base"}`}`}>{t(item.name)}</span>
+        {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {t(item.name)}</span></span>}
       </Link>
     )
   }
@@ -79,9 +119,11 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
       {error && <button className="p-3 text-sm underline" onClick={() => void refresh()}>Retry access check</button>}
       {/* Navigation */}
       <nav
-        className="flex flex-col gap-2 px-2 pt-3"
+        ref={nav}
+        className="relative isolate flex flex-col gap-2 px-2 pt-3"
         aria-label="Main navigation"
       >
+        {!mobile && <span ref={highlight} hidden aria-hidden="true" className="rj-sidebar-highlight" />}
         {loadingPermissions ? (
           <div className="flex justify-center py-4">
             <LoaderCircle
@@ -99,7 +141,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
               const Icon = items[0].icon
               const active = items.some(isActiveRoute)
               return (
-                <details className="rj-sidebar-submenu" key={`${name}:${pathname}`} open={active}>
+                <details className="rj-sidebar-submenu" key={name}>
                   <summary
                     title={t(name)}
                     aria-label={t(name)}
@@ -119,17 +161,6 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           </>
         )}
       </nav>
-
-      {!mobile && <section aria-label={t("Today's session totals")} className="mt-6 border-t px-3 py-4 text-sm">
-        {daily.error ? <button title={daily.error} onClick={() => void daily.refresh()} className="min-h-11 text-gray-500 underline">{collapsed ? "Retry" : "Retry today's totals"}</button> : <>
-          <div title={`${t("Today’s Sessions")}: ${daily.today ?? "Loading"}`} className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} gap-2 py-2`}>
-            {!collapsed && <span className="text-gray-500">{t("Today’s Sessions")}</span>}<span className="font-bold" aria-label={collapsed ? `${t("Today’s Sessions")}: ${daily.today ?? "Loading"}` : undefined}>{daily.today ?? "—"}</span>
-          </div>
-          <div title={`Completed: ${daily.completed ?? "Loading"}`} className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} gap-2 py-2`}>
-            {!collapsed && <span className="text-gray-500">Completed</span>}<span className="font-bold text-teal-700" aria-label={collapsed ? `Completed: ${daily.completed ?? "Loading"}` : undefined}>{daily.completed ?? "—"}</span>
-          </div>
-        </>}
-      </section>}
 
       {/* Footer */}
       <div className="mt-auto hidden p-4 sm:block">

@@ -55,6 +55,9 @@ function loadRoute(options = {}) {
   }, Request, process: { env: {
     NEXT_PUBLIC_SUPABASE_URL: options.db || DB,
     DEMO_GUEST_SESSIONS_ENABLED: options.flag ?? 'true',
+    DEMO_GUEST_PREVIEW_ENABLED: options.previewFlag,
+    VERCEL_ENV: options.stage,
+    VERCEL_URL: options.deployment,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture',
   } } })
   const post = headers => exports.POST(new Request(DEMO+'/api/demo-session',{
@@ -73,6 +76,22 @@ test('guest POST is inert outside the opt-in demo database and rejects browser c
   assert.equal((await h.post({origin:'https://not-rejoyce.invalid'})).status,403)
   assert.equal((await h.post({'sec-fetch-site':'same-site'})).status,403)
   assert.deepEqual(h.calls,[])
+})
+
+test('hosted preflight only permits the exact explicitly enabled Vercel preview', async () => {
+  const deployment = 'fixture-rejoyce-demo.vercel.app'
+  for (const opts of [{deployment}, {deployment:'fixture-rejoyce-demo.vercel.app/other',previewFlag:'true'}, {deployment:'example.invalid',previewFlag:'true'}]) {
+    const h = loadRoute({stage:'preview',...opts})
+    assert.equal((await h.post({origin:'https://'+deployment})).status,503)
+    assert.deepEqual(h.calls,[])
+  }
+  const valid = loadRoute({stage:'preview',deployment,previewFlag:'true'})
+  assert.equal((await valid.post()).status,403)
+  assert.equal((await valid.post({origin:'https://not-this-preview.vercel.app'})).status,403)
+  assert.deepEqual(valid.calls,[])
+  assert.equal((await valid.post({origin:'https://'+deployment})).status,200)
+  const production = loadRoute({stage:'production',deployment,previewFlag:'true'})
+  assert.equal((await production.post({origin:'https://'+deployment})).status,403)
 })
 
 test('only a reserved and verified synthetic Auth user receives per-guest tokens', async () => {

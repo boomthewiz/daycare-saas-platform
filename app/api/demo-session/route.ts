@@ -13,12 +13,24 @@ const failure = (error: string, status: number) => NextResponse.json({ error }, 
 const unavailable = () => failure("Guest access is temporarily unavailable. You can still watch a guided demo.", 503)
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
+function expectedDemoOrigin() {
+  if (process.env.VERCEL_ENV !== "preview") return demoOrigin
+  // Only an explicitly enabled, access-protected preview can run the hosted
+  // preflight. Do not trust request headers or an alias supplied by a caller.
+  const deployment = process.env.VERCEL_URL
+  if (process.env.DEMO_GUEST_PREVIEW_ENABLED !== "true" ||
+      !deployment || !/^[a-z0-9][a-z0-9-]*\.vercel\.app$/.test(deployment)) return null
+  return `https://${deployment}`
+}
+
 export async function POST(request: Request) {
   // Never use Host/Forwarded as authority. Require the isolated project, explicit
   // opt-in, and a browser POST initiated by the demo login page.
   if (!isDemoEnvironment || process.env.NEXT_PUBLIC_SUPABASE_URL !== demoDatabaseUrl
     || process.env.DEMO_GUEST_SESSIONS_ENABLED !== "true") return unavailable()
-  if (request.headers.get("origin") !== demoOrigin
+  const expectedOrigin = expectedDemoOrigin()
+  if (!expectedOrigin) return unavailable()
+  if (request.headers.get("origin") !== expectedOrigin
     || (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
     return failure("Open the ReJoyce demo login page to continue.", 403)
   }

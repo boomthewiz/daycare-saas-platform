@@ -50,7 +50,9 @@ export default function BranchSelector() {
   }
   const branchCaption = !caps || loading || error ? "Branches" : selectedName
 
-  return <details key={pathname} ref={details} className="min-w-0 max-w-60 sm:relative"
+  useEffect(close, [pathname])
+
+  return <details ref={details} className="min-w-0 max-w-60 sm:relative"
     onKeyDown={event => {
       if (event.key !== "Escape" || !event.currentTarget.open) return
       event.preventDefault()

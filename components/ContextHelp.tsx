@@ -33,6 +33,8 @@ export default function ContextHelp({ label, children }: { label: string; childr
       onClick={() => setOpen(previous => !previous)}>
       <span aria-hidden="true" className="grid size-5 place-items-center rounded-full border border-current text-xs font-bold">?</span>
     </button>
-    <div id={id} hidden={!open} className="basis-full pt-1"><div className="max-w-sm rounded-xl border border-teal-100 bg-teal-50 p-3 text-sm leading-relaxed text-slate-900">{children}</div></div>
+    <div id={id} data-workspace-disclosure aria-hidden={!open} inert={!open} className="basis-full">
+      <div className="min-h-0 overflow-hidden"><div className="mt-1 max-w-sm rounded-xl border border-teal-100 bg-teal-50 p-3 text-sm leading-relaxed text-slate-900">{children}</div></div>
+    </div>
   </div>
 }
