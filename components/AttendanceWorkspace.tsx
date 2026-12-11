@@ -5,6 +5,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
 import Link from "next/link"
 import AttendanceActivation from "@/components/AttendanceActivation"
+import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
 import { csvCell } from "@/lib/operational-reports"
 type Branch = { id: string; name: string; active: boolean }
@@ -22,6 +23,16 @@ function attendanceScope(context: Context) {
 }
 
 export default function AttendanceWorkspace() {
+  const { data: access, loading, error, refresh } = useEffectiveCapabilities()
+  if (!access) return <div className="space-y-5" data-workspace-ready={error ? "/attendance" : undefined}>
+    <h1 className="rj-heading-1">Attendance</h1>
+    {loading && <p role="status">Checking attendance access…</p>}
+    {error && <p role="alert">{error} <button className="underline" onClick={() => void refresh()}>Reload access</button></p>}
+  </div>
+  return <VerifiedAttendanceWorkspace organizationId={access.organizationId} userId={access.userId} />
+}
+
+function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationId: string; userId: string }) {
   const [context, setContext] = useState<Context | null>(null)
   const [branch, setBranch] = useState("")
   const [from, setFrom] = useState("")
@@ -69,6 +80,7 @@ export default function AttendanceWorkspace() {
         throw new Error("Unable to verify attendance access. Unlock your device and retry.")
       }
       const next = result.data as Context
+      if (next.organizationId !== organizationId || next.userId !== userId) throw new Error("Attendance access changed. Reload access.")
       const previous = verifiedContext.current
       setActivationRevision(previous => previous + 1)
       if (!background || !previous) setError("")
@@ -99,7 +111,7 @@ export default function AttendanceWorkspace() {
       }
     }
     return false
-  }, [clearContext])
+  }, [clearContext, organizationId, userId])
   const refreshVisible = useEffectEvent(async () => {
     if (!deviceAvailable.current || document.hidden || busy) return
     const request = generation.current
