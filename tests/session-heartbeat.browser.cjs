@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Isolated synthetic browser checks. */
-const { chromium } = require('playwright')
+const { chromium, webkit } = require('playwright')
+const engine = process.env.TEST_BROWSER === 'webkit' ? webkit : chromium
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -12,9 +13,9 @@ const exp = Math.floor(Date.now() / 1000) + 36000
 const token = Buffer.from('{"alg":"HS256"}').toString('base64url') + '.' + Buffer.from(JSON.stringify({ sub: user.id, exp })).toString('base64url') + '.' + Buffer.from('synthetic-signature').toString('base64url')
 const session = { access_token: token, refresh_token: 'synthetic', expires_at: exp, expires_in: 36000, token_type: 'bearer', user }
 ;(async () => {
-  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
+  const browser = await engine.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 })
     const calls = [], unlockAttempts = [], errors = []
     let locked = false, forceRateLimit = false
     await context.route('**/*', async route => {
@@ -126,6 +127,6 @@ const session = { access_token: token, refresh_token: 'synthetic', expires_at: e
     assert.equal(await field.inputValue(), 'synthetic unsaved password')
     assert.deepEqual(unlockAttempts, ['1290', '1234', '1234', '1234'])
     assert.deepEqual(errors, [])
-    console.log(JSON.stringify({ passed: true, calls }))
+    console.log(JSON.stringify({ passed: true, browser: engine.name(), calls }))
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

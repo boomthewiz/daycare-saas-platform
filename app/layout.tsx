@@ -17,6 +17,7 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: "ReJoyce",
   description: "Mobile-first care workflow software",
+  icons: { apple: { url: "/apple-touch-icon.png?v=rejoyce-sun", sizes: "180x180" } },
   ...(isDemoEnvironment ? { robots: { index: false, follow: false } } : {}),
 }
 

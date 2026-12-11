@@ -2,16 +2,21 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto')
 const {createRecoveryDatabase,ids}=require('./helpers/billing-recovery-db.cjs')
 const {actor}=require('./helpers/daycare-foundations-db.cjs')
-async function fixture(){const db=await createRecoveryDatabase();await db.exec('RESET ROLE');
+async function fixture({keepOldBranchCap=false}={}){const db=await createRecoveryDatabase();await db.exec('RESET ROLE');
  for(const file of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql']) await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',file),'utf8').replace(/\r\n/g,'\n'));
- await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261130043000_free_classroom_plan.sql'),'utf8'));await db.query('UPDATE public.organization_locations SET active=false WHERE id=$1',[ids.south]);return db}
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261130043000_free_classroom_plan.sql'),'utf8'));await db.query('UPDATE public.organization_locations SET active=false WHERE id=$1',[ids.south]);
+ if(!keepOldBranchCap) await applyBranchGroups(db);
+ return db}
+async function applyBranchGroups(db){
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261209052700_branches_are_groups.sql'),'utf8'));
+}
 test('free capacity persists after legacy trial expiry, owner counts, and direct writes cannot exceed limits',async()=>{
  const db=await fixture();try{
   assert.equal((await db.query('SELECT rejoyce_security.organization_can_write($1) ok',[ids.org])).rows[0].ok,false,'legacy terms unchanged')
   await db.query('INSERT INTO rejoyce_security.classroom_plans(organization_id) VALUES($1)',[ids.org]);
   assert.equal((await db.query('SELECT rejoyce_security.organization_can_write($1) ok',[ids.org])).rows[0].ok,true)
   const state=(await db.query('SELECT rejoyce_security.classroom_plan_state($1) v',[ids.org])).rows[0].v
-  assert.equal(state.tier,'free');assert.equal(state.limits.staff,2);assert.ok(state.usage.staff>=2)
+  assert.equal(state.tier,'free');assert.deepEqual(state.limits,{staff:2,children:10,classrooms:1});assert.ok(state.usage.staff>=2);assert.equal('locations' in state.usage,false)
   const user=randomUUID();await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[user,'limit@example.invalid'])
   await assert.rejects(db.query("INSERT INTO public.users(id,organization_id,full_name,role,status) VALUES($1,$2,'Extra','teacher','active')",[user,ids.org]),/Plan limit reached/)
   await actor(db);
@@ -83,3 +88,54 @@ test('downgrade pauses editing until the owner deliberately selects free capacit
   await assert.rejects(db.query('SELECT public.select_free_classroom($1,NULL,$2,$3)',[ids.north,[ids.client],[]]),/owner required/);
  }finally{await db.close()}
 });
+
+test('the migration lifts branch capacity without changing tenant and management authorization',async()=>{
+ const db=await fixture({keepOldBranchCap:true});try{
+  await db.query('INSERT INTO rejoyce_security.classroom_plans(organization_id) VALUES($1)',[ids.org])
+  await actor(db)
+  const branch=randomUUID()
+  const add=(org=ids.org)=>db.query("INSERT INTO public.organization_locations(id,organization_id,name) VALUES($1,$2,'Synthetic extra branch')",[branch,org])
+  await assert.rejects(add(),{code:'P4021'})
+  await db.exec('RESET ROLE');await applyBranchGroups(db);await actor(db)
+  await add()
+  await db.query('UPDATE public.organization_locations SET active=true WHERE id=$1',[ids.south])
+  assert.equal((await db.query('SELECT count(*)::integer n FROM public.organization_locations WHERE organization_id=$1 AND active',[ids.org])).rows[0].n,3)
+  const access=(await db.query('SELECT public.subscription_access(null) v')).rows[0].v
+  assert.equal(access.canWrite,true)
+  assert.deepEqual(access.classroomPlan.limits,{staff:2,children:10,classrooms:1})
+  assert.equal('locations' in access.classroomPlan.usage,false)
+  await assert.rejects(db.query("INSERT INTO public.organization_locations(organization_id,name) VALUES($1,'Foreign')",[ids.foreignOrg]),{code:'42501'})
+  await actor(db,ids.staff,ids.staffDevice)
+  await assert.rejects(db.query("INSERT INTO public.organization_locations(organization_id,name) VALUES($1,'Not a manager')",[ids.org]),{code:'42501'})
+  await actor(db,ids.owner,randomUUID())
+  await assert.rejects(db.query("INSERT INTO public.organization_locations(organization_id,name) VALUES($1,'Locked')",[ids.org]),{code:'42501'})
+ }finally{await db.close()}
+})
+test('paid expiry and legacy/new recovery callers preserve every branch and its memberships',async()=>{
+ const db=await fixture();try{
+  await db.query("INSERT INTO rejoyce_security.classroom_plans(organization_id,paid_until) VALUES($1,now()+interval '1 day')",[ids.org])
+  await actor(db)
+  await db.query('UPDATE public.organization_locations SET active=true WHERE id=$1',[ids.south])
+  const branch = randomUUID()
+  await db.query("INSERT INTO public.organization_locations(id,organization_id,name) VALUES($1,$2,'Paid branch')",[branch,ids.org])
+  const first=(await db.query("SELECT public.save_activity_class(NULL,NULL,'North class',$1,$2,$3,true) v",[ids.north,[],[]])).rows[0].v
+  const second=(await db.query("SELECT public.save_activity_class(NULL,NULL,'South class',$1,$2,$3,true) v",[ids.south,[],[]])).rows[0].v
+  const state=async()=>(await db.query('SELECT public.subscription_access(null) v')).rows[0].v
+  assert.deepEqual((await state()).classroomPlan.limits,{staff:10,children:50,classrooms:5})
+  await db.exec('RESET ROLE')
+  const snapshot=async()=>JSON.stringify((await db.query('SELECT id,active FROM public.organization_locations WHERE organization_id=$1 ORDER BY id',[ids.org])).rows)
+  const branches=await snapshot()
+  const memberships=await db.query('SELECT client_id,location_id FROM public.client_locations WHERE organization_id=$1 ORDER BY client_id,location_id',[ids.org])
+  await db.query("UPDATE rejoyce_security.classroom_plans SET paid_until=now()-interval '1 second' WHERE organization_id=$1",[ids.org]);await actor(db)
+  assert.equal((await state()).canWrite,false,'classroom count still gates writes')
+  await assert.rejects(db.query('SELECT public.select_free_classroom($1,$2,$3,$4)',[ids.foreignBranch,first.id,[ids.client],[ids.staff]]),{code:'42501'})
+  await assert.rejects(db.query('SELECT public.select_free_classroom($1,$2,$3,$4)',[ids.north,second.id,[ids.client],[ids.staff]]),{code:'42501'})
+  await db.query('SELECT public.select_free_classroom(NULL,$1,$2,$3)',[second.id,[ids.client],[ids.staff]])
+  assert.equal((await state()).canWrite,true)
+  await db.query('SELECT public.select_free_classroom($1,$2,$3,$4)',[ids.south,second.id,[ids.client],[ids.staff]])
+  await db.exec('RESET ROLE')
+  assert.equal(await snapshot(),branches)
+  assert.deepEqual((await db.query('SELECT client_id,location_id FROM public.client_locations WHERE organization_id=$1 ORDER BY client_id,location_id',[ids.org])).rows,memberships.rows)
+  assert.deepEqual((await db.query('SELECT id,active FROM rejoyce_security.activity_classes WHERE organization_id=$1 ORDER BY active',[ids.org])).rows,[{id:first.id,active:false},{id:second.id,active:true}])
+ }finally{await db.close()}
+})

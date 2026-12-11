@@ -1,6 +1,8 @@
 "use client"
 
-import { ClipboardCheck } from "lucide-react"
+import { ClipboardCheck, X } from "lucide-react"
+import ProfileDisclosure, { type ProfileDisclosureHandle } from "@/components/ProfileDisclosure"
+import styles from "./AdminDailyChecklist.module.css"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { usePathname } from "next/navigation"
 import { useEffect, useId, useRef, useState } from "react"
@@ -20,13 +22,17 @@ type Checklist = {
 
 type Action = "read" | "claim" | "acknowledge_attendance"
 
-export default function AdminDailyChecklist() {
+type EntryProps = { fullName: string }
+
+export default function AdminDailyChecklist({ fullName }: EntryProps) {
   const pathname = usePathname()
   const { data: caps, loading } = useEffectiveCapabilities()
-  if (loading || !caps || !(caps.attendance || caps.clients || caps.sessions || (caps.meals && caps.adminDailySummary))) return null
+  if (loading || !caps || !(caps.attendance || caps.clients || caps.sessions || (caps.meals && caps.adminDailySummary))) {
+    return <ProfileDisclosure key={pathname} fullName={fullName} />
+  }
 
   return <ChecklistControl key={JSON.stringify([caps.organizationId, caps.userId, pathname, caps.attendance, caps.clients, caps.sessions, caps.meals, caps.adminDailySummary])}
-    organizationId={caps.organizationId} userId={caps.userId} owner={caps.owner} dashboard={pathname === "/dashboard"} />
+    organizationId={caps.organizationId} userId={caps.userId} owner={caps.owner} dashboard={pathname === "/dashboard"} fullName={fullName} />
 }
 
 async function fetchChecklist(organizationId: string, userId: string, action: Action, date: string | null = null) {
@@ -57,12 +63,28 @@ function canAutoOpen() {
     && document.activeElement === document.body
 }
 
-function ChecklistControl({ organizationId, userId, owner, dashboard }: {
+function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }: EntryProps & {
   organizationId: string; userId: string; owner: boolean; dashboard: boolean
 }) {
   const title = useId()
+  const panelId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const shortcut = useRef<HTMLButtonElement>(null)
+  const profile = useRef<ProfileDisclosureHandle>(null)
+  const opener = useRef<"profile" | "shortcut">("shortcut")
+  function showPanel() {
+    const element = dialog.current
+    if (!element || element.open) return
+    const anchor = profile.current?.bounds()
+    if (anchor) {
+      const top = Math.max(8, Math.min(Math.round(anchor.bottom + 12), Math.floor(window.innerHeight / 3)))
+      element.style.setProperty("--checklist-top", `${top}px`)
+      element.style.setProperty("--checklist-right", `${Math.max(12, Math.round(document.documentElement.clientWidth - anchor.right))}px`)
+    }
+    element.showModal()
+    heading.current?.focus({ preventScroll: true })
+  }
   const generation = useRef(0)
   const navigating = useRef(false)
   const closeForNavigation = () => { navigating.current = true; dialog.current?.close() }
@@ -95,7 +117,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
         if (request !== generation.current) return
         setEligible(!!result)
         setData(result)
-        if (result?.claimed && !interacted && canAutoOpen()) element?.showModal()
+        if (result?.claimed && !interacted && canAutoOpen()) showPanel()
       } catch {
         if (request === generation.current) setError(true)
       }
@@ -142,27 +164,46 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
     }
   }
 
+  const available = eligible || (owner && error)
+  function openFrom(source: "profile" | "shortcut") {
+    opener.current = source
+    profile.current?.close()
+    showPanel()
+    void load("claim")
+  }
+
   return <>
-    {(eligible || (owner && error)) && <button ref={trigger} type="button" aria-label="Today’s checklist" title="Today’s checklist"
-      className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2"
-      onClick={() => { dialog.current?.showModal(); void load("claim") }}>
-      <ClipboardCheck size={19} aria-hidden="true" />
-      <span className="hidden lg:inline">Today’s checklist</span>
+    {dashboard && available && <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
+      aria-label="Today’s checklist" title="Today’s checklist"
+      className="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-50 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 min-[390px]:w-auto min-[390px]:px-3"
+      onClick={() => openFrom("shortcut")}>
+      <ClipboardCheck size={18} aria-hidden="true" />
+      <span className="hidden min-[390px]:inline sm:hidden">Checklist</span>
+      <span className="hidden sm:inline">Today’s checklist</span>
     </button>}
-    <dialog ref={dialog} aria-labelledby={title}
-      className="rj-card fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/45"
+    <ProfileDisclosure ref={profile} fullName={fullName} checklistId={available ? panelId : undefined}
+      onChecklist={available ? () => openFrom("profile") : undefined} />
+    <dialog ref={dialog} id={panelId} aria-labelledby={title} className={styles.panel}
       onClose={() => {
         if (dialog.current?.open) return
         generation.current++
         setBusy(false)
-        if (!navigating.current && trigger.current?.getClientRects().length) trigger.current.focus()
+        if (!navigating.current) {
+          if (opener.current === "shortcut" && shortcut.current?.getClientRects().length) shortcut.current.focus({ preventScroll: true })
+          else profile.current?.focus()
+        }
         navigating.current = false
       }}>
-      <div className="space-y-4 p-4 sm:p-6">
-        <header className="rounded-xl bg-teal-50 px-4 py-3">
-          <h2 id={title} className="rj-heading-2 text-teal-900">Today’s checklist</h2>
-          {data?.date && !busy && <p className="mt-1 text-sm text-teal-900">{data.date} · {data.timezone}</p>}
-        </header>
+      <header className={styles.banner}>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">Updates</p>
+          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2 text-teal-950">Today’s checklist</h2>
+          {data?.date && !busy && <p className="mt-1 text-sm break-words text-teal-900">{data.date} · {data.timezone}</p>}
+        </div>
+        <button type="button" aria-label="Close checklist" className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2"
+          onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
+      </header>
+      <div className={styles.body}>
         {busy && <p role="status">Checking today’s work…</p>}
         {error && !busy && <div role="alert" className="space-y-2">
           <p>Unable to verify today’s checklist.</p>
@@ -170,7 +211,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
         </div>}
         {data && !busy && (!data.date ? <p>Set the organization reporting timezone to load today’s checklist.</p> :
           <ul className="space-y-3">
-            {data.attendance && <li className="space-y-2 rounded-xl border border-slate-200 p-3">
+            {data.attendance && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
               <h3 className="font-semibold">Review today’s attendance</h3>
               <p className="text-sm">{data.attendance.reviewedAt ? "You acknowledged a review today. Check back as attendance changes." : "Personal reminder. Review check-ins and check-outs as they change throughout the day."}</p>
               <div className="flex flex-wrap gap-2">
@@ -179,13 +220,13 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
                   onClick={() => void load("acknowledge_attendance")}>Acknowledge review</button>}
               </div>
             </li>}
-            {data.tasks && <li className="space-y-2 rounded-xl border border-slate-200 p-3">
+            {data.tasks && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
               <h3 className="font-semibold">Check today’s organization tasks</h3>
               <p className="text-sm">{data.tasks.total === 0 ? "No tasks recorded for today." :
                 `${data.tasks.pending} pending · ${data.tasks.total - data.tasks.pending} recorded complete`}</p>
               <DeepFocusLink href={`/tasks?date=${encodeURIComponent(data.date)}`} focus={data.tasks.target ?? "task-list"} className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>{data.tasks.target ? "Open task" : "Open tasks"}</DeepFocusLink>
             </li>}
-            {data.meals && <li className="space-y-2 rounded-xl border border-slate-200 p-3">
+            {data.meals && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
               <h3 className="font-semibold">Review today’s meals</h3>
               <p className="text-sm">{data.meals.planned === 0 ? "No meals recorded or planned in your branches today." :
                 `${data.meals.served} of ${data.meals.planned} servings recorded · ${data.meals.needsAttention} need attention`}</p>
@@ -193,10 +234,11 @@ function ChecklistControl({ organizationId, userId, owner, dashboard }: {
               <DeepFocusLink href="/meals" focus="meal-services" className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>Open meals</DeepFocusLink>
             </li>}
           </ul>)}
-        <div className="flex justify-end">
-          <button type="button" autoFocus className="rj-button rj-button-primary" onClick={() => dialog.current?.close()}>Not now</button>
-        </div>
       </div>
+      <footer className={styles.footer}>
+        <p className="text-xs text-slate-600">Reopen anytime from Profile.</p>
+        <button type="button" className="rj-button rj-button-primary rounded-full" onClick={() => dialog.current?.close()}>Close</button>
+      </footer>
     </dialog>
   </>
 }
