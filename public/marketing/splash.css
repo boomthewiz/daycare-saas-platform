@@ -55,9 +55,6 @@ h2 { font-size: 1.15rem; line-height: 1.2; }
 .questions summary { padding: .65rem .35rem; cursor: pointer; min-height: 2.75rem; font-weight: 700; }
 .questions p { padding: 0 .35rem .75rem; max-width: 65ch; }
 #optional-features:target summary { color: var(--brand); }
-.product-page, .product-page .hero, .product-page .plan { background: #fff; }
-.product-page { min-height: 100vh; }
-.product-page .hero, .product-page .benefits, .product-page .plan { border-color: #dce5e0; }
 .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; justify-content: space-between; font-size: .8rem; padding-block: .4rem; }
 @media (min-width: 37rem) {
   .wrap { width: min(calc(100% - 3rem), 68rem); }

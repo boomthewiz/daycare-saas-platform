@@ -71,9 +71,8 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   })
   page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message))
   await page.goto(base+'/product')
-  for(const selector of ['.hero','.plan']){
-   assert.deepEqual(await page.locator(selector).evaluate(node=>[getComputedStyle(node).backgroundColor,getComputedStyle(node).backgroundImage]),['rgb(255, 255, 255)','none'])
-  }
+  assert.match(await page.locator('.hero').evaluate(node=>getComputedStyle(node).backgroundImage),/linear-gradient.*rgb\(234, 247, 238\)/)
+  assert.equal(await page.locator('.plan').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(242, 237, 252)')
   await page.goto(base+'/demo')
   const publicTours=page.getByRole('region',{name:'ReJoyce product tours'})
   await publicTours.getByRole('button',{name:/^Watch:/}).first().waitFor()
