@@ -1,6 +1,7 @@
 "use client"
 
 import { useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
+import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { civilDate, zonedLabel } from "@/lib/scheduling-timezone"
 import { readGroupActivities } from "@/lib/activity-groups"
 import { usePortal } from "@/components/PortalProvider"
@@ -9,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 import Link from "next/link"
@@ -71,6 +73,18 @@ type AssignedSession = {
 }
 
 export default function MySessionsPage() {
+  const { data: access, error, refresh } = useEffectiveCapabilities()
+  if (!access) {
+    if (!error) return <MySessionsLoading />
+    return <div className="rj-card p-5" role="alert">
+      <p>{error}</p>
+      <button type="button" className="rj-button rj-button-secondary" onClick={() => void refresh()}>Retry access check</button>
+    </div>
+  }
+  return <VerifiedMySessions key={JSON.stringify([access.organizationId, access.userId])} userId={access.userId} />
+}
+
+function VerifiedMySessions({ userId }: { userId: string }) {
   const { t } = usePortal()
   const {data:clock}=useSchedulingTimezone()
   const timezone=clock?.timezone||""
@@ -83,16 +97,17 @@ export default function MySessionsPage() {
 
   const [pageError, setPageError] =
     useState<string | null>(null)
+  const generation = useRef(0)
+  const pending = useRef(false)
+  const verified = useRef(false)
+  const unlocked = useRef(true)
 
   const loadSessions = useCallback(
     async (showRefreshState = false) => {
-      if (showRefreshState) {
-        setRefreshing(true)
-      } else {
-        setLoading(true)
-      }
-
-      setPageError(null)
+      if (!unlocked.current || pending.current) return
+      const request = ++generation.current
+      pending.current = true
+      if (showRefreshState) setRefreshing(true)
 
       try {
         const {
@@ -100,14 +115,10 @@ export default function MySessionsPage() {
           error: userError,
         } = await supabase.auth.getUser()
 
-        if (userError) {
-          throw new Error(userError.message)
-        }
-
-        if (!user) {
-          throw new Error(
-            "Your login session could not be found."
-          )
+        if (request !== generation.current) return
+        if (userError) throw userError
+        if (user?.id !== userId) {
+          throw Object.assign(new Error("Sign in again to see your sessions."), { status: 401 })
         }
 
         /*
@@ -117,7 +128,7 @@ export default function MySessionsPage() {
          * The provider_id filter makes the intent explicit
          * and avoids requesting unrelated rows.
          */
-        const { data, error } = await supabase
+        const result = await supabase
           .from("sessions")
           .select(`
             id,
@@ -145,20 +156,25 @@ export default function MySessionsPage() {
           .eq("provider_id", user.id)
           .order("scheduled_start", {
             ascending: true,
-          })
+          }).order("id")
+        if (request !== generation.current) return
+        if (result.error) throw Object.assign(new Error(result.error.message), { status: result.status })
 
-        if (error) {
-          throw new Error(error.message)
-        }
-
-        setSessions(
-          [...(data || []), ...await readGroupActivities({assigned:true})].sort((a,b)=>new Date(a.scheduled_start || 0).getTime()-new Date(b.scheduled_start || 0).getTime()) as unknown as AssignedSession[]
-        )
+        const assigned = [...(result.data || []), ...await readGroupActivities({assigned:true})] as unknown as AssignedSession[]
+        if (request !== generation.current) return
+        assigned.sort((a, b) =>
+          new Date(a.scheduled_start || 0).getTime() - new Date(b.scheduled_start || 0).getTime() || a.id.localeCompare(b.id))
+        verified.current = true
+        setSessions(previous => JSON.stringify(previous) === JSON.stringify(assigned) ? previous : assigned)
+        setPageError(null)
       } catch (error) {
-        console.error(
-          "Load assigned sessions error:",
-          error
-        )
+        if (request !== generation.current) return
+        const status = error && typeof error === "object" && "status" in error ? error.status : undefined
+        if (status === 401 || status === 403) {
+          verified.current = false
+          setSessions([])
+        }
+        if (!showRefreshState && verified.current) return
 
         setPageError(
           error instanceof Error
@@ -166,19 +182,50 @@ export default function MySessionsPage() {
             : "Unable to load your sessions."
         )
       } finally {
-        setLoading(false)
-        setRefreshing(false)
+        if (request === generation.current) {
+          pending.current = false
+          setLoading(false)
+          setRefreshing(false)
+        }
       }
     },
-    []
+    [userId]
   )
 
-  useEffect(() => {
-    loadSessions()
-  }, [loadSessions])
-
   const [now,setNow]=useState(()=>new Date())
-  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60000);return()=>window.clearInterval(timer)},[])
+  useEffect(() => {
+    const counter = generation
+    const inFlight = pending
+    const refresh = () => {
+      if (document.hidden || !unlocked.current) return
+      setNow(new Date())
+      void loadSessions()
+    }
+    const onDevice = (event: Event) => {
+      unlocked.current = (event as CustomEvent<string>).detail === "unlocked"
+      if (unlocked.current) { refresh(); return }
+      counter.current++
+      inFlight.current = false
+      verified.current = false
+      setSessions([])
+      setPageError(null)
+      setLoading(true)
+      setRefreshing(false)
+    }
+    void loadSessions()
+    const timer = window.setInterval(refresh, 60_000)
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("rejoyce:device-state", onDevice)
+    return () => {
+      counter.current++
+      inFlight.current = false
+      window.clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("rejoyce:device-state", onDevice)
+    }
+  }, [loadSessions])
 
   const activeSession = useMemo(
     () =>

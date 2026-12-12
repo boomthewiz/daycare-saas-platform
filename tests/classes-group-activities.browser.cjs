@@ -62,7 +62,32 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   for(const width of [320,375,768,1280]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Group fits '+width);evidence.push({route:'/activity/group',width,overflow:false})}
   await page.goto(base+'/classes');await page.getByRole('button',{name:'Edit Preschool Blue',exact:true}).click();await page.getByLabel('Synthetic source',{exact:true}).uncheck();await page.getByRole('button',{name:'Save class',exact:true}).click();await page.getByRole('status').filter({hasText:'Class saved.'}).waitFor()
   await page.goto(base+'/activity/'+activityId);await page.getByText('Synthetic source',{exact:true}).waitFor()
-  const assigned=await openAs(extra,extra);await assigned.page.goto(base+'/my-sessions');await assigned.page.getByRole('heading',{name:'Outdoor play',exact:true}).first().waitFor();await assigned.page.getByRole('link',{name:'View activity',exact:true}).first().click();await assigned.page.getByRole('heading',{name:'Group activity',exact:true}).waitFor()
+  const assigned=await openAs(extra,extra)
+  await assigned.page.clock.install()
+  await assigned.page.bringToFront()
+  await assigned.page.goto(base+'/my-sessions')
+  const assignedHeading=assigned.page.getByRole('heading',{name:'Outdoor play',exact:true}).first()
+  await assignedHeading.waitFor()
+  const initialCard=await assignedHeading.elementHandle()
+  let resumeRefresh
+  const refreshGate=new Promise(resolve=>{resumeRefresh=resolve})
+  const holdRefresh=async route=>{await refreshGate;await route.fallback()}
+  const groupRead='**/rpc/list_group_activities'
+  await assigned.page.route(groupRead,holdRefresh)
+  let refreshFinished
+  try{
+   await Promise.all([
+    assigned.page.waitForRequest(request=>request.url().endsWith('/rpc/list_group_activities')),
+    assigned.page.clock.fastForward(60_000)
+   ])
+   assert.equal(await initialCard.evaluate(node=>node.isConnected),true,'pending refresh keeps the assigned activity card mounted')
+   assert.equal(await assigned.page.locator('main.rj-page header button.rj-icon-button').isEnabled(),true,'background reads leave the refresh control steady')
+   refreshFinished=assigned.page.waitForResponse(response=>response.url().endsWith('/rpc/list_group_activities')&&response.request().method()==='POST')
+  }finally{resumeRefresh()}
+  assert.ok((await refreshFinished).ok())
+  await assigned.page.unroute(groupRead,holdRefresh)
+  assert.equal(await initialCard.evaluate(node=>node.isConnected),true,'unchanged data keeps the same activity card')
+  await assigned.page.getByRole('link',{name:'View activity',exact:true}).first().click();await assigned.page.getByRole('heading',{name:'Group activity',exact:true}).waitFor()
   // Wait for live authority, then choose a non-DST day; the current week may correctly use an agenda.
   await page.goto(base+'/dashboard');await page.getByRole('heading',{name:'Calendar',exact:true}).waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Schedule work'&&!b.disabled));await page.getByLabel('Go to date',{exact:true}).fill(activityDate);await page.getByLabel('Calendar view',{exact:true}).selectOption('day');await page.waitForFunction(()=>{const slot=document.querySelector('button[data-slot="18"]');return slot&&!slot.disabled});await page.locator('a[href="/activity/'+activityId+'"]').first().waitFor();assert.equal(await page.locator('a[href="/activity/'+activityId+'"]').count(),1,'one group calendar event')
   await page.getByLabel('Schedule focus',{exact:true}).selectOption('classes')
