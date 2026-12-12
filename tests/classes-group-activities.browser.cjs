@@ -62,7 +62,10 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   for(const width of [320,375,768,1280]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Group fits '+width);evidence.push({route:'/activity/group',width,overflow:false})}
   await page.goto(base+'/classes');await page.getByRole('button',{name:'Edit Preschool Blue',exact:true}).click();await page.getByLabel('Synthetic source',{exact:true}).uncheck();await page.getByRole('button',{name:'Save class',exact:true}).click();await page.getByRole('status').filter({hasText:'Class saved.'}).waitFor()
   await page.goto(base+'/activity/'+activityId);await page.getByText('Synthetic source',{exact:true}).waitFor()
-  const assigned=await openAs(extra,extra);await assigned.page.goto(base+'/my-sessions')
+  const assigned=await openAs(extra,extra)
+  await assigned.page.clock.install()
+  await assigned.page.bringToFront()
+  await assigned.page.goto(base+'/my-sessions')
   const assignedHeading=assigned.page.getByRole('heading',{name:'Outdoor play',exact:true}).first()
   await assignedHeading.waitFor()
   const initialCard=await assignedHeading.elementHandle()
@@ -71,15 +74,17 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   const holdRefresh=async route=>{await refreshGate;await route.fallback()}
   const groupRead='**/rpc/list_group_activities'
   await assigned.page.route(groupRead,holdRefresh)
-  const refreshStarted=assigned.page.waitForRequest(request=>request.url().endsWith('/rpc/list_group_activities'))
-  const refreshFinished=assigned.page.waitForResponse(response=>response.url().endsWith('/rpc/list_group_activities')&&response.ok())
+  let refreshFinished
   try{
-   await assigned.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-   await refreshStarted
+   await Promise.all([
+    assigned.page.waitForRequest(request=>request.url().endsWith('/rpc/list_group_activities')),
+    assigned.page.clock.fastForward(60_000)
+   ])
    assert.equal(await initialCard.evaluate(node=>node.isConnected),true,'pending refresh keeps the assigned activity card mounted')
-   assert.equal(await assigned.page.getByRole('button',{name:'Refresh sessions'}).isEnabled(),true,'background reads leave the refresh control steady')
+   assert.equal(await assigned.page.locator('main.rj-page header button.rj-icon-button').isEnabled(),true,'background reads leave the refresh control steady')
+   refreshFinished=assigned.page.waitForResponse(response=>response.url().endsWith('/rpc/list_group_activities')&&response.request().method()==='POST')
   }finally{resumeRefresh()}
-  await refreshFinished
+  assert.ok((await refreshFinished).ok())
   await assigned.page.unroute(groupRead,holdRefresh)
   assert.equal(await initialCard.evaluate(node=>node.isConnected),true,'unchanged data keeps the same activity card')
   await assigned.page.getByRole('link',{name:'View activity',exact:true}).first().click();await assigned.page.getByRole('heading',{name:'Group activity',exact:true}).waitFor()
