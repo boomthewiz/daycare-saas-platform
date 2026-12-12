@@ -13,7 +13,7 @@ async function main() {
     ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}),
   })
   try {
-    for (const width of [320, 390, 1440]) {
+    for (const [width, role] of [[320, "Teacher"], [390, "Admin"], [1440, "Owner"]]) {
       const context = await browser.newContext({ viewport: { width, height: 800 } })
       const page = await context.newPage()
       let attempts = 0
@@ -31,6 +31,7 @@ async function main() {
         if (url.pathname === '/api/demo-session') {
           assert.equal(request.method(), 'POST')
           assert.equal(request.postData(), null)
+          assert.equal(url.searchParams.get('role'), role.toLowerCase())
           assert.equal(request.headers().origin, base)
           attempts++
           if (attempts === 1) return route.fulfill({ status: 429, json: { error: 'busy' } })
@@ -46,10 +47,12 @@ async function main() {
       await page.getByText('ReJoyce demo sandbox.').waitFor()
       assert.equal(await page.locator('input').count(), 0)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-      assert.equal(await page.getByRole('link', { name: 'Open a walkthrough instead' }).getAttribute('href'), '/demo')
-      const enter = page.getByRole('button', { name: 'Sign in to the demo' })
+      assert.equal(await page.getByRole('group', {name:'Choose a demo role'}).getByRole('button').count(),3)
+      assert.equal(await page.getByRole('link', { name: 'Existing demo account' }).count(),0)
+      const enter = page.getByRole('button', { name: role, exact: true })
       await enter.click()
       await page.getByRole('alert').getByText(/demo is at capacity/).waitFor()
+      assert.equal(await page.getByRole('link', { name: 'Open a walkthrough instead' }).getAttribute('href'), '/demo')
       await enter.click()
       await page.getByRole('heading', { name: 'Synthetic demo dashboard' }).waitFor()
       assert.equal(attempts, 2)

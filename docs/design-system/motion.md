@@ -1,6 +1,6 @@
 # ReJoyce motion
 
-## Proposed defaults
+## Workspace defaults
 
 ### Sidebar selection
 
@@ -20,8 +20,10 @@ Keep the header and sidebar visible. During ordinary navigation within the works
 
 After the destination is ready, replace the old content and fade in the new main panel over about 160 ms with an optional 4 px upward settle. Keep the shell still. Use an immediate swap for reduced motion. Start with a CSS entry animation and add a crossfade only if testing shows it improves the experience.
 
-### First implementation
+### Adding sidebar destinations
 
-Pilot Dashboard, Attendance, and Tasks before expanding to other routes. Reproduce the flicker on a throttled connection and check for sidebar remounts, early mobile menu dismissal, and destination-level data fetching. A link’s pending state only describes route navigation. A destination that fetches primary data in the browser also needs to signal when that data is ready. Compare fast and slow navigation, rapid repeated clicks, failed loads, keyboard use, and reduced motion before adopting the pattern.
+Add new destinations in `config/navigation.ts`. The sidebar supplies the highlight, focus behavior, and shared navigation automatically. Use a permission entry to control whether the link appears. Existing active routes use the most specific visible match, including for nested pages.
 
-The pilot applies the page animation to desktop sidebar navigation between the three pilot routes in browsers that support same-document View Transitions. It releases the snapshot after 2.5 seconds if the destination has yet to settle, so the route can show its normal recovery controls. Back, Forward, and reduced-motion navigation use normal route rendering. On mobile, the menu stays open until the selected pilot page reports readiness or reaches the same timeout.
+If the route needs a client-side request before its primary content can render, set `waitForContent` and render `data-workspace-ready` with the route path when content, an empty result, or a recoverable error is available. Dashboard, Attendance, and Tasks use this signal. Other routes transition when their content first commits. Keep background refreshes in place and replace verified data only when it changes.
+
+Desktop sidebar navigation animates within the shared layout when the browser supports same-document View Transitions. Separate workspace layouts, browser history, and reduced motion use normal route rendering. The mobile menu waits for the destination within the shared layout. An unsettled navigation releases after 2.5 seconds so the destination can show its normal recovery controls. Verify group expansion, nested routes, and keyboard focus, then test slow loads, failed requests, and reduced motion.

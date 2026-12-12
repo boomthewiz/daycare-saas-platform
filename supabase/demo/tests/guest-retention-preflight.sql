@@ -1,4 +1,4 @@
--- Synthetic full-schema test fragment. Apply both demo scripts inside a disposable transaction.
+-- Synthetic full-schema test fragment. Apply all three demo scripts inside a disposable transaction.
 -- DO NOT run standalone or commit the fixtures. See docs/demo-guest-launch.md.
 CREATE TABLE rejoyce_security.demo_cleanup_test_external (id uuid primary key default gen_random_uuid(), visit_id uuid NOT NULL REFERENCES rejoyce_security.attendance_visits(id) ON DELETE CASCADE);
 DO $test$
@@ -11,8 +11,8 @@ BEGIN
   UPDATE rejoyce_security.demo_guest_config SET enabled=true WHERE singleton;
   rid:=public.reserve_demo_guest_workspace(); rid_b:=public.reserve_demo_guest_workspace();
   INSERT INTO auth.users(id,email,email_confirmed_at,raw_app_meta_data,aud,role) VALUES
-    (uid,'guest-'||rid||'@rejoyce-demo.invalid',now(),'{"rejoyce_demo_guest":true}','authenticated','authenticated'),
-    (uid_b,'guest-'||rid_b||'@rejoyce-demo.invalid',now(),'{"rejoyce_demo_guest":true}','authenticated','authenticated');
+    (uid,'guest-'||rid||'@rejoyce-demo.invalid',now(),'{"rejoyce_demo_guest":true,"rejoyce_demo_role":"owner"}','authenticated','authenticated'),
+    (uid_b,'guest-'||rid_b||'@rejoyce-demo.invalid',now(),'{"rejoyce_demo_guest":true,"rejoyce_demo_role":"teacher"}','authenticated','authenticated');
   INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES (sid,uid,now(),now()),(sid_b,uid_b,now(),now());
   PERFORM public.provision_demo_guest_workspace(rid,uid,sid,pin);
   PERFORM public.provision_demo_guest_workspace(rid_b,uid_b,sid_b,pin);

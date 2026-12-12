@@ -1,7 +1,7 @@
 "use client"
 
 import { Suspense, useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { getPinStatus } from "@/lib/pin-status"
 import WorkspaceNavigation from "@/components/WorkspaceNavigation"
 import { BranchProvider } from "@/components/BranchProvider"
@@ -21,6 +21,7 @@ export default function WorkspaceLayout({
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const pathname = usePathname()
 
   const [loading, setLoading] = useState(true)
   const [accountError, setAccountError] = useState<string | null>(null)
@@ -71,7 +72,7 @@ export default function WorkspaceLayout({
     <EffectiveCapabilitiesProvider><ServiceModelProvider><SchedulingTimezoneProvider><PortalProvider><BranchProvider><SubscriptionWriteProvider><WorkspaceIdentityProvider>
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
-        <main data-workspace-content className="min-w-0 flex-1 p-3 sm:p-6">
+        <main data-workspace-content data-workspace-route={pathname} className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
           <DashboardWelcome />
           {children}

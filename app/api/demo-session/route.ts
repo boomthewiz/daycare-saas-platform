@@ -34,6 +34,12 @@ export async function POST(request: Request) {
     || (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
     return failure("Open the ReJoyce demo login page to continue.", 403)
   }
+  const requested = new URL(request.url).searchParams.getAll("role")
+  const role = requested[0]
+  if (requested.length !== 1 || (role !== "owner" && role !== "admin" && role !== "teacher")) {
+    return failure("Choose Owner, Admin, or Teacher to start your demo.", 400)
+  }
+
   // Keep privileged imports and service calls behind the environment checks.
   try {
     const [{ supabaseAdmin }, { verifiedIdentity }] = await Promise.all([
@@ -50,7 +56,7 @@ export async function POST(request: Request) {
     const password = randomBytes(32).toString("base64url")
     const pinHash = await bcrypt.hash(randomBytes(32).toString("base64url"), 10)
     const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
-      email, password, email_confirm: true, app_metadata: { rejoyce_demo_guest: true },
+      email, password, email_confirm: true, app_metadata: { rejoyce_demo_guest: true, rejoyce_demo_role: role },
     })
     if (createError || !created.user) return unavailable()
     let ready = false

@@ -4,9 +4,10 @@ import { useLayoutEffect, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useBranches } from "@/components/BranchProvider"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
-import { isWorkspaceMotionPilot, watchWorkspaceReady } from "@/lib/workspace-motion"
+import { watchWorkspaceReady, workspaceContentReady } from "@/lib/workspace-motion"
+import { navigationItems } from "@/config/navigation"
 
-export default function useWorkspaceMotion() {
+export default function useWorkspaceMotion(separateWorkspace: boolean) {
   const pathname = usePathname()
   const router = useRouter()
   const { data: access } = useEffectiveCapabilities()
@@ -37,11 +38,12 @@ export default function useWorkspaceMotion() {
   function navigate(href: string, event: { preventDefault: () => void }) {
     cancel.current?.()
     const shell = document.querySelector<HTMLElement>("[data-workspace-content]")
-    if (!access || !shell || href === pathname || !isWorkspaceMotionPilot(pathname) ||
-      !isWorkspaceMotionPilot(href) || !document.startViewTransition ||
+    const destination = navigationItems.find(item => item.href === href)
+    if (!access || !shell || href === pathname || separateWorkspace ||
+      !destination || destination.separateWorkspace || !document.startViewTransition ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       document.querySelector("dialog[open]") ||
-      !shell.querySelector(`[data-workspace-ready="${pathname}"]`)) return
+      !workspaceContentReady(shell, pathname)) return
 
     event.preventDefault()
     setPending({ from: pathname, to: href })

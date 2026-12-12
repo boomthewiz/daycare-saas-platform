@@ -4,19 +4,27 @@ import { useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 
+const roles = [
+  { id: "owner", name: "Owner", details: "Explore how the whole center runs." },
+  { id: "admin", name: "Admin", details: "Coordinate classrooms and staff." },
+  { id: "teacher", name: "Teacher", details: "Check in children and complete tasks." },
+] as const
+
+type DemoRole = typeof roles[number]["id"]
+
 export default function DemoGuestLogin() {
   const pending = useRef(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<DemoRole | null>(null)
   const [error, setError] = useState("")
 
-  async function startDemo() {
+  async function startDemo(role: DemoRole) {
     if (pending.current) return
     pending.current = true
-    setBusy(true)
+    setBusy(role)
     setError("")
     let leaving = false
     try {
-      const response = await fetch("/api/demo-session", { method: "POST", cache: "no-store", credentials: "same-origin" })
+      const response = await fetch(`/api/demo-session?role=${role}`, { method: "POST", cache: "no-store", credentials: "same-origin" })
       if (response.status === 429) {
         setError("The demo is at capacity. Open a walkthrough or try again later.")
         return
@@ -33,7 +41,7 @@ export default function DemoGuestLogin() {
     } catch {
       setError("We couldn’t start a demo session. Try again or open a walkthrough.")
     } finally {
-      if (!leaving) { pending.current = false; setBusy(false) }
+      if (!leaving) { pending.current = false; setBusy(null) }
     }
   }
 
@@ -42,16 +50,24 @@ export default function DemoGuestLogin() {
       <section aria-labelledby="demo-welcome" className="mx-auto w-full max-w-lg rounded-3xl border border-teal-100 bg-white p-6 shadow-sm sm:p-10">
         <p className="mb-3 text-sm font-semibold text-teal-800">ReJoyce sandbox</p>
         <h1 id="demo-welcome" className="rj-heading-1">Welcome to the ReJoyce Demo</h1>
-        <p className="mt-3 text-slate-700">Take a shift in Sunshine Classroom. Try checking in a sample child, completing a task, or exploring the meal workflow.</p>
-        <p className="mt-3 text-sm text-slate-600">We’ll sign you in to your own temporary practice workspace. No email or password needed. Sessions last up to 30 minutes and end after 5 minutes of inactivity. Use fictional information only.</p>
-        <button type="button" disabled={busy} aria-busy={busy} onClick={() => void startDemo()} className="rj-button rj-button-primary mt-6 flex min-h-11 w-full justify-center">
-          {busy ? "Preparing your demo…" : "Sign in to the demo"}
-        </button>
-        {error && <p className="mt-3 text-sm font-semibold text-red-800" role="alert">{error}</p>}
-        <nav aria-label="Demo alternatives" className="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-3 text-sm">
-          <Link className="inline-flex min-h-11 items-center font-semibold text-teal-800 underline" href="/demo">Open a walkthrough instead</Link>
-          <Link className="inline-flex min-h-11 items-center text-slate-700 underline" href="/login?mode=staff">Existing demo account</Link>
-        </nav>
+        <p className="mt-3 text-slate-700">Choose a role to try your own copy of Sunshine Classroom. No signup needed.</p>
+        <div aria-label="Choose a demo role" role="group" className="mt-6 grid gap-3">
+          {roles.map((role) => (
+            <button key={role.id} type="button" disabled={busy !== null} aria-busy={busy === role.id}
+              aria-label={role.name} aria-describedby={`demo-role-${role.id}`}
+              onClick={() => void startDemo(role.id)}
+              className="min-h-16 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-left text-teal-950 hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-65">
+              <span className="block font-semibold">{role.name}</span>
+              <span id={`demo-role-${role.id}`} className="block text-sm">{role.details}</span>
+            </button>
+          ))}
+        </div>
+        {busy && <p className="mt-3 text-sm text-slate-700" role="status">Preparing your private workspace…</p>}
+        {error && <>
+          <p className="mt-3 text-sm font-semibold text-red-800" role="alert">{error}</p>
+          <Link className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline" href="/demo">Open a walkthrough instead</Link>
+        </>}
+        <p className="mt-5 text-sm text-slate-600">Use fictional information only. Sessions last up to 30 minutes and end after 5 minutes of inactivity.</p>
       </section>
     </main>
   )

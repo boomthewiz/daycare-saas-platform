@@ -91,43 +91,43 @@ textarea:focus-visible {
   }
 
   @supports (transition-behavior: allow-discrete) and (overlay: auto) {
-    [data-workspace-motion-pilot] [data-workspace-disclosure] {
+    [data-workspace-motion] [data-workspace-disclosure] {
       display: grid;
       grid-template-rows: 1fr;
       opacity: 1;
       transition: grid-template-rows 180ms ease-out, opacity 180ms ease-out;
     }
-    [data-workspace-motion-pilot] [data-workspace-disclosure][aria-hidden="true"] {
+    [data-workspace-motion] [data-workspace-disclosure][aria-hidden="true"] {
       display: grid;
       grid-template-rows: 0fr;
       opacity: 0;
     }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup] {
+    [data-workspace-motion] dialog[data-workspace-popup] {
       opacity: 0;
       translate: 0 -6px;
       transition: opacity 140ms ease-in, translate 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;
     }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup][open] {
+    [data-workspace-motion] dialog[data-workspace-popup][open] {
       opacity: 1;
       translate: 0 0;
       transition-duration: 180ms;
     }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup]:not([open]),
-    [data-workspace-motion-pilot] dialog[data-workspace-popup]:not([open])::backdrop { pointer-events: none; }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup]::backdrop {
+    [data-workspace-motion] dialog[data-workspace-popup]:not([open]),
+    [data-workspace-motion] dialog[data-workspace-popup]:not([open])::backdrop { pointer-events: none; }
+    [data-workspace-motion] dialog[data-workspace-popup]::backdrop {
       opacity: 0;
       transition: opacity 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;
     }
-    [data-workspace-motion-pilot] dialog[data-workspace-popup][open]::backdrop {
+    [data-workspace-motion] dialog[data-workspace-popup][open]::backdrop {
       opacity: 1;
       transition-duration: 180ms;
     }
     @starting-style {
-      [data-workspace-motion-pilot] dialog[data-workspace-popup][open] {
+      [data-workspace-motion] dialog[data-workspace-popup][open] {
         opacity: 0;
         translate: 0 -6px;
       }
-      [data-workspace-motion-pilot] dialog[data-workspace-popup][open]::backdrop { opacity: 0; }
+      [data-workspace-motion] dialog[data-workspace-popup][open]::backdrop { opacity: 0; }
     }
   }
 }

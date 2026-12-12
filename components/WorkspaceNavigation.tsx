@@ -5,15 +5,14 @@ import Header from "@/components/Header"
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react"
 import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
-import { isWorkspaceMotionPilot, watchWorkspaceReady } from "@/lib/workspace-motion"
+import { watchWorkspaceReady } from "@/lib/workspace-motion"
 export default function WorkspaceNavigation({ sticky = false, children }: { sticky?: boolean; children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const mobileDestination = useRef<string | null>(null)
   const pathname = usePathname()
-  const { navigate, pending } = useWorkspaceMotion()
-  const pilot = isWorkspaceMotionPilot(pathname)
+  const { navigate, pending } = useWorkspaceMotion(sticky)
   const close = () => dialog.current?.close()
   useEffect(() => {
     const menu = dialog.current
@@ -30,7 +29,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
     media.addEventListener("change", resize)
     return () => media.removeEventListener("change", resize)
   }, [])
-  return <div data-workspace-motion-pilot={pilot ? "" : undefined} className="flex flex-1 flex-col">
+  return <div data-workspace-motion className="flex flex-1 flex-col">
     <Header navigation={<>
       <button type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="desktop-navigation" onClick={() => setCollapsed(current => !current)} className="hidden h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100 sm:flex">
         {collapsed ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
@@ -58,7 +57,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       <div className="flex min-h-16 items-center gap-2 border-b px-3 py-2"><button autoFocus type="button" aria-label="Close navigation" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={close}><ChevronUp size={20} /></button><span className="text-lg font-bold">ReJoyce</span></div>
       <Sidebar mobile onNavigate={href => {
         if (href === pathname) close()
-        else if (isWorkspaceMotionPilot(href)) mobileDestination.current = href
+        else mobileDestination.current = href
       }} />
     </dialog>
   </div>
