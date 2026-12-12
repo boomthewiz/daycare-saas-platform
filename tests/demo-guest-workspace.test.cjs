@@ -66,6 +66,32 @@ function loadRoute(options = {}) {
   return { post,calls,user,reservation,sid }
 }
 
+test('only the exact demo backend uses opaque apikey authentication', async () => {
+  const code = fs.readFileSync('lib/supabase-admin.ts','utf8')
+  const {outputText} = ts.transpileModule(code, {compilerOptions:{module:ts.ModuleKind.CommonJS}})
+  const key = 'sb_secret_fixture_only'
+  const loads = (url, secret, isDemoEnvironment=true) => {
+    let config
+    const calls=[]
+    vm.runInNewContext(outputText,{exports:{},URL,Headers,Request,process:{env:{NEXT_PUBLIC_SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:secret}},
+      fetch:async (...args)=>{calls.push(args);return new Response()},
+      require:(name)=>name==='@supabase/supabase-js' ? {createClient:(url,value,opts)=>{config=opts}} : {demoDatabaseUrl:DB,isDemoEnvironment},
+    })
+    return { config,calls }
+  }
+  const d=loads(DB,key)
+  await d.config.global.fetch(DB+'/rest/v1/rpc/reserve_demo_guest_workspace',{headers:{apikey:key,authorization:'Bearer '+key}})
+  assert.equal(d.calls[0][1].headers.get('apikey'),key)
+  assert.equal(d.calls[0][1].headers.has('authorization'),false)
+  assert.equal(d.calls[0][1].redirect,'error')
+  assert.throws(()=>d.config.global.fetch('https://not-the-demo.invalid/'),/Unexpected demo service destination/)
+  await d.config.global.fetch(DB+'/auth/v1/user',{headers:{apikey:key,authorization:'Bearer actual-user-token'}})
+  assert.equal(d.calls[1][1].headers.get('authorization'),'Bearer actual-user-token')
+  assert.equal(loads(DB,'signed.legacy.fixture').config.global,undefined)
+  assert.equal(loads(DB,key,false).config.global,undefined)
+  assert.equal(loads('https://production.invalid',key).config.global,undefined)
+})
+
 test('guest POST is inert outside the opt-in demo database and rejects browser cross-origin', async () => {
   for (const options of [{demo:false},{db:'https://production.invalid'},{flag:''}]) {
     const h = loadRoute(options)
