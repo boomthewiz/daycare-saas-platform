@@ -76,7 +76,7 @@ export default function MySessionsPage() {
   const { data: access, error, refresh } = useEffectiveCapabilities()
   if (!access) {
     if (!error) return <MySessionsLoading />
-    return <div className="rj-card p-5" role="alert">
+    return <div className="rj-card p-5" data-workspace-ready="/my-sessions" role="alert">
       <p>{error}</p>
       <button type="button" className="rj-button rj-button-secondary" onClick={() => void refresh()}>Retry access check</button>
     </div>
@@ -334,7 +334,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
   }
 
   return (
-    <main className="rj-page min-h-screen">
+    <main className="rj-page min-h-screen" data-workspace-ready="/my-sessions">
       <div className="mx-auto w-full max-w-7xl pb-8">
         <div className="space-y-6 py-3 sm:py-6">
           {/* Header */}

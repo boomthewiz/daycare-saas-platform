@@ -327,6 +327,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.getByLabel('Activity tag',{exact:true}).fill('Parent observed')
   assert.equal((await inspect('SELECT count(*)::integer n FROM rejoyce_security.session_choices WHERE kind=\'tag\' AND label=\'Parent observed\'')).rows[0].n,0,'typing does not save a tag')
   await page.getByRole('button',{name:'Create and save tag: Parent observed',exact:true}).click()
+  await page.getByRole('listitem').filter({hasText:'Parent observed'}).getByRole('button',{name:'Remove',exact:true}).waitFor()
   failSessionResponse=true
   await page.getByRole('button',{name:/^(Create ABA session|Schedule Activity)$/}).click()
   await page.getByRole('region',{name:'Recover interrupted session save'}).waitFor()
