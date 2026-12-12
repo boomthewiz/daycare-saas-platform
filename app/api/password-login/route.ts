@@ -35,6 +35,10 @@ export async function POST(request: Request) {
     if (error || !data.session || !data.user) return NextResponse.json({ error: "Unable to sign in with that email and password." }, { status: 401, headers })
     const identity = await verifiedIdentity(new Request(request.url, { headers: { Authorization: `Bearer ${data.session.access_token}` } }))
     if (!identity || identity.user.id !== data.user.id) throw new Error("Invalid verified session")
+    if (identity.user.app_metadata?.rejoyce_demo_guest === true) {
+      await auth.auth.signOut({ scope: "local" }).catch(() => undefined)
+      return NextResponse.json({ error: "Start a new temporary session from the ReJoyce demo login page." }, { status: 401, headers })
+    }
     // The legacy email-named proof gate also accepts a fresh, server-verified password login. It never
     // reaches the browser and is consumed atomically by the existing SQL gate.
     const proofHash = createHash("sha256").update(randomBytes(32)).digest("hex")
