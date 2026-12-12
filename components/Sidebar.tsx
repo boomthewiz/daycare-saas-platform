@@ -11,7 +11,6 @@ import {
 } from "lucide-react"
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
-import { isWorkspaceMotionPilot } from "@/lib/workspace-motion"
 
 const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/sessions"]
 const groups = [
@@ -19,6 +18,7 @@ const groups = [
   { name: "Organization", links: ["/setup", "/billing"] },
   { name: "Reporting", links: ["/reports", "/reviews"] },
 ]
+const groupedLinks = new Set(groups.flatMap(group => group.links))
 
 export default function Sidebar({ sticky = false, mobile = false, collapsed = false, onNavigate, pending }: {
   sticky?: boolean
@@ -29,7 +29,6 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 }) {
   const { t } = usePortal()
   const pathname = usePathname()
-  const slide = !mobile && isWorkspaceMotionPilot(pathname)
   const nav = useRef<HTMLElement>(null)
   const highlight = useRef<HTMLSpanElement>(null)
 
@@ -39,27 +38,32 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
   const visibleNavItems = useMemo(() => loadingPermissions ? [] : navigationItems.filter(item =>
     (item.permission === null || capabilities?.[item.permission] === true) && (item.href !== "/reviews" || capabilities?.clinical === true)
   ), [capabilities, loadingPermissions])
-  const isActiveRoute = (item: NavigationItem) =>
-    pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`))
+  const activeRoute = (path: string) => visibleNavItems
+    .filter(item => path === item.href || path.startsWith(`${item.href}/`))
+    .sort((first, second) => second.href.length - first.href.length)[0]?.href
+  const activeHref = activeRoute(pathname)
+  const highlightedHref = pending ? activeRoute(pending.from) : activeHref
 
   useLayoutEffect(() => {
     const group = nav.current?.querySelector('[aria-current="page"]')?.closest("details")
     if (group) group.open = true
-  }, [pathname, visibleNavItems])
+  }, [activeHref, pathname])
 
   useLayoutEffect(() => {
     const container = nav.current
     const indicator = highlight.current
     if (!container || !indicator) return
-    const active = pending
-      ? container.querySelector<HTMLElement>(`[data-sidebar-route="${pending.from}"]`)
-      : container.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!slide || !active) {
+    const active = [...container.querySelectorAll<HTMLElement>("[data-sidebar-route]")]
+      .find(row => row.dataset.sidebarRoute === highlightedHref)
+    if (!active) {
       indicator.hidden = true
       return
     }
+    const group = active.closest("details")
+    const summary = group?.querySelector("summary")
     const position = () => {
-      const row = active.getBoundingClientRect()
+      const target = group && !group.open && summary ? summary : active
+      const row = target.getBoundingClientRect()
       const bounds = container.getBoundingClientRect()
       indicator.style.transform = `translateY(${row.top - bounds.top}px)`
       indicator.style.height = `${row.height}px`
@@ -69,13 +73,17 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
     const observer = new ResizeObserver(position)
     observer.observe(container)
     observer.observe(active)
-    return () => observer.disconnect()
-  }, [collapsed, pathname, pending, slide, visibleNavItems])
+    group?.addEventListener("toggle", position)
+    return () => {
+      observer.disconnect()
+      group?.removeEventListener("toggle", position)
+    }
+  }, [collapsed, highlightedHref, visibleNavItems])
 
   function renderLink(item: NavigationItem) {
     const Icon = item.icon
 
-    const isActive = isActiveRoute(item)
+    const isActive = item.href === activeHref
 
     return (
       <Link
@@ -94,7 +102,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
             : "sm:justify-start"
         } ${
           isActive
-            ? `${slide ? "" : "bg-gray-100 "}text-gray-900 font-semibold`
+            ? `${mobile ? "bg-gray-100 " : ""}text-gray-900 font-semibold`
             : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         }`}
       >
@@ -139,13 +147,13 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
               if (items.length < 2) return items.map(renderLink)
 
               const Icon = items[0].icon
-              const active = items.some(isActiveRoute)
+              const active = items.some(item => item.href === activeHref)
               return (
                 <details className="rj-sidebar-submenu" key={name}>
                   <summary
                     title={t(name)}
                     aria-label={t(name)}
-                    className={`flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-xl px-2 py-3 text-gray-600 hover:bg-gray-50 [&::-webkit-details-marker]:hidden ${collapsed ? "" : "sm:justify-start sm:px-4"} ${active ? "bg-gray-100 font-semibold" : ""}`}
+                    className={`relative flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-xl px-2 py-3 text-gray-600 hover:bg-gray-50 [&::-webkit-details-marker]:hidden ${collapsed ? "" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
                   >
                     <Icon size={20} className="shrink-0" aria-hidden="true" />
                     <span className={`min-w-0 break-words leading-tight ${mobile ? "" : collapsed ? "sr-only" : "text-[10px] sm:text-base"}`}>{t(name)}</span>
@@ -157,7 +165,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
                 </details>
               )
             })}
-            {visibleNavItems.filter(item => item.href === "/profile").map(renderLink)}
+            {visibleNavItems.filter(item => !directLinks.includes(item.href) && !groupedLinks.has(item.href)).map(renderLink)}
           </>
         )}
       </nav>
