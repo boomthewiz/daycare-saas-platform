@@ -149,8 +149,8 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   })
   await page.goBack()
   await ready('/attendance').waitFor()
-  const organizationGroup=sidebar.locator('details').filter({has:sidebar.locator('[data-sidebar-route="/billing"]')})
-  await organizationGroup.locator('summary').click()
+  const organizationGroup=sidebar.locator('summary[aria-label="Organization"]')
+  await organizationGroup.click()
   await sidebar.locator('[data-sidebar-route="/billing"]').click()
   await page.waitForURL('**/billing')
   await page.waitForFunction(()=>{
@@ -159,7 +159,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    return !document.documentElement.hasAttribute('data-workspace-transition') &&
     active?.getAttribute('href')==='/billing' && Math.abs(active.getBoundingClientRect().top-indicator.getBoundingClientRect().top)<1
   })
-  await organizationGroup.locator('summary').click()
+  await organizationGroup.click()
   await page.waitForFunction(()=>{
    const summary=document.querySelector('#desktop-navigation summary[aria-label="Organization"]')
    const indicator=document.querySelector('#desktop-navigation .rj-sidebar-highlight')
