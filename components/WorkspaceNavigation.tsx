@@ -13,6 +13,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
   const mobileDestination = useRef<string | null>(null)
   const pathname = usePathname()
   const { navigate, pending } = useWorkspaceMotion(sticky)
+  const pinSidebar = sticky || pathname === "/my-sessions" || pathname.startsWith("/my-sessions/")
   const close = () => dialog.current?.close()
   useEffect(() => {
     const menu = dialog.current
@@ -39,7 +40,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       onClick={() => { dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
     </>} />
     <div className="flex min-w-0 flex-1">
-      <div id="desktop-navigation" className="hidden sm:block"><Sidebar sticky={sticky} collapsed={collapsed} onNavigate={navigate} pending={pending} /></div>
+      <div id="desktop-navigation" className="hidden sm:block"><Sidebar sticky={pinSidebar} collapsed={collapsed} onNavigate={navigate} pending={pending} /></div>
       {children}
     </div>
     <dialog id="mobile-navigation" ref={dialog} aria-label="Navigation menu" data-workspace-popup
