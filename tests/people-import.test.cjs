@@ -113,3 +113,15 @@ test('vocabulary supports case and plural forms without recursive replacement or
   assert.equal(translatePortalText('Client session_id client_id Sessions',education),'Student session_id client_id Lessons')
   assert.equal(translatePortalText('Clients', {...defaultTerms,client_plural:'Session Clients'}),'Session Clients')
 })
+
+test('preflight row issues use physical worksheet rows and do not block a later valid ID', () => {
+  const rows = validateImportRows([['external_id','first_name'], ['0001','Bad'], ['0001','Good']], 'clients',
+    {external_id:0,first_name:1}, {
+      sourceRowNumbers:[3,7],
+      checkCells:(index, columns)=> {
+        assert.deepEqual(columns,[0,1])
+        return index===0 ? 'Use a text ID' : null
+      },
+    })
+  assert.deepEqual(rows.map(row=>[row.row,row.values.external_id,row.error]),[[3,'0001','Use a text ID'],[7,'0001',null]])
+})
