@@ -19,17 +19,20 @@ export type NavigationItem = {
   href: string
   icon: typeof LayoutDashboard
   permission: CapabilityKey | null
+  waitForContent?: true
+  separateWorkspace?: true
 }
 
 export const navigationItems: NavigationItem[] = [
   { name: "Classes", href: "/classes", icon: Users, permission: "clients" },
-  { name: "Attendance", href: "/attendance", icon: ClipboardCheck, permission: "attendance" },
+  { name: "Attendance", href: "/attendance", icon: ClipboardCheck, permission: "attendance", waitForContent: true },
   { name: "Meals", href: "/meals", icon: Utensils, permission: "meals" },
   {
     name: "Home",
     href: "/dashboard",
     icon: LayoutDashboard,
     permission: null,
+    waitForContent: true,
   },
 
   /*
@@ -42,6 +45,7 @@ export const navigationItems: NavigationItem[] = [
     href: "/my-sessions",
     icon: CalendarDays,
     permission: null,
+    separateWorkspace: true,
   },
 
   {
@@ -49,6 +53,7 @@ export const navigationItems: NavigationItem[] = [
     href: "/tasks",
     icon: ListChecks,
     permission: null,
+    waitForContent: true,
   },
 
   {
