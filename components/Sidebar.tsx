@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useMemo, useRef } from "react"
+import { useId, useLayoutEffect, useMemo, useRef } from "react"
 import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { usePortal } from "@/components/PortalProvider"
@@ -31,6 +31,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 }) {
   const { t } = usePortal()
   const pathname = usePathname()
+  const accordionName = useId()
   const nav = useRef<HTMLElement>(null)
   const highlight = useRef<HTMLSpanElement>(null)
 
@@ -148,7 +149,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
               const Icon = items[0].icon
               const active = items.some(item => item.href === activeHref)
               return (
-                <details className="rj-sidebar-submenu" key={name}>
+                <details className="rj-sidebar-submenu" key={name} name={accordionName}>
                   <summary
                     title={t(name)}
                     aria-label={t(name)}
