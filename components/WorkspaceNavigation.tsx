@@ -35,7 +35,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
     media.addEventListener("change", resize)
     return () => media.removeEventListener("change", resize)
   }, [])
-  return <div data-workspace-motion data-rail-expanded={expanded} className="flex flex-1 flex-col">
+  return <div data-workspace-motion data-rail-expanded={expanded} className={`${styles.glassTheme} flex flex-1 flex-col`}>
     <Header navigation={<>
       <button type="button" aria-label="Keep sidebar expanded" title={keepExpanded ? "Unpin sidebar" : "Pin sidebar open"} aria-pressed={keepExpanded} aria-controls="desktop-navigation" onClick={() => setKeepExpanded(current => !current)} className={`${styles.toggle} hidden h-11 w-11 items-center justify-center rounded-xl sm:flex`}>
         <PanelLeft size={20} aria-hidden="true" />

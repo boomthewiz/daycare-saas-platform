@@ -1,6 +1,31 @@
+.glassTheme {
+  --workspace-glass: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+    color-mix(in srgb, var(--rj-surface) 60%, transparent)
+  );
+  --workspace-glass-filter: blur(14px) saturate(145%);
+}
+
 .header {
+  position: relative;
+  isolation: isolate;
   border-color: var(--rj-border);
-  background: linear-gradient(110deg, var(--rj-mint-50), var(--rj-surface) 52%, var(--rj-lavender-50));
+}
+
+.header::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  background: var(--workspace-glass);
+  backdrop-filter: var(--workspace-glass-filter);
+  box-shadow: inset 0 -1px rgb(255 255 255 / 70%);
+}
+
+@keyframes revealNavLabel {
+  from { opacity: 0.6; }
 }
 
 .wordmark {
@@ -35,6 +60,21 @@
 }
 
 @media (min-width: 40rem) {
+  :global(#desktop-navigation) .sidebar {
+    overflow-x: hidden;
+    background: var(--workspace-glass);
+    backdrop-filter: var(--workspace-glass-filter);
+  }
+
+  /* Keep menu labels at their final width while the glass panel reveals them. */
+  :global(#desktop-navigation) .sidebar nav {
+    inline-size: calc(16rem - 1px);
+  }
+
+  :global([data-rail-expanded="false"]) :global(#desktop-navigation) .sidebar nav {
+    inline-size: calc(5rem - 1px);
+  }
+
   .homeLink {
     inline-size: clamp(6.25rem, 14vw, 8.5rem);
   }
@@ -44,13 +84,16 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* The logo and labels animate independently of the page layout. */
+    :global(#desktop-navigation) .sidebar {
+      transition: width var(--rj-duration-slow) var(--rj-ease-standard);
+    }
+
     .wordmark {
       transition: inline-size var(--rj-duration-slow) var(--rj-ease-standard);
     }
 
     :global([data-rail-expanded="true"]) :global(#desktop-navigation) .navLabel {
-      animation: rj-fade-in var(--rj-duration-normal) var(--rj-ease-standard);
+      animation: revealNavLabel var(--rj-duration-normal) var(--rj-ease-standard);
     }
   }
 }
@@ -61,13 +104,7 @@
 }
 
 :global([data-rail-expanded="true"]) :global(#desktop-navigation) .sidebar {
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
-    color-mix(in srgb, var(--rj-surface) 60%, transparent)
-  );
   box-shadow: inset -1px 0 rgb(255 255 255 / 70%), var(--rj-shadow-medium);
-  backdrop-filter: blur(14px) saturate(145%);
 }
 
 .menu {

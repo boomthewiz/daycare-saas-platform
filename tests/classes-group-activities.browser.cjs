@@ -45,6 +45,7 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   const logo=page.getByRole('banner').getByRole('img',{name:'ReJoyce'})
   const railWidth=width=>page.waitForFunction(size=>document.querySelector('#desktop-navigation aside')?.offsetWidth===size,width)
   await railWidth(80)
+  assert.equal(await page.getByRole('banner').evaluate(el=>getComputedStyle(el,'::before').backdropFilter),await rail.evaluate(el=>getComputedStyle(el).backdropFilter))
   const initialBounds=await contentWidthAndPosition()
   const compactWidth=(await logo.boundingBox()).width
   const layout=await page.evaluateHandle(()=>{
@@ -55,6 +56,10 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   })
   await page.waitForFunction(sample=>sample.widths.size===1,layout)
   await rail.hover({position:{x:32,y:25}})
+  await page.waitForFunction(()=>{
+   const width=document.querySelector('#desktop-navigation aside')?.offsetWidth
+   return width>80 && width<256
+  })
   await railWidth(256)
   await page.waitForFunction(()=>document.querySelector('header img[alt="ReJoyce"]')?.parentElement.offsetWidth===136)
   assert.equal(await layout.evaluate(sample=>sample.widths.size),1,'hover never changes the content width')
@@ -64,6 +69,10 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   await page.mouse.move(185,100)
   assert.equal(await rail.evaluate(el=>el.offsetWidth),256,'pointer can enter the overlaid portion of the sidebar')
   await page.mouse.move(420,100)
+  await page.waitForFunction(()=>{
+   const width=document.querySelector('#desktop-navigation aside')?.offsetWidth
+   return width>80 && width<256
+  })
   await railWidth(80)
   await page.waitForFunction(()=>document.querySelector('header img[alt="ReJoyce"]')?.parentElement.offsetWidth===100)
   assert.equal(await layout.evaluate(sample=>{sample.observer.disconnect();return sample.widths.size}),1,'leaving the sidebar preserves the content width')
