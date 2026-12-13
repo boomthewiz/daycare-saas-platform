@@ -57,9 +57,9 @@ export const navigationItems: NavigationItem[] = [
 
   {
     name: "Schedule",
-    href: "/sessions",
+    href: "/schedule",
     icon: CalendarDays,
-    permission: "sessions",
+    permission: null,
   },
 
   {

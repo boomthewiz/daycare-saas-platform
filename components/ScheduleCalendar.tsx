@@ -27,7 +27,9 @@ const timeLabel = (date: Date) => date.toLocaleTimeString(undefined, { hour: "nu
 const clientName = (session: CalendarSession) => session.activity_title || session.clients?.preferred_name || session.clients?.first_name || "Assigned client"
 const terminalStatuses = ["canceled", "client_absent", "provider_absent", "no_show"]
 
-export default function ScheduleCalendar() {
+export default function ScheduleCalendar({ page = "calendar" }: { page?: "calendar" | "staff" }) {
+  const staffView = page === "staff"
+  const [assignedStaff, setAssignedStaff] = useState("")
   const { t } = usePortal()
   const {data:caps}=useEffectiveCapabilities()
   const {data:clock,error:clockError,refresh:refreshClock}=useSchedulingTimezone()
@@ -42,7 +44,7 @@ export default function ScheduleCalendar() {
   const mobile = useSyncExternalStore(subscribeMobile, () => window.matchMedia("(max-width: 639px)").matches, () => false)
   const accountScope = account ? `${account.organizationId}:${account.userId}` : ""
   const defaults = modelDefaults(caps?.clinical ? account?.model || "unconfirmed" : "daycare")
-  const chosenFocus = preference?.scope === accountScope ? preference.focus : defaults.focus
+  const chosenFocus = preference?.scope === accountScope ? preference.focus : staffView ? "all" : defaults.focus
   const focus = !caps?.clinical && chosenFocus === "sessions" ? "activities" : chosenFocus
   const setFocus = (value: CalendarFocus) => setPreference({scope:accountScope,focus:value})
   const [selection, setSelection] = useState<{ day: number; first: number; last: number } | null>(null)
@@ -69,7 +71,10 @@ export default function ScheduleCalendar() {
   const startKey = start ? localDate(start) : ""
   const endKey = last ? localDate(addDays(last, 1)) : ""
   const days = !rangeError && start ? Array.from({ length: dayCount }, (_, index) => addDays(start, index)) : []
-  const visibleSessions = account && timezone ? sessions.filter(event => matchesFocus(event, focus)) : []
+  const staffQuery = staffView ? assignedStaff.trim().toLocaleLowerCase() : ""
+  const visibleSessions = account && timezone ? sessions.filter(event =>
+    matchesFocus(event, focus) && (!staffQuery || [event.provider?.full_name, event.provider?.email]
+      .some(value => value?.toLocaleLowerCase().includes(staffQuery)))) : []
   const clockChange=!!timezone&&days.some(day=>{try{const date=localDate(day);return Date.parse(dayBoundary(nextCivilDate(date),timezone))-Date.parse(dayBoundary(date,timezone))!==86400000}catch{return true}})
   const agenda = clockChange || dayCount > 7 || (mobile && dayCount > 1)
   const hourHeight = mobile ? 88 : 64
@@ -124,7 +129,7 @@ export default function ScheduleCalendar() {
     params.set("intent",kind === "clinical" ? "clinical" : "activity")
     if (kind === "group") params.set("group","1")
     setDraft(null)
-    router.push(deepFocusHref(`/sessions?${params}`, "schedule-form"), { scroll: false })
+    router.push(deepFocusHref(`${kind === "clinical" ? "/schedule/aba" : "/schedule/activities"}?${params}`, "schedule-form"), { scroll: false })
   }
   function slotAt(clientY: number, element: HTMLElement) {
     const rect = element.getBoundingClientRect()
@@ -140,10 +145,10 @@ export default function ScheduleCalendar() {
   const refresh = () => { window.dispatchEvent(new Event("rejoyce:schedule-changed")); void branch.reload(); void refreshAccount(); void refreshClock() }
   const message = rangeError || branch.error || error || permissionError || accountError || clockError || (clock&&!timezone?"Confirm the organization scheduling timezone in Setup before using the calendar.":"")
 
-  return <section aria-label="Schedule calendar" data-workspace-ready={!loading && !branch.loading && (clock || clockError) ? "/dashboard" : undefined} className="rj-calendar min-w-0 overflow-hidden rounded-2xl border border-[var(--rj-border)] bg-white">
+  return <section aria-label={staffView ? "Staff schedule" : "Schedule calendar"} className="rj-calendar min-w-0 overflow-hidden rounded-2xl border border-[var(--rj-border)] bg-white">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rj-border)] p-3 sm:p-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold sm:mr-2">{t("Calendar")}</h1>
+        <h1 className="text-xl font-bold sm:mr-2">{staffView ? "Staff schedules" : t("Calendar")}</h1>
         <button type="button" className="min-h-11 rounded-lg border px-3 text-sm" onClick={() => { const today = timezone?parseLocalDate(civilDate(new Date().toISOString(),timezone))!:new Date(); setAnchor(localDate(today)); setRangeEnd(localDate(addDays(today, Math.max(0, dayCount - 1)))) }}>Today</button>
         <button type="button" aria-label="Previous date range" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={() => move(-1)} disabled={!!rangeError}><ChevronLeft size={20} /></button>
         <button type="button" aria-label="Next date range" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={() => move(1)} disabled={!!rangeError}><ChevronRight size={20} /></button>
@@ -172,6 +177,13 @@ export default function ScheduleCalendar() {
     </div>
     {clockChange&&<p className="p-3 text-sm">Clock-change dates use an agenda so repeated or missing hours stay clear. Each event shows its timezone offset.</p>}
     {draft?.scope === accountScope && editable && <div className="space-y-3 border-b p-4" role="region" aria-label="Choose scheduling type" data-checklist-block><p>Choose the type of scheduled work. Your selected start and end times will be kept.</p><div className="flex flex-wrap gap-2">{(caps?.clinical ? ["clinical","individual","group"] as const : ["individual","group"] as const).map(kind => <button type="button" className="rj-button rj-button-secondary" key={kind} onClick={() => openDraft(draft.params,kind)}>{kind === "clinical" ? "ABA session" : kind === "group" ? "Group Activity" : "Individual Activity"}</button>)}<button type="button" onClick={()=>setDraft(null)}>Cancel</button></div></div>}
+    {staffView && <div className="border-b border-[var(--rj-border)] p-3 sm:p-4">
+      <p className="rj-caption">Find the activities and sessions assigned to staff. This view shows scheduled work, not shifts or timecards.</p>
+      <label className="mt-2 block max-w-sm text-sm font-semibold">Search assigned staff
+        <input type="search" className="rj-input mt-1" value={assignedStaff}
+          onChange={event => setAssignedStaff(event.target.value)} placeholder="Name or email" />
+      </label>
+    </div>}
     {message && <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm text-red-700">{message}{!rangeError && <button className="rj-button rj-button-secondary rj-button-action" onClick={refresh}>Try again</button>}</div>}
     {(loading || branch.loading) && <p role="status" className="px-4 py-2 text-sm text-gray-500">{"Loading scheduled work…"}</p>}
     {!message && !loading && !branch.loading && visibleSessions.length === 0 && <p role="status" className="px-4 py-2 text-sm text-gray-500">{"No scheduled work in this view and date range."}{editable ? t(" Select a time slot to schedule one.") : ""}</p>}

@@ -12,7 +12,7 @@ import {
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
 
-const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/sessions"]
+const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/schedule"]
 const groups = [
   { name: "People", links: ["/team-management", "/classes", "/access-requests"] },
   { name: "Organization", links: ["/setup", "/billing"] },
@@ -39,7 +39,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
     (item.permission === null || capabilities?.[item.permission] === true) && (item.href !== "/reviews" || capabilities?.clinical === true)
   ), [capabilities, loadingPermissions])
   const activeRoute = (path: string) => visibleNavItems
-    .filter(item => path === item.href || path.startsWith(`${item.href}/`))
+    .filter(item => path === item.href || path.startsWith(`${item.href}/`) || (item.href === "/schedule" && (path === "/sessions" || path.startsWith("/sessions/"))))
     .sort((first, second) => second.href.length - first.href.length)[0]?.href
   const activeHref = activeRoute(pathname)
   const highlightedHref = pending ? activeRoute(pending.from) : activeHref

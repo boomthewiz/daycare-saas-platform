@@ -11,7 +11,7 @@ export default function SetupProgressChecklist() {
     { done: data.session_type, label: `Active ${terms.session_singular.toLowerCase()} type`, href: "/setup/preferences", allowed: data.can_sessions },
     { done: data.client, label: `Active ${terms.client_singular.toLowerCase()} added`, href: "/team-management", allowed: data.can_clients },
     { done: data.staff_ready, label: `${terms.frontline_plural} account ready`, href: "/team-management", allowed: data.can_users },
-    { done: data.scheduled, label: `First ${terms.session_singular.toLowerCase()} scheduled`, href: "/sessions", allowed: data.can_sessions },
+    { done: data.scheduled, label: `First ${terms.session_singular.toLowerCase()} scheduled`, href: "/schedule", allowed: data.can_sessions },
   ].filter(step => step.allowed) : []
   const next = steps.find(step => !step.done)
   return <section className="rj-card space-y-4 break-words p-5" aria-labelledby="setup-progress-title" aria-busy={loading}>
