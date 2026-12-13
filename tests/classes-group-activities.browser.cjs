@@ -218,6 +218,8 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
     active?.getAttribute('href')==='/my-sessions' && Math.abs(active.getBoundingClientRect().top-indicator.getBoundingClientRect().top)<1
   })
   assert.equal(await sidebarNode.evaluate(node=>node.isConnected),true,'My Sessions keeps the sidebar mounted while the highlight moves')
+  await assigned.page.mouse.move(420,100)
+  await assigned.page.waitForFunction(()=>document.querySelector('#desktop-navigation aside')?.offsetWidth===80)
   await assigned.page.getByRole('link',{name:'View activity',exact:true}).first().click();await assigned.page.getByRole('heading',{name:'Group activity',exact:true}).waitFor()
   // Wait for live authority, then choose a non-DST day; the current week may correctly use an agenda.
   await page.goto(base+'/schedule');await page.getByRole('heading',{name:'Calendar',exact:true}).waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Schedule work'&&!b.disabled));await page.getByLabel('Go to date',{exact:true}).fill(activityDate);await page.getByLabel('Calendar view',{exact:true}).selectOption('day');await page.waitForFunction(()=>{const slot=document.querySelector('button[data-slot="18"]');return slot&&!slot.disabled});await page.locator('a[href="/activity/'+activityId+'"]').first().waitFor();assert.equal(await page.locator('a[href="/activity/'+activityId+'"]').count(),1,'one group calendar event')
