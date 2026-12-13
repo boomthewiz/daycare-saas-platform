@@ -40,7 +40,7 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
     const shell = document.querySelector<HTMLElement>("[data-workspace-content]")
     const destination = navigationItems.find(item => item.href === href)
     if (!access || !shell || href === pathname || separateWorkspace ||
-      !destination || destination.separateWorkspace || !document.startViewTransition ||
+      !destination || !document.startViewTransition ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       document.querySelector("dialog[open]") ||
       !workspaceContentReady(shell, pathname)) return

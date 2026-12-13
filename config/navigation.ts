@@ -20,7 +20,6 @@ export type NavigationItem = {
   icon: typeof LayoutDashboard
   permission: CapabilityKey | null
   waitForContent?: true
-  separateWorkspace?: true
 }
 
 export const navigationItems: NavigationItem[] = [
@@ -45,7 +44,7 @@ export const navigationItems: NavigationItem[] = [
     href: "/my-sessions",
     icon: CalendarDays,
     permission: null,
-    separateWorkspace: true,
+    waitForContent: true,
   },
 
   {

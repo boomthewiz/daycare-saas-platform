@@ -8,7 +8,7 @@ export async function readGroupActivities(filters: { from?: string; to?: string;
  const rows = []
  for (let page = 0; ; page++) {
   const result = await supabase.rpc("list_group_activities", { p_from: filters.from || null, p_to: filters.to || null, p_branch: filters.branch || null, p_child: filters.child || null, p_assigned: filters.assigned || false, p_page: page })
-  if (result.error) throw new Error(result.error.message)
+  if (result.error) throw Object.assign(new Error(result.error.message), { status: result.status })
   if (!result.data || !Array.isArray(result.data.rows)) throw new Error("Unable to verify group activities.")
   rows.push(...result.data.rows)
   if (!result.data.hasMore) return rows
