@@ -44,7 +44,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* Animate the chrome only so the page reflows once at the final rail width. */
+    /* The logo and labels animate independently of the page layout. */
     .wordmark {
       transition: inline-size var(--rj-duration-slow) var(--rj-ease-standard);
     }
@@ -58,6 +58,12 @@
 .sidebar {
   border-color: var(--rj-border);
   background: linear-gradient(165deg, var(--rj-mint-50), var(--rj-surface) 23rem);
+}
+
+:global([data-rail-expanded="true"]) :global(#desktop-navigation) .sidebar {
+  background: color-mix(in srgb, var(--rj-mint-50) 90%, transparent);
+  box-shadow: var(--rj-shadow-medium);
+  backdrop-filter: blur(5px);
 }
 
 .menu {

@@ -47,7 +47,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
     <div className="flex min-w-0 flex-1">
       <div
         id="desktop-navigation"
-        className="hidden sm:block"
+        className="relative z-[15] hidden w-20 shrink-0 sm:block"
         onPointerEnter={event => { if (event.pointerType === "mouse") setHovered(true) }}
         onPointerLeave={event => { if (event.pointerType === "mouse") setHovered(false) }}
         onFocus={event => setKeyboardFocus(event.target.matches(":focus-visible"))}
