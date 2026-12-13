@@ -817,11 +817,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
     <div className="mx-auto max-w-7xl space-y-6">
       {!pageError && peopleReadiness && <SessionPeopleWarning missingClients={peopleReadiness.missing_clients} missingStaff={peopleReadiness.missing_staff} />}
       {/* Page Header */}
-      <header className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-border)] bg-[var(--rj-surface)] p-6 shadow-[var(--rj-shadow-soft)] sm:p-8">
-        <div className="pointer-events-none absolute -right-12 -top-20 h-52 w-52 rounded-full bg-[var(--rj-blue-100)] opacity-65" />
-
-        <div className="pointer-events-none absolute -bottom-28 right-36 h-52 w-52 rounded-full bg-[var(--rj-lavender-100)] opacity-55" />
-
+      <header className="rj-workspace-banner">
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-[var(--rj-teal-50)] px-3 py-1.5 text-sm font-bold text-[var(--rj-teal-700)]">

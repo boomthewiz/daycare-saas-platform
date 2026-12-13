@@ -30,9 +30,11 @@ export default function ProfilePage() {
   }, [load])
 
   return <div className="mx-auto max-w-2xl space-y-6">
-    <section className="rj-card space-y-4 p-4 sm:p-6">
+    <header className="rj-workspace-banner">
       <h1 className="rj-heading-1">Profile</h1>
-      <p className="rj-caption">Account details are read-only here. You can manage your password and PIN below.</p>
+      <p className="rj-caption mt-2">Account details are read-only here. You can manage your password and PIN below.</p>
+    </header>
+    <section className="rj-card space-y-4 p-4 sm:p-6" aria-label="Account details">
       {loading ? <p role="status">Loading profile…</p> : error ? <div role="alert"><p>{error}</p><button type="button" className="rj-button rj-button-secondary mt-3" onClick={() => void load()}>Try again</button></div> : profile && <dl className="space-y-4">
         <div><dt className="rj-label">Full name</dt><dd className="mt-1 break-words">{profile.full_name || "Not set"}</dd></div>
         <div><dt className="rj-label">Email address</dt><dd className="mt-1 break-all">{profile.email || "Not set"}</dd></div>

@@ -35,7 +35,7 @@ export default function SessionHistoryPage() {
   useEffect(()=>{void load()},[load])
   return <main className="mx-auto max-w-3xl space-y-5 py-3 sm:p-6">
     <Link href="/my-sessions" className="rj-button rj-button-secondary">{t("Back to my sessions")}</Link>
-    <h1 className="rj-heading-1">{t("Session history")}</h1>
+    <header className="rj-workspace-banner"><h1 className="rj-heading-1">{t("Session history")}</h1></header>
     <label className="block">{t("Session outcome")}<select className="rj-input mt-2" value={filter} disabled={busy} onChange={e=>{setFilter(e.target.value);setPage(0)}}>{['all','completed','canceled','client_absent','provider_absent','no_show'].map(value=><option key={value} value={value}>{value.replaceAll('_',' ')}</option>)}</select></label>
     {!!groups.length && <section className="space-y-3"><h2 className="rj-heading-2">Canceled group activities</h2>{groups.map(group=><Link className="rj-card block p-4" key={group.id} href={`/activity/${group.id}`}>{group.activity_title} · {new Date(group.scheduled_start).toLocaleString()}</Link>)}</section>}
     {error && <div role="alert">{error}<button className="rj-button rj-button-secondary" onClick={()=>void load()}>Try again</button></div>}

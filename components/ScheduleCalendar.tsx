@@ -146,9 +146,9 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const message = rangeError || branch.error || error || permissionError || accountError || clockError || (clock&&!timezone?"Confirm the organization scheduling timezone in Setup before using the calendar.":"")
 
   return <section aria-label={staffView ? "Staff schedule" : "Schedule calendar"} className="rj-calendar min-w-0 overflow-hidden rounded-2xl border border-[var(--rj-border)] bg-white">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rj-border)] p-3 sm:p-4">
+    <div className="rj-workspace-wash flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rj-border)] p-3 sm:p-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold sm:mr-2">{staffView ? "Staff schedules" : t("Calendar")}</h1>
+        <h1 className="rj-heading-2 basis-full sm:mr-2 sm:basis-auto">{staffView ? "Staff schedules" : t("Calendar")}</h1>
         <button type="button" className="min-h-11 rounded-lg border px-3 text-sm" onClick={() => { const today = timezone?parseLocalDate(civilDate(new Date().toISOString(),timezone))!:new Date(); setAnchor(localDate(today)); setRangeEnd(localDate(addDays(today, Math.max(0, dayCount - 1)))) }}>Today</button>
         <button type="button" aria-label="Previous date range" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={() => move(-1)} disabled={!!rangeError}><ChevronLeft size={20} /></button>
         <button type="button" aria-label="Next date range" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={() => move(1)} disabled={!!rangeError}><ChevronRight size={20} /></button>

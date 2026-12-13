@@ -49,7 +49,7 @@ export default function AppearancePage() {
   if (loading) return <p role="status">Loading portal presets…</p>
   return <div className="mx-auto max-w-5xl space-y-6">
     <Link href="/setup" className="underline">Back to Setup</Link>
-    <h1 className="rj-heading-1">Portal appearance and vocabulary</h1>
+    <header className="rj-workspace-banner"><h1 className="rj-heading-1">Portal appearance and vocabulary</h1></header>
     <p>Choose your business vocabulary and visual theme independently. Preview changes before saving them for everyone in your business.</p>
     {(error || access.error) && <p role="alert" className="rounded-xl bg-red-50 p-3">{error || access.error}</p>}
     {message && <p role="status">{message}</p>}

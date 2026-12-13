@@ -15,9 +15,6 @@
   overflow-wrap: anywhere;
   border: 1px solid var(--rj-border);
   border-radius: var(--rj-radius-lg);
-  background:
-    radial-gradient(ellipse at 92% 0%, var(--rj-lavender-100), transparent 53%),
-    linear-gradient(125deg, var(--rj-mint-50), var(--rj-teal-50));
   color: #1f2937;
 }
 

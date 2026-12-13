@@ -27,7 +27,7 @@ export default function ClassesPage() {
  }, [load])
  const edit = (item: ActivityClass | null) => { setEditing(item); setName(item?.name || ""); setBranch(item?.branch_id || ""); setChildren(item?.child_ids || []); setStaff(item?.staff_ids || []); setActive(item?.active ?? true); setError(""); setNotice("") }
  return <div className="mx-auto max-w-5xl space-y-5">
-  <h1 className="rj-heading-1">Classes</h1><PlanLimitsNotice />
+  <header className="rj-workspace-banner"><h1 className="rj-heading-1">Classes</h1></header><PlanLimitsNotice />
   <p>Build reusable child rosters and suggested staff for group activities. Classes organize scheduling; attendance is recorded separately.</p>
   {caps?.sessions && <DeepFocusLink focus="schedule-form" href="/schedule/activities?group=1" className="rj-button rj-button-primary mr-3">Schedule group activity</DeepFocusLink>}
   {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}

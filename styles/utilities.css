@@ -35,6 +35,26 @@
   box-shadow: var(--rj-shadow-soft);
 }
 
+.rj-workspace-wash,
+.rj-workspace-banner {
+  background:
+    radial-gradient(ellipse at 92% 0%, var(--rj-lavender-100), transparent 53%),
+    linear-gradient(125deg, var(--rj-mint-50), var(--rj-teal-50));
+}
+
+.rj-workspace-banner {
+  min-inline-size: 0;
+  padding: clamp(1rem, 3vw, 2rem);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--rj-border);
+  border-radius: var(--rj-radius-lg);
+  color: var(--rj-text-primary);
+}
+
+.rj-workspace-banner :is(button, a, select) {
+  max-inline-size: 100%;
+}
+
 .rj-card-interactive {
   transition:
     transform var(--rj-duration-fast) var(--rj-ease-standard),

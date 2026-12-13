@@ -14,7 +14,7 @@ export default function SetupPage() {
 
   const access = useSetupAccess()
   const { data: capabilities } = useEffectiveCapabilities()
-  return <div className="space-y-5"><h1 className="rj-heading-1" data-tour="setup-heading">Setup</h1>
+  return <div className="space-y-5"><header className="rj-workspace-banner"><h1 className="rj-heading-1" data-tour="setup-heading">Setup</h1></header>
     <p>Configure your business and team. Available changes depend on your current permissions.</p>
     <PageTour family="setup" />
     {access.error && <p role="alert">{access.error}</p>}

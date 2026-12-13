@@ -45,7 +45,7 @@ export default function MealsWorkspace() {
   const { access: subscription } = useSubscriptionAccess()
   const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
   return <PaidMeals.Provider value={paid}><div className="mx-auto max-w-6xl space-y-4">
-    <h1 className="rj-heading-1">Meals</h1>
+    <header className="rj-workspace-banner"><h1 className="rj-heading-1">Meals</h1></header>
     {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :

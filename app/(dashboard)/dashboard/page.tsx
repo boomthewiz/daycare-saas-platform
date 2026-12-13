@@ -79,7 +79,7 @@ export default function DashboardPage() {
 
   return (
     <div className={styles.dashboard} data-workspace-ready="/dashboard">
-      <section className={styles.hero} aria-labelledby="dashboard-title">
+      <section className={`rj-workspace-wash ${styles.hero}`} aria-labelledby="dashboard-title">
         <h1 id="dashboard-title" className={styles.title}>Welcome back{name ? `, ${name}` : ""}.</h1>
         <div className={styles.actions}>
           <Link href="/tasks" className="rj-button rj-button-primary">

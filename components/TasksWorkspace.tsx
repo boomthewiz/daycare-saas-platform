@@ -46,8 +46,8 @@ function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:
   window.addEventListener("focus",refresh);window.addEventListener("rejoyce:device-state",device)
   return()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:device-state",device)}
  },[load])
- return <div className="mx-auto max-w-4xl space-y-4 p-5" data-workspace-ready={data || error ? "/tasks" : undefined}><h1 className="rj-heading-1">Tasks</h1>
-  <p>Assigned staff see their tasks; authorized child/scheduling managers see organization tasks. This page does not establish daily-care completion or D5 reporting completeness.</p>
+ return <div className="mx-auto max-w-4xl space-y-4" data-workspace-ready={data || error ? "/tasks" : undefined}><header className="rj-workspace-banner"><h1 className="rj-heading-1">Tasks</h1>
+  <p className="mt-2">Assigned staff see their tasks; authorized child/scheduling managers see organization tasks. This page does not establish daily-care completion or D5 reporting completeness.</p></header>
   <label className="block">Organization-local task date<input className="rj-input" type="date" value={date||data?.date||""} onChange={e=>{setDate(e.target.value);setPage(0)}}/></label>
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
   {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}

@@ -84,7 +84,7 @@ export default function CareSetupPage() {
   }
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
     <Link href="/setup" className="underline">Back to Setup</Link>
-    <h1 className="rj-heading-1">Care-team setup</h1>
+    <header className="rj-workspace-banner"><h1 className="rj-heading-1">Care-team setup</h1></header>
     <p>{t("Set staff branches first, then organize teams, classes, or groups. Groups are selection shortcuts; adding a member does not grant access to any client.")}</p>
     <PageGuide guide="care" />
     <p className="text-sm">These are staff selection shortcuts. Manage reusable child rosters on the <Link className="underline" href="/classes">Classes page</Link>.</p>
