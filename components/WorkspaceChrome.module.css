@@ -5,6 +5,7 @@
     color-mix(in srgb, var(--rj-surface) 60%, transparent)
   );
   --workspace-glass-filter: blur(14px) saturate(145%);
+  --workspace-nav-active: color-mix(in srgb, var(--rj-lavender-100) 72%, var(--rj-surface));
 }
 
 .header {
@@ -112,7 +113,7 @@
 }
 
 .sidebar :global(.rj-sidebar-highlight) {
-  background: var(--rj-teal-100);
+  background: var(--workspace-nav-active);
 }
 
 .navItem {
@@ -134,7 +135,7 @@
 }
 
 .menu .navItem[aria-current="page"] {
-  background: var(--rj-teal-100);
+  background: var(--workspace-nav-active);
 }
 
 .navItem:focus-visible,
