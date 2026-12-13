@@ -35,13 +35,22 @@
 }
 
 @media (min-width: 40rem) {
+  .homeLink {
+    inline-size: clamp(6.25rem, 14vw, 8.5rem);
+  }
+
   :global([data-rail-expanded="false"]) .wordmark {
     inline-size: 6.25rem;
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    /* Animate the chrome only so the page reflows once at the final rail width. */
     .wordmark {
       transition: inline-size var(--rj-duration-slow) var(--rj-ease-standard);
+    }
+
+    :global([data-rail-expanded="true"]) :global(#desktop-navigation) .navLabel {
+      animation: rj-fade-in var(--rj-duration-normal) var(--rj-ease-standard);
     }
   }
 }

@@ -112,7 +112,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           className="shrink-0"
         />
 
-        <span className={`min-w-0 leading-tight ${mobile ? "break-words text-left text-base" : collapsed ? "hidden" : "truncate text-base"}`}>{label}</span>
+        <span className={`${styles.navLabel} min-w-0 leading-tight ${mobile ? "break-words text-left text-base" : collapsed ? "hidden" : "truncate text-base"}`}>{label}</span>
         {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {label}</span></span>}
       </Link>
     )
@@ -120,7 +120,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 
   return (
     <aside
-      className={`${styles.sidebar} ${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 border-r flex flex-col motion-safe:transition-[width] motion-safe:duration-300 ${
+      className={`${styles.sidebar} ${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 border-r flex flex-col ${
         mobile ? "" : collapsed ? "sm:w-20" : "sm:w-64"
       }`}
     >
@@ -156,7 +156,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
                     className={`${styles.navItem} relative flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-2 py-3 [&::-webkit-details-marker]:hidden ${mobile ? "justify-start" : collapsed ? "justify-center" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
                   >
                     <Icon size={20} className="shrink-0" aria-hidden="true" />
-                    <span className={`min-w-0 leading-tight ${mobile ? "break-words" : collapsed ? "sr-only" : "truncate text-base"}`}>{t(name)}</span>
+                    <span className={`${styles.navLabel} min-w-0 leading-tight ${mobile ? "break-words" : collapsed ? "sr-only" : "truncate text-base"}`}>{t(name)}</span>
                     {!collapsed && <ChevronDown size={14} className="rj-sidebar-chevron ml-auto shrink-0" aria-hidden="true" />}
                   </summary>
                   <div className={`${styles.submenu} ${collapsed ? "hidden" : "ml-4 flex flex-col gap-1 border-l"}`}>
