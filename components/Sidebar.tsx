@@ -13,8 +13,9 @@ import {
 import { navigationItems, type NavigationItem } from "@/config/navigation"
 import styles from "./WorkspaceChrome.module.css"
 
-const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/schedule"]
+const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals"]
 const groups = [
+  { name: "Schedule", links: ["/schedule", "/schedule/staff", "/schedule/activities", "/schedule/aba"], singleLinkLabel: "Schedule" },
   { name: "People", links: ["/team-management", "/classes", "/access-requests"] },
   { name: "Organization", links: ["/setup", "/billing"] },
   { name: "Reporting", links: ["/reports", "/reviews"] },
@@ -37,7 +38,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
   const { data: capabilities, loading: loadingPermissions, error, refresh } = useEffectiveCapabilities()
   const isOwner = capabilities?.owner === true
   const visibleNavItems = useMemo(() => loadingPermissions ? [] : navigationItems.filter(item =>
-    (item.permission === null || capabilities?.[item.permission] === true) && (item.href !== "/reviews" || capabilities?.clinical === true)
+    (item.permission === null || capabilities?.[item.permission] === true) && (!item.clinicalOnly || capabilities?.clinical === true)
   ), [capabilities, loadingPermissions])
   const activeRoute = (path: string) => visibleNavItems
     .filter(item => path === item.href || path.startsWith(`${item.href}/`) || (item.href === "/schedule" && (path === "/sessions" || path.startsWith("/sessions/"))))
@@ -83,6 +84,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 
   function renderLink(item: NavigationItem) {
     const Icon = item.icon
+    const label = item.href === "/schedule/aba" ? item.name : t(item.name)
 
     const isActive = item.href === activeHref
 
@@ -92,11 +94,11 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         href={item.href}
         data-sidebar-route={item.href}
         onNavigate={event => onNavigate?.(item.href, event)}
-        aria-label={t(item.name)}
+        aria-label={label}
         aria-current={
           isActive ? "page" : undefined
         }
-        title={t(item.name)}
+        title={label}
         className={`${styles.navItem} relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl ${
           collapsed
             ? "justify-center"
@@ -109,8 +111,8 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           className="shrink-0"
         />
 
-        <span className={`min-w-0 break-words leading-tight ${mobile ? "text-left text-base" : `text-center text-[10px] ${collapsed ? "sm:hidden" : "sm:text-left sm:text-base"}`}`}>{t(item.name)}</span>
-        {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {t(item.name)}</span></span>}
+        <span className={`min-w-0 break-words leading-tight ${mobile ? "text-left text-base" : `text-center text-[10px] ${collapsed ? "sm:hidden" : "sm:text-left sm:text-base"}`}`}>{label}</span>
+        {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {label}</span></span>}
       </Link>
     )
   }
@@ -139,9 +141,9 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         ) : (
           <>
             {visibleNavItems.filter(item => directLinks.includes(item.href)).sort((a, b) => directLinks.indexOf(a.href) - directLinks.indexOf(b.href)).map(renderLink)}
-            {groups.map(({ name, links }) => {
+            {groups.map(({ name, links, singleLinkLabel }) => {
               const items = links.flatMap(href => visibleNavItems.filter(item => item.href === href))
-              if (items.length < 2) return items.map(renderLink)
+              if (items.length < 2) return items.map(item => renderLink(singleLinkLabel ? { ...item, name: singleLinkLabel } : item))
 
               const Icon = items[0].icon
               const active = items.some(item => item.href === activeHref)
