@@ -7,7 +7,7 @@
   display: block;
   position: relative;
   inline-size: clamp(6.25rem, 14vw, 8.5rem);
-  aspect-ratio: 3.5;
+  aspect-ratio: 3;
   overflow: hidden;
   mix-blend-mode: multiply;
 }
@@ -18,8 +18,8 @@
   inline-size: 142%;
   max-inline-size: none;
   block-size: auto;
-  inset: 0 auto auto 0;
-  transform: translate(-15.5%, -42.7%);
+  inset: 50% auto auto 0;
+  transform: translate(-15.5%, -50.5%);
 }
 
 .toggle {
