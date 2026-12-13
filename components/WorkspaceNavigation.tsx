@@ -3,19 +3,22 @@ import { useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
 import Header from "@/components/Header"
 import WorkspaceWordmark from "@/components/WorkspaceWordmark"
-import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronDown, ChevronUp, PanelLeft } from "lucide-react"
 import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
 import { watchWorkspaceReady } from "@/lib/workspace-motion"
 import styles from "./WorkspaceChrome.module.css"
 export default function WorkspaceNavigation({ sticky = false, children }: { sticky?: boolean; children: React.ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [keepExpanded, setKeepExpanded] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
+  const expanded = keepExpanded || hovered || keyboardFocus
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const mobileDestination = useRef<string | null>(null)
   const pathname = usePathname()
   const { navigate, pending } = useWorkspaceMotion(sticky)
-  const pinSidebar = sticky || pathname === "/my-sessions" || pathname.startsWith("/my-sessions/")
+  const stickySidebar = sticky || pathname === "/my-sessions" || pathname.startsWith("/my-sessions/")
   const close = () => dialog.current?.close()
   useEffect(() => {
     const menu = dialog.current
@@ -32,17 +35,35 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
     media.addEventListener("change", resize)
     return () => media.removeEventListener("change", resize)
   }, [])
-  return <div data-workspace-motion className="flex flex-1 flex-col">
+  return <div data-workspace-motion data-rail-expanded={expanded} className="flex flex-1 flex-col">
     <Header navigation={<>
-      <button type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="desktop-navigation" onClick={() => setCollapsed(current => !current)} className={`${styles.toggle} hidden h-11 w-11 items-center justify-center rounded-xl sm:flex`}>
-        {collapsed ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
+      <button type="button" aria-label="Keep sidebar expanded" title={keepExpanded ? "Unpin sidebar" : "Pin sidebar open"} aria-pressed={keepExpanded} aria-controls="desktop-navigation" onClick={() => setKeepExpanded(current => !current)} className={`${styles.toggle} hidden h-11 w-11 items-center justify-center rounded-xl sm:flex`}>
+        <PanelLeft size={20} aria-hidden="true" />
       </button>
     <button ref={trigger} type="button" aria-label="Open navigation menu" aria-controls="mobile-navigation" aria-expanded="false"
       className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl sm:hidden`}
       onClick={() => { dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
     </>} />
     <div className="flex min-w-0 flex-1">
-      <div id="desktop-navigation" className="hidden sm:block"><Sidebar sticky={pinSidebar} collapsed={collapsed} onNavigate={navigate} pending={pending} /></div>
+      <div
+        id="desktop-navigation"
+        className="hidden sm:block"
+        onPointerEnter={event => { if (event.pointerType === "mouse") setHovered(true) }}
+        onPointerLeave={event => { if (event.pointerType === "mouse") setHovered(false) }}
+        onFocus={event => setKeyboardFocus(event.target.matches(":focus-visible"))}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false)
+        }}
+        onClick={event => {
+          if (expanded || !(event.target instanceof Element)) return
+          const group = event.target.closest("summary")?.closest("details")
+          if (!group) return
+          if (group.open) event.preventDefault()
+          setKeepExpanded(true)
+        }}
+      >
+        <Sidebar sticky={stickySidebar} collapsed={!expanded} onNavigate={navigate} pending={pending} />
+      </div>
       {children}
     </div>
     <dialog id="mobile-navigation" ref={dialog} aria-label="Navigation menu" data-workspace-popup

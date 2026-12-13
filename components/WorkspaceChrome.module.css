@@ -30,6 +30,22 @@
   background: var(--rj-teal-100);
 }
 
+.toggle[aria-pressed="true"] {
+  background: var(--rj-teal-100);
+}
+
+@media (min-width: 40rem) {
+  :global([data-rail-expanded="false"]) .wordmark {
+    inline-size: 6.25rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .wordmark {
+      transition: inline-size var(--rj-duration-slow) var(--rj-ease-standard);
+    }
+  }
+}
+
 .sidebar {
   border-color: var(--rj-border);
   background: linear-gradient(165deg, var(--rj-mint-50), var(--rj-surface) 23rem);

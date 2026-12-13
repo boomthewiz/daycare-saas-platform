@@ -65,7 +65,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
     const group = active.closest("details")
     const summary = group?.querySelector("summary")
     const position = () => {
-      const target = group && !group.open && summary ? summary : active
+      const target = group && (collapsed || !group.open) && summary ? summary : active
       const row = target.getBoundingClientRect()
       const bounds = container.getBoundingClientRect()
       indicator.style.transform = `translateY(${row.top - bounds.top}px)`
@@ -112,7 +112,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           className="shrink-0"
         />
 
-        <span className={`min-w-0 break-words leading-tight ${mobile ? "text-left text-base" : `text-center text-[10px] ${collapsed ? "sm:hidden" : "sm:text-left sm:text-base"}`}`}>{label}</span>
+        <span className={`min-w-0 leading-tight ${mobile ? "break-words text-left text-base" : collapsed ? "hidden" : "truncate text-base"}`}>{label}</span>
         {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {label}</span></span>}
       </Link>
     )
@@ -156,10 +156,10 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
                     className={`${styles.navItem} relative flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-2 py-3 [&::-webkit-details-marker]:hidden ${mobile ? "justify-start" : collapsed ? "justify-center" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
                   >
                     <Icon size={20} className="shrink-0" aria-hidden="true" />
-                    <span className={`min-w-0 break-words leading-tight ${mobile ? "" : collapsed ? "sr-only" : "text-[10px] sm:text-base"}`}>{t(name)}</span>
-                    <ChevronDown size={14} className={`rj-sidebar-chevron shrink-0 ${mobile || !collapsed ? "ml-auto" : ""}`} aria-hidden="true" />
+                    <span className={`min-w-0 leading-tight ${mobile ? "break-words" : collapsed ? "sr-only" : "truncate text-base"}`}>{t(name)}</span>
+                    {!collapsed && <ChevronDown size={14} className="rj-sidebar-chevron ml-auto shrink-0" aria-hidden="true" />}
                   </summary>
-                  <div className={`${styles.submenu} flex flex-col gap-1 ${mobile || !collapsed ? "ml-4 border-l" : ""}`}>
+                  <div className={`${styles.submenu} ${collapsed ? "hidden" : "ml-4 flex flex-col gap-1 border-l"}`}>
                     {items.map(renderLink)}
                   </div>
                 </details>
