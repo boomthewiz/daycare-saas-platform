@@ -61,9 +61,13 @@
 }
 
 :global([data-rail-expanded="true"]) :global(#desktop-navigation) .sidebar {
-  background: color-mix(in srgb, var(--rj-mint-50) 90%, transparent);
-  box-shadow: var(--rj-shadow-medium);
-  backdrop-filter: blur(5px);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+    color-mix(in srgb, var(--rj-surface) 60%, transparent)
+  );
+  box-shadow: inset -1px 0 rgb(255 255 255 / 70%), var(--rj-shadow-medium);
+  backdrop-filter: blur(14px) saturate(145%);
 }
 
 .menu {
