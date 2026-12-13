@@ -4,7 +4,7 @@ const {createClinicalDatabase,approve,ids,actor}=require('./helpers/clinical-acc
 const base=process.env.TEST_BASE_URL||'http://localhost:3047',extra='20000000-0000-4000-8000-000000000009'
 assert.ok(['localhost','127.0.0.1'].includes(new URL(base).hostname))
 const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
-;(async()=>{const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),headless:true});let queue=Promise.resolve();const errors=[],writes=[],evidence=[]
+;(async()=>{const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true});let queue=Promise.resolve();const errors=[],writes=[],evidence=[]
  const inspect=async sql=>{await queue;await db.exec('RESET ROLE');return db.query(sql)}
  try{
   await approve(db);await db.query("SELECT public.set_scheduling_timezone($1,'America/Chicago',1)",[ids.org]);
@@ -41,6 +41,28 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   await page.getByLabel('Activity name',{exact:true}).fill('Outdoor play');await page.getByLabel(/^(Session type|Activity type)$/).fill('Outdoor');await page.getByRole('button',{name:/^Outdoor play/}).click();await page.locator('input[type=datetime-local]').first().fill(activityDate+'T10:00');await page.locator('input[type=datetime-local]').last().fill(activityDate+'T11:00')
   fs.mkdirSync('work/class-activity-evidence',{recursive:true});await page.screenshot({path:'work/class-activity-evidence/schedule-group-desktop.png',fullPage:true});await page.getByRole('button',{name:'Schedule Activity',exact:true}).click();await page.getByText('Activity scheduled. No clinical targets prepared; this is not recorded attendance.',{exact:true}).waitFor()
   const activityId=(await inspect('SELECT id FROM rejoyce_security.group_activities')).rows[0].id
+  await page.goto(base+'/sessions?intent=activity')
+  const setupActivityType=page.getByRole('link',{name:'Create and save a new activity type in Setup',exact:true})
+  await setupActivityType.waitFor()
+  for(const width of [320,390,768,1280]){
+   await page.setViewportSize({width,height:900})
+   const appearance=await setupActivityType.evaluate(el=>{
+    const css=getComputedStyle(el),rect=el.getBoundingClientRect()
+    return {background:css.backgroundColor,decoration:css.textDecorationLine,radius:parseFloat(css.borderTopLeftRadius),height:rect.height,left:rect.left,right:rect.right,viewport:innerWidth}
+   })
+   assert.notEqual(appearance.background,'rgba(0, 0, 0, 0)','Schedule setup action has a visible fill')
+   assert.equal(appearance.decoration,'none','Schedule setup action does not look like an inline link')
+   assert.ok(appearance.radius>0&&appearance.height>=44&&appearance.left>=0&&appearance.right<=appearance.viewport+1,'Rounded touch target fits '+width)
+  }
+  await page.keyboard.press('Tab')
+  await setupActivityType.focus()
+  assert.equal(await setupActivityType.evaluate(el=>el.matches(':focus-visible')&&parseFloat(getComputedStyle(el).outlineWidth)>=2),true,'Keyboard focus is visible')
+  await page.keyboard.press('Enter')
+  await page.waitForURL(url=>url.pathname==='/setup/preferences'&&url.searchParams.get('tab')==='session-types')
+  const activityTypesTab=page.getByRole('button',{name:'Session Types',exact:true,pressed:true})
+  await activityTypesTab.waitFor()
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-workspace-focus-target')==='preferences-session-types')
+
   // A second overlapping ordinary Activity must be reviewed, not silently scheduled.
   await page.goto(base+'/sessions?intent=activity&start='+activityDate+'T10:00&end='+activityDate+'T11:00')
   await page.getByLabel(/^(Child|Client)$/).fill('Synthetic destination');await page.getByRole('button',{name:/^Synthetic destination/}).click()

@@ -252,7 +252,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
         {!(isDemoEnvironment && demoGuest) && screen === "full_login" && <><p className="text-slate-500 mb-5">Sign in again with an email code or password.</p><a href="/login" target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-teal-700 py-3 text-white">Continue to sign in</a><p className="mt-3 text-sm text-slate-500">Keep this page open to preserve your work.</p></>}
         {screen === "inactive" && <p>Contact your administrator to restore access.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
-        {screen === "offline" && <button className="mt-4 underline" onClick={() => void check()}>Reconnect and try again</button>}
+        {screen === "offline" && <button className="rj-button rj-button-secondary rj-button-action mt-4" onClick={() => void check()}>Reconnect and try again</button>}
         {!["checking"].includes(screen) && <button disabled={busy} className="mt-6 text-sm text-slate-500 underline" onClick={signOut}>Sign out of this device</button>}
       </section>
     </main>}

@@ -50,7 +50,7 @@ function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:
   <p>Assigned staff see their tasks; authorized child/scheduling managers see organization tasks. This page does not establish daily-care completion or D5 reporting completeness.</p>
   <label className="block">Organization-local task date<input className="rj-input" type="date" value={date||data?.date||""} onChange={e=>{setDate(e.target.value);setPage(0)}}/></label>
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
-  {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="underline" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
+  {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
   {data&&data.organizationId===caps?.organizationId&&data.userId===caps?.userId&&<><h2 {...deepFocusTarget("task-list")} className="rj-heading-2">{data.manager ? "Organization tasks" : "My assigned tasks"}</h2><p>{data.date} · {data.timezone} · {data.manager?"Organization tasks":"My assigned tasks"} · Page {page+1}</p>
    {requestedTask && date===initialDate && page===0 && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
    {!data.rows.length&&<p>No matching recorded tasks on this page. This does not establish that all care work is complete.</p>}
@@ -61,7 +61,7 @@ function TaskList({initialDate,requestedTask}:{initialDate:string;requestedTask:
       try{const result=await supabase.rpc("set_task_owner",{p_task:task.id,p_user:assignee||null,p_expected:task.teacher_id});if(request!==generation.current)return;if(result.error)throw new Error(result.error.message);await load()}
       catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Assignment was not confirmed")}
       finally{if(request===generation.current)setBusy(false)}
-    }}>Save task assignment</button> <button onClick={()=>setAssigning(null)}>Cancel assignment</button></div>:<button className="underline" disabled={busy||!data.canWrite} onClick={()=>{setAssigning(task.id);setAssignee(task.teacher_id||"")}}>Review task assignment</button>)}
+    }}>Save task assignment</button> <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>setAssigning(null)}>Cancel assignment</button></div>:<button className="rj-button rj-button-secondary rj-button-action" disabled={busy||!data.canWrite} onClick={()=>{setAssigning(task.id);setAssignee(task.teacher_id||"")}}>Review task assignment</button>)}
     {task.legacy_reference&&<p>Legacy child/classroom reference retained; no current client or classroom membership is inferred.</p>}
     <p>{task.legacy_date_only?"Legacy date-only task; original timezone not recorded":task.due_at?new Date(task.due_at).toLocaleString(undefined,{timeZone:data.timezone}):"No due time"}</p><p>{task.completed?"Recorded complete":"Pending"}</p>
     <button className="rj-button rj-button-secondary" disabled={busy||!data.canWrite} onClick={async()=>{

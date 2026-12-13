@@ -80,6 +80,27 @@
   color: var(--rj-text-primary);
 }
 
+/* Standalone actions beside a form or record should read as controls, not prose links. */
+.rj-button-action {
+  max-width: 100%;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.rj-button-secondary.rj-button-action {
+  border: 1px solid var(--rj-blue-700);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rj-button-action:not(:disabled):not([aria-disabled="true"]):hover {
+    box-shadow: var(--rj-shadow-medium);
+  }
+}
+
 .rj-button-soft {
   background: var(--rj-lavender-100);
   color: var(--rj-text-primary);

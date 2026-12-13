@@ -36,7 +36,7 @@ export default function ActivityGroupFields({ value, onChange, disabled, initial
   <h3 className="font-semibold">Class / reusable activity group</h3>
   <p className="text-sm">Choose a class, then review this activity’s children and staff. Later class changes will not update a saved activity.</p>
   {error && <p role="alert">{error}</p>}
-  <button type="button" className="underline" disabled={disabled} onClick={() => void load()}>Reload classes</button> <Link href="/classes" className="underline">Manage classes</Link>
+  <div className="flex flex-wrap gap-2"><button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={disabled} onClick={() => void load()}>Reload classes</button><Link href="/classes" className="rj-button rj-button-secondary rj-button-action">Manage classes</Link></div>
   {!context && !error && <p role="status">Loading classes…</p>}
   <label className="block">Class<select aria-label="Class" className="rj-input" value={value.classId} disabled={disabled || !context} required onChange={event => {
    const item = context?.classes.find(group => group.id === event.target.value)
@@ -45,7 +45,7 @@ export default function ActivityGroupFields({ value, onChange, disabled, initial
   <label className="block">Activity name<input className="rj-input" value={value.title} maxLength={120} required disabled={disabled} placeholder="For example: Outdoor play" onChange={event => onChange({ ...value, title: event.target.value })} /></label>
   {selected && <>
    {!selected.active && <p role="alert">This class is archived. Choose an active class for a new activity.</p>}
-   {selected.version !== value.version && <p role="alert">The class changed. <button type="button" className="underline" disabled={disabled || !selected.active} onClick={() => onChange({ ...value, version: selected.version, children: [...selected.child_ids], staff: [...selected.staff_ids] })}>Use latest class roster</button> before saving.</p>}
+   {selected.version !== value.version && <p role="alert">The class changed. <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={disabled || !selected.active} onClick={() => onChange({ ...value, version: selected.version, children: [...selected.child_ids], staff: [...selected.staff_ids] })}>Use latest class roster</button> before saving.</p>}
    <fieldset disabled={disabled} className="space-y-1"><legend className="font-semibold">Children ({value.children.length})</legend>
     {context?.children.filter(child => child.branch_ids.includes(selected.branch_id) || value.children.includes(child.id)).map(child => <label key={child.id} className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={value.children.includes(child.id)} disabled={!child.active && !value.children.includes(child.id)} onChange={event => onChange({ ...value, children: toggleMember(value.children, child.id, event.target.checked) })} />{child.name}{(!child.active || !child.branch_ids.includes(selected.branch_id)) && " — unavailable; remove before scheduling"}</label>)}
    </fieldset>

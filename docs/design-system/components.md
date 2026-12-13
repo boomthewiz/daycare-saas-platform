@@ -13,3 +13,7 @@ Verify empty, populated and disabled states at narrow mobile and desktop widths,
 ### Workspace links to a specific item
 
 Use `DeepFocusLink` and a matching `deepFocusTarget` on a heading when a link has an unambiguous destination. For naturally focusable tabs or controls, give the active control `data-workspace-focus-target` without changing its tab order. Apply the target only after scoped access and data are ready. Keep normal route navigation as a normal link, and preserve any existing query parameters. If a checklist section covers multiple records, focus the group heading instead of choosing a record. The workspace waits for the target, moves keyboard focus, respects reduced motion, and does not override browser history restoration.
+
+### Standalone actions
+
+Use `.rj-button.rj-button-secondary.rj-button-action` for a standalone supporting action that would be easy to miss in a form, card, or recovery message. Schedule’s “Create and save a new activity type in Setup” is the example: it still links to the exact Setup destination, but has a filled and bordered treatment, hover feedback, and the shared keyboard focus ring. Keep ordinary navigation and explanatory links as text. A link that changes pages stays a link, and a control that acts on the current page stays a button. Reserve the primary style for the main action and the danger style for destructive actions.
