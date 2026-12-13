@@ -41,7 +41,7 @@ function load(route, options = {}) {
     mod.require = name => name === 'fixture-fetch' ? async (url, init) => { calls.push(['password-update', url, init]); return { ok: options.updateOk !== false } } : name === '@/lib/supabase-admin' ? { supabaseAdmin: admin }
       : name === '@/lib/device-session-server' ? compile('lib/device-session-server.ts')
       : name === 'bcryptjs' ? { compare: async () => { calls.push(['compare']); return options.matches !== false } }
-      : name === '@supabase/supabase-js' ? { createClient: () => ({ auth: { signInWithPassword: async args => { calls.push(['password', args]); return options.passwordAuth || { data: { user: { id: userId }, session: { access_token: token, refresh_token: 'refresh' } }, error: null } }, signInWithOtp: async args => { calls.push(['email', args]); return { error: options.emailError || null } }, verifyOtp: async args => { calls.push(['otp', args]); return options.otp || { data: { user: { id: userId }, session: { access_token: token, refresh_token: 'refresh' } }, error: null } } } }) }
+      : name === '@supabase/supabase-js' ? { createClient: () => ({ auth: { signOut: async args => { calls.push(['auth-sign-out', args]); return { error: null } }, signInWithPassword: async args => { calls.push(['password', args]); return options.passwordAuth || { data: { user: { id: userId }, session: { access_token: token, refresh_token: 'refresh' } }, error: null } }, signInWithOtp: async args => { calls.push(['email', args]); return { error: options.emailError || null } }, verifyOtp: async args => { calls.push(['otp', args]); return options.otp || { data: { user: { id: userId }, session: { access_token: token, refresh_token: 'refresh' } }, error: null } } } }) }
       : require(name)
     mod._compile("const fetch = require('fixture-fetch');\n" + ts.transpileModule(fs.readFileSync(filename,'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText, filename)
     cache.set(file, mod.exports)
@@ -69,6 +69,15 @@ test('password login uses Auth-verified identity and the existing device proof g
     assert.ok(h.calls.findIndex(c => c[0] === 'password') < h.calls.findIndex(c => c[0] === 'insert'))
     assert.equal(h.calls.some(c => c[0] === 'email'), false)
   }
+})
+
+test('a demo guest cannot use password sign-in to issue another trusted device', async () => {
+  const h = load('password-login', { auth: { data: { user: { id: userId, app_metadata: { rejoyce_demo_guest: true } } }, error: null } })
+  const response = await h.POST(req({ email: 'guest@example.invalid', password: 'synthetic password' }))
+  assert.equal(response.status,401)
+  assert.equal((await response.json()).session,undefined)
+  assert.equal(h.calls.some(c => c[0] === 'insert' || c[0] === 'manage_device_session'),false)
+  assert.deepEqual(h.calls.find(c => c[0] === 'auth-sign-out')[1],{scope:'local'})
 })
 
 test('invalid password, inactive account and missing proof never return password session tokens', async () => {
