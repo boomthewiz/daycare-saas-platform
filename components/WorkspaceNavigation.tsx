@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
 import Header from "@/components/Header"
+import WorkspaceWordmark from "@/components/WorkspaceWordmark"
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react"
 import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
@@ -56,7 +57,10 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       }}
       onClose={() => { mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
       onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX > bounds.right) close() } }}>
-      <div className={`${styles.header} flex min-h-16 items-center gap-2 border-b px-3 py-2`}><button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronUp size={20} /></button><span className={styles.wordmark}>ReJoyce</span></div>
+      <div className={`${styles.header} flex min-h-16 items-center gap-2 border-b px-3 py-2`}>
+        <button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronUp size={20} /></button>
+        <WorkspaceWordmark />
+      </div>
       <Sidebar mobile onNavigate={href => {
         if (href === pathname) close()
         else mobileDestination.current = href

@@ -4,11 +4,22 @@
 }
 
 .wordmark {
-  color: var(--rj-text-primary);
-  font-family: var(--rj-font-display);
-  font-size: 1.5rem;
-  font-weight: 500;
-  line-height: 1;
+  display: block;
+  position: relative;
+  inline-size: clamp(6.25rem, 14vw, 8.5rem);
+  aspect-ratio: 3.5;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+}
+
+/* Frame the lettering and shadow inside the original square artwork. */
+.wordmark img {
+  position: absolute;
+  inline-size: 142%;
+  max-inline-size: none;
+  block-size: auto;
+  inset: 0 auto auto 0;
+  transform: translate(-15.5%, -42.7%);
 }
 
 .toggle {
@@ -56,7 +67,7 @@
 
 .navItem:focus-visible,
 .toggle:focus-visible,
-.wordmark:focus-visible {
+.homeLink:focus-visible {
   outline: 2px solid var(--rj-teal-700);
   outline-offset: 2px;
 }
