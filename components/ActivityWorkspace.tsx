@@ -48,7 +48,7 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
   }, [load])
   return <section className="rj-card mx-auto max-w-2xl space-y-4 break-words p-5">
     {conflictReview.dialog}
-    <Link href={caps?.sessions ? "/sessions" : "/my-sessions"} className="underline">Back to schedule</Link>
+    <Link href={caps?.sessions ? "/schedule/activities" : "/my-sessions"} className="underline">Back to schedule</Link>
     <h1 className="rj-heading-1">{activity?.group_activity ? "Group activity" : "Ordinary activity"}</h1>
     {scheduleClock.error&&<p role="status">{scheduleClock.error}</p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status" className="rj-feedback">{notice}</p>}

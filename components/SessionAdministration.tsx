@@ -1018,10 +1018,10 @@ export default function SessionAdministration({ editing = false }: { editing?: b
           </p>
 
           <Link
-            href="/sessions"
+            href="/schedule"
             className="rj-button rj-button-primary mt-6"
           >
-            <ArrowLeft size={19} />{t("Back to Sessions")}</Link>
+            <ArrowLeft size={19} />Back to Schedule</Link>
         </section>
       </div>
     )
@@ -1033,10 +1033,10 @@ export default function SessionAdministration({ editing = false }: { editing?: b
       {/* Breadcrumb */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Link
-          href="/sessions"
+          href="/schedule/aba"
           className="inline-flex items-center gap-2 font-bold text-[var(--rj-teal-700)]"
         >
-          <ArrowLeft size={18} />{t("Sessions")}</Link>
+          <ArrowLeft size={18} />ABA sessions</Link>
 
         <button
           type="button"

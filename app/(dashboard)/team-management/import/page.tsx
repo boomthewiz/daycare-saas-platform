@@ -154,7 +154,7 @@ export default function PeopleImportPage() {
     </section>}
     {method === "file" && <>
     {(error || access.error || branches.error) && <p role="alert" className="rounded-xl bg-red-50 p-3">{error || access.error || branches.error}</p>}
-    {message && <section className="rounded-xl bg-green-50 p-3 space-y-2"><p role="status">{message}</p><p>Next, <Link href="/team-management" className="underline">review your people</Link> and <Link href="/setup/care-teams" className="underline">set up staff branches and care assignments</Link>. When setup is ready, <Link href="/sessions" className="underline">create a session</Link>.</p></section>}
+    {message && <section className="rounded-xl bg-green-50 p-3 space-y-2"><p role="status">{message}</p><p>Next, <Link href="/team-management" className="underline">review your people</Link> and <Link href="/setup/care-teams" className="underline">set up staff branches and care assignments</Link>. When setup is ready, <Link href="/schedule" className="underline">open Schedule</Link>.</p></section>}
     <fieldset disabled={busy} className="rj-card space-y-4 p-5">
       <legend className="font-semibold">1. Choose a list</legend>
       <label className="block">People to import<select className="rj-input mt-1 w-full" value={kind} onChange={event => reset(event.target.value as ImportKind)}><option value="clients">{terms.client_plural}</option><option value="staff">{terms.frontline_plural}</option></select></label>

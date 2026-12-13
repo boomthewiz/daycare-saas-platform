@@ -104,7 +104,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   const workspaceHeader=page.locator('header').first()
   const headerChecklist=workspaceHeader.getByRole('button',{name:'Today’s checklist',exact:true})
   const welcome=page.getByRole('heading',{name:/^Welcome back, /})
-  const calendar=page.getByRole('heading',{name:'Calendar',exact:true})
+  const calendar=page.getByRole('link',{name:'Open Calendar',exact:true})
   const branchPicker=workspaceHeader.locator('summary[aria-label^="Switch branch:"]')
   const branchMenu=workspaceHeader.locator('details[open]').filter({hasText:'Client branches'})
   const ownerName=(await inspect(`SELECT full_name FROM public.users WHERE id='${ids.owner}'`)).rows[0].full_name
