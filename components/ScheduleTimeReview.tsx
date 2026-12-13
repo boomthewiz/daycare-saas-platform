@@ -7,7 +7,7 @@ export default function ScheduleTimeReview({start,end,startOccurrence,endOccurre
  const options=(value:string)=>{try{return zone&&value?civilCandidates(value,zone):[]}catch{return []}}
  return <section className="space-y-3" aria-label="Schedule timezone review">
   <p>Organization scheduling timezone: <strong>{zone||"Not confirmed"}</strong>. Start and end fields use this timezone.</p>
-  {error&&<p role="alert">{error} <button type="button" className="underline" onClick={()=>void refresh()}>Retry timezone</button></p>}
+  {error&&<p role="alert">{error} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>void refresh()}>Retry timezone</button></p>}
   {!zone&&<p role="alert">An authorized administrator must confirm the scheduling timezone in Setup before saving scheduled work.</p>}
   {zone&&([['Start',start,startOccurrence,onStartOccurrence],['End',end,endOccurrence,onEndOccurrence]] as const).map(([label,value,occurrence,change])=>{
    const choices=options(value)
