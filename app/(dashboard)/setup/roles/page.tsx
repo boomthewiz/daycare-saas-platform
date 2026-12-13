@@ -16,7 +16,7 @@ export default function RolesPage() {
     })
     return () => { live = false }
   }, [access.users])
-  return <div className="space-y-5"><h1 className="rj-heading-1">Roles and permissions</h1>
+  return <div className="space-y-5"><header className="rj-workspace-banner"><h1 className="rj-heading-1">Roles and permissions</h1></header>
     <PageGuide guide="roles" />
     <section className="rj-card space-y-3 p-5"><h2 className="rj-heading-3">Care-team accounts</h2><p>Teachers, therapists, educators, assistants, aides, caregivers and staff provide care and document assigned sessions. Client care access requires an explicit assignment and a shared active branch. Session and note access follow their separate assignment rules.</p></section>
     <section className="rj-card space-y-3 p-5"><h2 className="rj-heading-3">Administrative accounts</h2><p>Administrators, managers and directors support organization workflows. Management actions require current permission grants; an Administrator role alone does not grant every management permission. Owners have organization authority. Owners and administrators can read organization session notes and perform protected note administration. Approving or returning notes requires Review session notes permission.</p><p>Only owners and administrators with account-management authority can manage administrator accounts. Owner accounts and your own grants remain protected.</p></section>

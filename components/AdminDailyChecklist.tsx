@@ -175,10 +175,10 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
   return <>
     {dashboard && available && <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
       aria-label="Today’s checklist" title="Today’s checklist"
-      className="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-50 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 min-[390px]:w-auto min-[390px]:px-3"
+      className="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-50 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 min-[440px]:w-auto min-[440px]:px-3"
       onClick={() => openFrom("shortcut")}>
       <ClipboardCheck size={18} aria-hidden="true" />
-      <span className="hidden min-[390px]:inline sm:hidden">Checklist</span>
+      <span className="hidden min-[440px]:inline sm:hidden">Checklist</span>
       <span className="hidden sm:inline">Today’s checklist</span>
     </button>}
     <ProfileDisclosure ref={profile} fullName={fullName} checklistId={available ? panelId : undefined}

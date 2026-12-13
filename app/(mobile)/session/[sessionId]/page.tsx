@@ -766,7 +766,7 @@ export default function ActiveSessionPage() {
   return (
     <main className="fixed inset-0 z-[60] overflow-y-auto bg-[var(--rj-background)]">
       <div className="mx-auto min-h-screen max-w-lg pb-44">
-        <header className="sticky top-0 z-30 border-b border-[var(--rj-border)] bg-[color:var(--rj-background)]/95 px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] backdrop-blur">
+        <header className="rj-workspace-wash sticky top-0 z-30 border-b border-[var(--rj-border)] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-5">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"

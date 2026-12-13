@@ -338,11 +338,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
       <div className="mx-auto w-full max-w-7xl pb-8">
         <div className="space-y-6 py-3 sm:py-6">
           {/* Header */}
-          <header className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-border)] bg-white p-6 shadow-[var(--rj-shadow-soft)]">
-            <div className="pointer-events-none absolute -right-14 -top-16 h-44 w-44 rounded-full bg-[var(--rj-blue-100)] opacity-70" />
-
-            <div className="pointer-events-none absolute -bottom-20 right-20 h-40 w-40 rounded-full bg-[var(--rj-lavender-100)] opacity-55" />
-
+          <header className="rj-workspace-banner">
             <div className="relative">
               <div className="flex items-start justify-between gap-4">
                 <div>

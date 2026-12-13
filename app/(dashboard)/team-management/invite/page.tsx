@@ -422,11 +422,7 @@ const handleInvite = async (
         </Link>
       </div>
 
-      <header className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-border)] bg-white p-6 shadow-[var(--rj-shadow-soft)] sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[var(--rj-lavender-100)] opacity-65" />
-
-        <div className="pointer-events-none absolute -bottom-24 right-32 h-48 w-48 rounded-full bg-[var(--rj-teal-100)] opacity-50" />
-
+      <header className="rj-workspace-banner">
         <div className="relative">
           <span className="inline-flex items-center gap-2 rounded-full bg-[var(--rj-teal-50)] px-3 py-1.5 text-sm font-bold text-[var(--rj-teal-700)]">
             <Sparkles size={15} />

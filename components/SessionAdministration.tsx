@@ -1058,11 +1058,7 @@ export default function SessionAdministration({ editing = false }: { editing?: b
       </div>
 
       {/* Header */}
-      <header className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-border)] bg-[var(--rj-surface)] p-6 shadow-[var(--rj-shadow-soft)] sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[var(--rj-blue-100)] opacity-65" />
-
-        <div className="pointer-events-none absolute -bottom-28 right-36 h-52 w-52 rounded-full bg-[var(--rj-lavender-100)] opacity-55" />
-
+      <header className="rj-workspace-banner">
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div>
             {!editing && <div className="flex flex-wrap items-center gap-2">

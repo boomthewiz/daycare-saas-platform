@@ -164,7 +164,7 @@ export default function SessionNoteWorkspace({ sessionId, review = false }: { se
   if (loading) return <p role="status" className="p-6">{t("Loading session documentation…")}</p>
   return <div className="mx-auto min-w-0 max-w-4xl space-y-6 break-words p-1 sm:p-6">
     <Link onClick={event=>{if((dirty||pending||remark||feedback)&&!window.confirm('Leave with unsaved work? Keep this page open or copy your text first.')) event.preventDefault()}} className="rj-button rj-button-secondary" href={review ? '/reviews' : `/session/${sessionId}`}>Back to {review ? 'reviews' : t("session")}</Link>
-    <header className="rj-card p-6">
+    <header className="rj-workspace-banner">
       <h1 className="rj-heading-1">{t("Session documentation")}</h1>
       <p className="mt-2 font-bold">{session?.clients ? [session.clients.preferred_name||session.clients.first_name,session.clients.last_name].filter(Boolean).join(' ') : t("Session record")} · {date(session?.scheduled_start || null)}</p>
       <p className="mt-2 capitalize">{t("Session: ")}{label(session?.status || 'unavailable')} · Note: {label(note?.status || 'not created')}</p>

@@ -342,9 +342,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <header data-tour="people-heading" className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-border)] bg-white p-6 shadow-[var(--rj-shadow-soft)] sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[var(--rj-lavender-100)] opacity-65" />
-
+      <header data-tour="people-heading" className="rj-workspace-banner">
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div>
             <p className="rj-label">

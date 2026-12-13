@@ -19,6 +19,7 @@ export type NavigationItem = {
   href: string
   icon: typeof LayoutDashboard
   permission: CapabilityKey | null
+  clinicalOnly?: true
   waitForContent?: true
 }
 
@@ -56,11 +57,14 @@ export const navigationItems: NavigationItem[] = [
   },
 
   {
-    name: "Schedule",
+    name: "Calendar",
     href: "/schedule",
     icon: CalendarDays,
     permission: null,
   },
+  { name: "Staff schedules", href: "/schedule/staff", icon: Users, permission: "sessions" },
+  { name: "Classes & activities", href: "/schedule/activities", icon: ListChecks, permission: "sessions" },
+  { name: "ABA sessions", href: "/schedule/aba", icon: ClipboardCheck, permission: "sessions", clinicalOnly: true },
 
   {
     name: "Setup",
@@ -88,6 +92,7 @@ export const navigationItems: NavigationItem[] = [
     href: "/reviews",
     icon: ClipboardCheck,
     permission: "reviews",
+    clinicalOnly: true,
   },
 
   {

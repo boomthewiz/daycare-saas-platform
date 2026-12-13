@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useMemo, useRef } from "react"
+import { useId, useLayoutEffect, useMemo, useRef } from "react"
 import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { usePortal } from "@/components/PortalProvider"
@@ -11,9 +11,11 @@ import {
 } from "lucide-react"
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
+import styles from "./WorkspaceChrome.module.css"
 
-const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/schedule"]
+const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals"]
 const groups = [
+  { name: "Schedule", links: ["/schedule", "/schedule/staff", "/schedule/activities", "/schedule/aba"], singleLinkLabel: "Schedule" },
   { name: "People", links: ["/team-management", "/classes", "/access-requests"] },
   { name: "Organization", links: ["/setup", "/billing"] },
   { name: "Reporting", links: ["/reports", "/reviews"] },
@@ -29,6 +31,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 }) {
   const { t } = usePortal()
   const pathname = usePathname()
+  const accordionName = useId()
   const nav = useRef<HTMLElement>(null)
   const highlight = useRef<HTMLSpanElement>(null)
 
@@ -36,7 +39,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
   const { data: capabilities, loading: loadingPermissions, error, refresh } = useEffectiveCapabilities()
   const isOwner = capabilities?.owner === true
   const visibleNavItems = useMemo(() => loadingPermissions ? [] : navigationItems.filter(item =>
-    (item.permission === null || capabilities?.[item.permission] === true) && (item.href !== "/reviews" || capabilities?.clinical === true)
+    (item.permission === null || capabilities?.[item.permission] === true) && (!item.clinicalOnly || capabilities?.clinical === true)
   ), [capabilities, loadingPermissions])
   const activeRoute = (path: string) => visibleNavItems
     .filter(item => path === item.href || path.startsWith(`${item.href}/`) || (item.href === "/schedule" && (path === "/sessions" || path.startsWith("/sessions/"))))
@@ -62,7 +65,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
     const group = active.closest("details")
     const summary = group?.querySelector("summary")
     const position = () => {
-      const target = group && !group.open && summary ? summary : active
+      const target = group && (collapsed || !group.open) && summary ? summary : active
       const row = target.getBoundingClientRect()
       const bounds = container.getBoundingClientRect()
       indicator.style.transform = `translateY(${row.top - bounds.top}px)`
@@ -82,6 +85,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 
   function renderLink(item: NavigationItem) {
     const Icon = item.icon
+    const label = item.href === "/schedule/aba" ? item.name : t(item.name)
 
     const isActive = item.href === activeHref
 
@@ -91,19 +95,15 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         href={item.href}
         data-sidebar-route={item.href}
         onNavigate={event => onNavigate?.(item.href, event)}
-        aria-label={t(item.name)}
+        aria-label={label}
         aria-current={
           isActive ? "page" : undefined
         }
-        title={t(item.name)}
-        className={`relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl transition ${
+        title={label}
+        className={`${styles.navItem} relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl ${
           collapsed
             ? "justify-center"
             : "sm:justify-start"
-        } ${
-          isActive
-            ? `${mobile ? "bg-gray-100 " : ""}text-gray-900 font-semibold`
-            : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         }`}
       >
         <Icon
@@ -112,15 +112,15 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           className="shrink-0"
         />
 
-        <span className={`min-w-0 break-words leading-tight ${mobile ? "text-left text-base" : `text-center text-[10px] ${collapsed ? "sm:hidden" : "sm:text-left sm:text-base"}`}`}>{t(item.name)}</span>
-        {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {t(item.name)}</span></span>}
+        <span className={`${styles.navLabel} min-w-0 leading-tight ${mobile ? "break-words text-left text-base" : collapsed ? "hidden" : "truncate text-base"}`}>{label}</span>
+        {pending?.to === item.href && <span className="rj-sidebar-pending" role="status"><span className="sr-only">Loading {label}</span></span>}
       </Link>
     )
   }
 
   return (
     <aside
-      className={`${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 bg-white border-r shadow-sm flex flex-col transition-all duration-300 ${
+      className={`${styles.sidebar} ${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 border-r flex flex-col ${
         mobile ? "" : collapsed ? "sm:w-20" : "sm:w-64"
       }`}
     >
@@ -142,24 +142,24 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         ) : (
           <>
             {visibleNavItems.filter(item => directLinks.includes(item.href)).sort((a, b) => directLinks.indexOf(a.href) - directLinks.indexOf(b.href)).map(renderLink)}
-            {groups.map(({ name, links }) => {
+            {groups.map(({ name, links, singleLinkLabel }) => {
               const items = links.flatMap(href => visibleNavItems.filter(item => item.href === href))
-              if (items.length < 2) return items.map(renderLink)
+              if (items.length < 2) return items.map(item => renderLink(singleLinkLabel ? { ...item, name: singleLinkLabel } : item))
 
               const Icon = items[0].icon
               const active = items.some(item => item.href === activeHref)
               return (
-                <details className="rj-sidebar-submenu" key={name}>
+                <details className="rj-sidebar-submenu" key={name} name={accordionName}>
                   <summary
                     title={t(name)}
                     aria-label={t(name)}
-                    className={`relative flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-xl px-2 py-3 text-gray-600 hover:bg-gray-50 [&::-webkit-details-marker]:hidden ${collapsed ? "" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
+                    className={`${styles.navItem} relative flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-2 py-3 [&::-webkit-details-marker]:hidden ${mobile ? "justify-start" : collapsed ? "justify-center" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
                   >
                     <Icon size={20} className="shrink-0" aria-hidden="true" />
-                    <span className={`min-w-0 break-words leading-tight ${mobile ? "" : collapsed ? "sr-only" : "text-[10px] sm:text-base"}`}>{t(name)}</span>
-                    <ChevronDown size={14} className="rj-sidebar-chevron shrink-0" aria-hidden="true" />
+                    <span className={`${styles.navLabel} min-w-0 leading-tight ${mobile ? "break-words" : collapsed ? "sr-only" : "truncate text-base"}`}>{t(name)}</span>
+                    {!collapsed && <ChevronDown size={14} className="rj-sidebar-chevron ml-auto shrink-0" aria-hidden="true" />}
                   </summary>
-                  <div className={`flex flex-col gap-1 ${mobile || !collapsed ? "border-l border-gray-200 sm:ml-4" : ""}`}>
+                  <div className={`${styles.submenu} ${collapsed ? "hidden" : "ml-4 flex flex-col gap-1 border-l"}`}>
                     {items.map(renderLink)}
                   </div>
                 </details>
@@ -170,20 +170,11 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         )}
       </nav>
 
-      {/* Footer */}
-      <div className="mt-auto hidden p-4 sm:block">
-        {!collapsed ? (
-          <div className="text-sm text-gray-500">
-            {isOwner
-              ? "Owner Mode"
-              : "Staff Mode"}
-          </div>
-        ) : (
-          <div className="text-center text-gray-400">
-            ✨
-          </div>
-        )}
-      </div>
+      {!mobile && !collapsed && (
+        <div className={`${styles.role} mt-auto p-4 text-sm`}>
+          {isOwner ? "Owner Mode" : "Staff Mode"}
+        </div>
+      )}
       <style jsx global>{`
         .rj-sidebar-submenu[open] > summary > .rj-sidebar-chevron {
           transform: rotate(180deg);

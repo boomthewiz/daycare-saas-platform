@@ -89,7 +89,7 @@ export default function OperationalReports() {
   if (accessError || !capabilities) return <div role="alert">{accessError || "Unlock your device to load reports."} <button className="underline" onClick={() => void refresh()}>Retry access</button></div>
   if (!capabilities.reports) return <p>Report access is required. Ask an administrator about your permissions.</p>
   return <div className="space-y-5">
-    <header data-tour="reports-heading"><p className="rj-label">Operations</p><h1 className="rj-heading-1">Reports</h1><p className="mt-2">Current people and staff snapshots, plus recorded scheduling activity.</p></header>
+    <header className="rj-workspace-banner" data-tour="reports-heading"><h1 className="rj-heading-1">Reports</h1><p className="mt-2">Current people and staff snapshots, plus recorded scheduling activity.</p></header>
     <PageTour family="reports" />
     {available.length === 0 ? <p>Your report grant does not include source management access. Ask an administrator about People, staff or schedule authority.</p> : <>
       <section aria-label="Report library" data-tour="reports-library" className="grid gap-3 md:grid-cols-3">{available.map(item => <button key={item.id} type="button" aria-pressed={report === item.id} onClick={() => change(() => { setSelected(item.id as ReportId); setStatus("") })} className={`rj-card p-4 text-left ${report === item.id ? "ring-2 ring-teal-700" : ""}`}><span className="text-sm">{item.id}</span><span className="mt-1 block font-semibold">{t(item.title)}</span><span className="mt-1 block text-sm text-slate-600">{item.id === "D3" ? "Scheduled activity, not attendance" : "Current snapshot"}</span></button>)}</section>

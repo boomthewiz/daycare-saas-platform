@@ -25,7 +25,7 @@ export default function AccessRequestsPage() {
     setLoading(false)
   }
 
-  // ✅ Approve Request → full onboarding pipeline
+  // Approve Request → full onboarding pipeline
   const handleApprove = async (request: any) => {
     setProcessingId(request.id)
 
@@ -69,7 +69,7 @@ export default function AccessRequestsPage() {
     setProcessingId(null)
   }
 
-  // ❌ Reject Request
+  // Reject Request
   const handleReject = async (id: string) => {
   setProcessingId(id)
 
@@ -109,7 +109,7 @@ export default function AccessRequestsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-pink-100 via-blue-100 to-yellow-100 flex items-center justify-center">
+      <div className="rj-card p-5">
         <p className="text-lg text-gray-500">
           Loading access requests...
         </p>
@@ -118,125 +118,122 @@ export default function AccessRequestsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-pink-100 via-blue-100 to-yellow-100 p-6">
-      <div className="max-w-5xl mx-auto">
+    <div className="mx-auto max-w-5xl space-y-5">
 
-        {/* 🫧 Header */}
-        <div className="bg-white rounded-3xl shadow-xl p-8 mb-6">
-          <h1 className="text-3xl font-bold text-gray-800">
-            ✨ Access Requests
-          </h1>
+      <header className="rj-workspace-banner">
+        <h1 className="rj-heading-1">
+          Access Requests
+        </h1>
 
-          <p className="text-gray-500 mt-2">
-            Review and approve new organization access requests
+        <p className="text-gray-500 mt-2">
+          Review and approve new organization access requests
+        </p>
+      </header>
+
+      {/* Empty State */}
+      {requests.length === 0 && (
+        <div className="rj-card p-5 text-center sm:p-8">
+          <h2 className="rj-heading-2 mb-2">
+            No pending requests
+          </h2>
+
+          <p className="text-gray-500">
+            New access requests will appear here
           </p>
         </div>
+      )}
 
-        {/* Empty State */}
-        {requests.length === 0 && (
-          <div className="bg-white rounded-3xl shadow-lg p-8 text-center">
-            <h2 className="text-2xl font-bold mb-2">
-              🎉 No Pending Requests
-            </h2>
+      {/* Requests List */}
+      {requests.length > 0 && (
+        <div className="space-y-5">
+          {requests.map((request) => (
+            <div
+              key={request.id}
+              className="rj-card min-w-0 p-4 sm:p-6"
+            >
+              <div className="flex flex-col lg:flex-row lg:justify-between gap-6">
 
-            <p className="text-gray-500">
-              New access requests will appear here
-            </p>
-          </div>
-        )}
+                {/* Left Side */}
+                <div className="min-w-0 space-y-2 wrap-anywhere">
+                  <h2 className="text-xl font-bold text-gray-800">
+                    {request.daycare_name}
+                  </h2>
 
-        {/* Requests List */}
-        {requests.length > 0 && (
-          <div className="space-y-5">
-            {requests.map((request) => (
-              <div
-                key={request.id}
-                className="bg-white rounded-3xl shadow-lg p-6"
-              >
-                <div className="flex flex-col lg:flex-row lg:justify-between gap-6">
+                  <p className="text-gray-600">
+                    👤 {request.full_name}
+                  </p>
 
-                  {/* Left Side */}
-                  <div className="space-y-2">
-                    <h2 className="text-xl font-bold text-gray-800">
-                      {request.daycare_name}
-                    </h2>
+                  <p className="text-gray-600">
+                    📧 {request.email}
+                  </p>
 
+                  {request.phone && (
                     <p className="text-gray-600">
-                      👤 {request.full_name}
+                      📞 {request.phone}
                     </p>
-
-                    <p className="text-gray-600">
-                      📧 {request.email}
-                    </p>
-
-                    {request.phone && (
-                      <p className="text-gray-600">
-                        📞 {request.phone}
-                      </p>
-                    )}
-
-                    {request.staff_size && (
-                      <p className="text-gray-600">
-                        👥 Team Size: {request.staff_size}
-                      </p>
-                    )}
-
-                    {request.message && (
-                      <div className="mt-3 p-4 rounded-2xl bg-gray-50">
-                        <p className="text-sm text-gray-600 whitespace-pre-line">
-                          {request.message}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Status Badge */}
-                    <div className="mt-3">
-                      <span
-                        className={`px-4 py-2 rounded-full text-sm font-medium ${
-                          request.status === "approved"
-                            ? "bg-green-100 text-green-700"
-                            : request.status === "rejected"
-                            ? "bg-red-100 text-red-700"
-                            : "bg-yellow-100 text-yellow-700"
-                        }`}
-                      >
-                        {request.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Right Side */}
-                  {request.status === "pending" && (
-                    <SubscriptionWriteControls><div className="flex flex-col sm:flex-row gap-3">
-
-                      <button
-                        onClick={() => handleApprove(request)}
-                        disabled={processingId === request.id}
-                        className="px-6 py-3 rounded-2xl font-semibold text-white bg-gradient-to-r from-green-400 to-emerald-400 shadow-lg hover:scale-105 transition-all disabled:opacity-50"
-                      >
-                        {processingId === request.id
-                          ? "Processing..."
-                          : "✅ Approve"}
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          handleReject(request.id)
-                        }
-                        disabled={processingId === request.id}
-                        className="px-6 py-3 rounded-2xl font-semibold text-white bg-gradient-to-r from-red-400 to-pink-400 shadow-lg hover:scale-105 transition-all disabled:opacity-50"
-                      >
-                        ❌ Reject
-                      </button>
-                    </div></SubscriptionWriteControls>
                   )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
 
-      </div>
+                  {request.staff_size && (
+                    <p className="text-gray-600">
+                      👥 Team Size: {request.staff_size}
+                    </p>
+                  )}
+
+                  {request.message && (
+                    <div className="mt-3 p-4 rounded-2xl bg-gray-50">
+                      <p className="text-sm text-gray-600 whitespace-pre-line">
+                        {request.message}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Status Badge */}
+                  <div className="mt-3">
+                    <span
+                      className={`px-4 py-2 rounded-full text-sm font-medium ${
+                        request.status === "approved"
+                          ? "bg-green-100 text-green-700"
+                          : request.status === "rejected"
+                          ? "bg-red-100 text-red-700"
+                          : "bg-yellow-100 text-yellow-700"
+                      }`}
+                    >
+                      {request.status}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Right Side */}
+                {request.status === "pending" && (
+                  <SubscriptionWriteControls><div className="flex flex-col flex-wrap gap-3 sm:flex-row">
+
+                    <button
+                      onClick={() => handleApprove(request)}
+                      disabled={processingId === request.id}
+                      className="rj-button rj-button-primary"
+                    >
+                      {processingId === request.id
+                        ? "Processing..."
+                        : "Approve"}
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        handleReject(request.id)
+                      }
+                      disabled={processingId === request.id}
+                      className="rj-button bg-red-50 text-red-800"
+                    >
+                      Reject
+                    </button>
+                  </div></SubscriptionWriteControls>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
     </div>
   )
 }
