@@ -116,6 +116,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.ok((await welcome.boundingBox()).y < (await calendar.boundingBox()).y)
   assert.ok((await branchPicker.boundingBox()).x < (await headerChecklist.boundingBox()).x)
   const sidebar=page.locator('#desktop-navigation')
+  await workspaceHeader.getByRole('button',{name:'Keep sidebar expanded'}).click()
   assert.equal(await sidebar.getByRole('region',{name:"Today's session totals"}).count(),0)
   const ready=href=>page.locator(`[data-workspace-ready="${href}"]`)
   await ready('/dashboard').waitFor()
