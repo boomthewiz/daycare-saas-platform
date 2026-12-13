@@ -9,7 +9,7 @@ import { SubscriptionWriteProvider } from "@/components/SubscriptionWriteControl
 import SchedulingTimezoneProvider from "@/components/SchedulingTimezoneProvider"
 import ServiceModelProvider from "@/components/ServiceModelProvider"
 import PortalProvider from "@/components/PortalProvider"
-import { DashboardWelcome, WorkspaceIdentityProvider } from "@/components/WorkspaceIdentity"
+import { WorkspaceIdentityProvider } from "@/components/WorkspaceIdentity"
 import WorkspaceDeepFocus from "@/components/WorkspaceDeepFocus"
 import EffectiveCapabilitiesProvider from "@/components/EffectiveCapabilitiesProvider"
 
@@ -74,7 +74,6 @@ export default function WorkspaceLayout({
       <WorkspaceNavigation sticky={stickySidebar}>
         <main data-workspace-content data-workspace-route={pathname} className="min-w-0 flex-1 p-3 sm:p-6">
           <Suspense fallback={null}><WorkspaceDeepFocus /></Suspense>
-          <DashboardWelcome />
           {children}
         </main>
       </WorkspaceNavigation>

@@ -1,16 +1,100 @@
 "use client"
 
+import { useEffect, useRef } from "react"
 import Link from "next/link"
-import { CalendarDays } from "lucide-react"
+import { ArrowRight, ArrowUpRight, CalendarDays, ListChecks } from "lucide-react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
+import { usePortal } from "@/components/PortalProvider"
+import { useWorkspaceName } from "@/components/WorkspaceIdentity"
+import { navigationItems, type NavigationItem } from "@/config/navigation"
+import styles from "./dashboard.module.css"
+
+const descriptions: Record<string, string> = {
+  "/attendance": "Check children in and out.",
+  "/meals": "Record meals and participation.",
+  "/classes": "Open class rosters and details.",
+  "/my-sessions": "View your assigned sessions.",
+  "/access-requests": "Review pending access requests.",
+  "/team-management": "Find staff and manage your team.",
+  "/reports": "View and export program reports.",
+}
+
+const dailyRoutes = ["/attendance", "/meals", "/classes", "/my-sessions"]
+const programRoutes = ["/access-requests", "/team-management", "/reports"]
+
+function DashboardLinks({ title, routes }: { title: string; routes: string[] }) {
+  const { data: capabilities } = useEffectiveCapabilities()
+  const { t } = usePortal()
+  const links = routes
+    .map(route => navigationItems.find(item => item.href === route))
+    .filter((item): item is NavigationItem =>
+      Boolean(item && (!item.permission || capabilities?.[item.permission])),
+    )
+  const section = useRef<HTMLElement>(null)
+  const linkCount = links.length
+
+  useEffect(() => {
+    const container = section.current
+    if (!container || !("IntersectionObserver" in window)) return
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)")
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue
+        observer.unobserve(target)
+        if (motion.matches && !target.matches(":focus-within")) {
+          target.setAttribute("data-entered", "")
+        }
+      }
+    }, { threshold: 0.1 })
+
+    container.querySelectorAll("[data-dashboard-link]:not([data-entered])").forEach(link => observer.observe(link))
+    return () => observer.disconnect()
+  }, [linkCount, capabilities])
+
+  if (!linkCount) return null
+
+  return (
+    <section ref={section} className={styles.section} aria-label={title}>
+      <h2 className="rj-heading-2">{title}</h2>
+      <ul className={styles.grid}>
+        {links.map(({ name, href, icon: Icon }) => (
+          <li key={href} data-dashboard-link>
+            <Link href={href} className={styles.tile}>
+              <span className={styles.icon}><Icon size={22} aria-hidden="true" /></span>
+              <span className={styles.tileCopy}>
+                <span className={styles.tileTitle}>{t(name)}</span>
+                <span className={styles.description}>{t(descriptions[href])}</span>
+              </span>
+              <ArrowUpRight className={styles.arrow} size={18} aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 export default function DashboardPage() {
-  const { data: capabilities } = useEffectiveCapabilities()
-  return <div className="space-y-4" data-workspace-ready="/dashboard">
-    {capabilities?.accessRequests && <Link href="/access-requests" className="rj-button rj-button-secondary">Pending access requests</Link>}
-    <section className="rj-card flex flex-wrap items-center justify-between gap-4 p-5">
-      <div><h1 className="rj-heading-2">Schedule</h1><p className="rj-caption mt-1">Find scheduled work in the Calendar.</p></div>
-      <Link href="/schedule" className="rj-button rj-button-secondary"><CalendarDays size={18} aria-hidden="true" />Open Calendar</Link>
-    </section>
-  </div>
+  const name = useWorkspaceName()
+
+  return (
+    <div className={styles.dashboard} data-workspace-ready="/dashboard">
+      <section className={styles.hero} aria-labelledby="dashboard-title">
+        <h1 id="dashboard-title" className={styles.title}>Welcome back{name ? `, ${name}` : ""}.</h1>
+        <div className={styles.actions}>
+          <Link href="/tasks" className="rj-button rj-button-primary">
+            <ListChecks size={19} aria-hidden="true" />
+            View Tasks
+            <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+          <Link href="/schedule" className="rj-button rj-button-secondary">
+            <CalendarDays size={19} aria-hidden="true" />
+            Open Calendar
+          </Link>
+        </div>
+      </section>
+      <DashboardLinks title="Daily care" routes={dailyRoutes} />
+      <DashboardLinks title="Program management" routes={programRoutes} />
+    </div>
+  )
 }

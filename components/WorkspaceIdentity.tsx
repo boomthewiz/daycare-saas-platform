@@ -1,7 +1,6 @@
 "use client"
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
-import { usePathname } from "next/navigation"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
 
@@ -24,13 +23,3 @@ export function WorkspaceIdentityProvider({ children }: { children: ReactNode })
 }
 
 export function useWorkspaceName() { return useContext(Identity) }
-
-export function DashboardWelcome() {
-  const name = useWorkspaceName()
-  const pathname = usePathname()
-  if (pathname !== "/dashboard") return null
-
-  return <section aria-label="Signed-in welcome" className="mb-4 min-w-0 px-1 py-2 sm:px-0">
-    <h1 className="rj-heading-1 break-words text-slate-900">Welcome back{name ? `, ${name}` : ""}.</h1>
-  </section>
-}
