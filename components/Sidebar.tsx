@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 
 import { navigationItems, type NavigationItem } from "@/config/navigation"
+import styles from "./WorkspaceChrome.module.css"
 
 const directLinks = ["/dashboard", "/my-sessions", "/tasks", "/attendance", "/meals", "/schedule"]
 const groups = [
@@ -96,14 +97,10 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
           isActive ? "page" : undefined
         }
         title={t(item.name)}
-        className={`relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl transition ${
+        className={`${styles.navItem} relative flex ${mobile ? "flex-row justify-start gap-3" : "flex-col items-center justify-center gap-1 sm:flex-row sm:gap-3 sm:px-4"} px-2 py-3 rounded-xl ${
           collapsed
             ? "justify-center"
             : "sm:justify-start"
-        } ${
-          isActive
-            ? `${mobile ? "bg-gray-100 " : ""}text-gray-900 font-semibold`
-            : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
         }`}
       >
         <Icon
@@ -120,7 +117,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
 
   return (
     <aside
-      className={`${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 bg-white border-r shadow-sm flex flex-col transition-all duration-300 ${
+      className={`${styles.sidebar} ${sticky ? "sticky top-0 h-dvh overflow-y-auto" : "min-h-[calc(100dvh-4rem)]"} ${mobile ? "w-full" : "w-20"} shrink-0 border-r flex flex-col motion-safe:transition-[width] motion-safe:duration-300 ${
         mobile ? "" : collapsed ? "sm:w-20" : "sm:w-64"
       }`}
     >
@@ -153,13 +150,13 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
                   <summary
                     title={t(name)}
                     aria-label={t(name)}
-                    className={`relative flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-xl px-2 py-3 text-gray-600 hover:bg-gray-50 [&::-webkit-details-marker]:hidden ${collapsed ? "" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
+                    className={`${styles.navItem} relative flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-2 py-3 [&::-webkit-details-marker]:hidden ${mobile ? "justify-start" : collapsed ? "justify-center" : "sm:justify-start sm:px-4"} ${active ? "font-semibold" : ""}`}
                   >
                     <Icon size={20} className="shrink-0" aria-hidden="true" />
                     <span className={`min-w-0 break-words leading-tight ${mobile ? "" : collapsed ? "sr-only" : "text-[10px] sm:text-base"}`}>{t(name)}</span>
-                    <ChevronDown size={14} className="rj-sidebar-chevron shrink-0" aria-hidden="true" />
+                    <ChevronDown size={14} className={`rj-sidebar-chevron shrink-0 ${mobile || !collapsed ? "ml-auto" : ""}`} aria-hidden="true" />
                   </summary>
-                  <div className={`flex flex-col gap-1 ${mobile || !collapsed ? "border-l border-gray-200 sm:ml-4" : ""}`}>
+                  <div className={`${styles.submenu} flex flex-col gap-1 ${mobile || !collapsed ? "ml-4 border-l" : ""}`}>
                     {items.map(renderLink)}
                   </div>
                 </details>
@@ -170,20 +167,11 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         )}
       </nav>
 
-      {/* Footer */}
-      <div className="mt-auto hidden p-4 sm:block">
-        {!collapsed ? (
-          <div className="text-sm text-gray-500">
-            {isOwner
-              ? "Owner Mode"
-              : "Staff Mode"}
-          </div>
-        ) : (
-          <div className="text-center text-gray-400">
-            ✨
-          </div>
-        )}
-      </div>
+      {!mobile && !collapsed && (
+        <div className={`${styles.role} mt-auto p-4 text-sm`}>
+          {isOwner ? "Owner Mode" : "Staff Mode"}
+        </div>
+      )}
       <style jsx global>{`
         .rj-sidebar-submenu[open] > summary > .rj-sidebar-chevron {
           transform: rotate(180deg);

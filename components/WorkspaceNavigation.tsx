@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react"
 import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
 import { watchWorkspaceReady } from "@/lib/workspace-motion"
+import styles from "./WorkspaceChrome.module.css"
 export default function WorkspaceNavigation({ sticky = false, children }: { sticky?: boolean; children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -32,11 +33,11 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
   }, [])
   return <div data-workspace-motion className="flex flex-1 flex-col">
     <Header navigation={<>
-      <button type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="desktop-navigation" onClick={() => setCollapsed(current => !current)} className="hidden h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100 sm:flex">
+      <button type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="desktop-navigation" onClick={() => setCollapsed(current => !current)} className={`${styles.toggle} hidden h-11 w-11 items-center justify-center rounded-xl sm:flex`}>
         {collapsed ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
       </button>
     <button ref={trigger} type="button" aria-label="Open navigation menu" aria-controls="mobile-navigation" aria-expanded="false"
-      className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100 sm:hidden"
+      className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl sm:hidden`}
       onClick={() => { dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
     </>} />
     <div className="flex min-w-0 flex-1">
@@ -44,7 +45,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       {children}
     </div>
     <dialog id="mobile-navigation" ref={dialog} aria-label="Navigation menu" data-workspace-popup
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 bg-white p-0"
+      className={`${styles.menu} fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 p-0`}
       onKeyDown={event => {
         if (event.key !== "Tab") return
         const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]')).filter(element => element.getClientRects().length > 0)
@@ -55,7 +56,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       }}
       onClose={() => { mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
       onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX > bounds.right) close() } }}>
-      <div className="flex min-h-16 items-center gap-2 border-b px-3 py-2"><button autoFocus type="button" aria-label="Close navigation" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-100" onClick={close}><ChevronUp size={20} /></button><span className="text-lg font-bold">ReJoyce</span></div>
+      <div className={`${styles.header} flex min-h-16 items-center gap-2 border-b px-3 py-2`}><button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronUp size={20} /></button><span className={styles.wordmark}>ReJoyce</span></div>
       <Sidebar mobile onNavigate={href => {
         if (href === pathname) close()
         else mobileDestination.current = href

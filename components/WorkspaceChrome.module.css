@@ -1,0 +1,78 @@
+.header {
+  border-color: var(--rj-border);
+  background: linear-gradient(110deg, var(--rj-mint-50), var(--rj-surface) 52%, var(--rj-lavender-50));
+}
+
+.wordmark {
+  color: var(--rj-text-primary);
+  font-family: var(--rj-font-display);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.toggle {
+  color: var(--rj-text-primary);
+}
+
+.toggle:hover {
+  background: var(--rj-teal-100);
+}
+
+.sidebar {
+  border-color: var(--rj-border);
+  background: linear-gradient(165deg, var(--rj-mint-50), var(--rj-surface) 23rem);
+}
+
+.menu {
+  background: var(--rj-surface);
+}
+
+.sidebar :global(.rj-sidebar-highlight) {
+  background: var(--rj-teal-100);
+}
+
+.navItem {
+  color: var(--rj-text-secondary);
+}
+
+.navItem > svg:first-child {
+  color: #39717a;
+}
+
+.navItem[aria-current="page"] {
+  color: var(--rj-text-primary);
+  font-weight: 800;
+}
+
+.navItem:not([aria-current="page"]):hover {
+  background: var(--rj-lavender-50);
+  color: var(--rj-text-primary);
+}
+
+.menu .navItem[aria-current="page"] {
+  background: var(--rj-teal-100);
+}
+
+.navItem:focus-visible,
+.toggle:focus-visible,
+.wordmark:focus-visible {
+  outline: 2px solid var(--rj-teal-700);
+  outline-offset: 2px;
+}
+
+.submenu {
+  border-color: var(--rj-lavender-100);
+}
+
+.role {
+  color: var(--rj-text-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .navItem,
+  .toggle {
+    transition: background-color var(--rj-duration-normal) var(--rj-ease-standard),
+      color var(--rj-duration-normal) var(--rj-ease-standard);
+  }
+}
