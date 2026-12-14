@@ -35,23 +35,17 @@
   inline-size: clamp(6.25rem, 14vw, 8.5rem);
   aspect-ratio: 3;
   overflow: hidden;
-  mix-blend-mode: multiply;
 }
 
-/* Frame the lettering and shadow inside the original square artwork. */
+/* Frame the wordmark within the transparent sun-and-wordmark lockup. */
 .wordmark img {
   position: absolute;
-  inline-size: 142%;
+  inline-size: 150.625%;
   max-inline-size: none;
   block-size: auto;
   inset: 50% auto auto 0;
-  transform: translate(-15.5%, -50.5%);
-}
-
-:global([data-portal-tone="dark"]) .wordmark {
-  mix-blend-mode: normal;
-  border-radius: 0.625rem;
-  background: #fcfcfc;
+  transform: translate(-31.15%, -68.25%);
+  clip-path: inset(42% 0 0);
 }
 
 .toggle {
