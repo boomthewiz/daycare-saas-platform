@@ -109,7 +109,29 @@
 }
 
 .menu {
-  background: linear-gradient(165deg, var(--rj-mint-50), var(--rj-surface) 25rem);
+  --workspace-popup-offset: -100% 0;
+  inline-size: min(22rem, calc(100% - 2.5rem));
+  overscroll-behavior: contain;
+  background: var(--workspace-glass);
+  backdrop-filter: var(--workspace-glass-filter);
+  border-inline-end: 1px solid rgb(255 255 255 / 70%);
+  border-start-end-radius: var(--rj-radius-lg);
+  border-end-end-radius: var(--rj-radius-lg);
+  box-shadow: var(--rj-shadow-medium);
+}
+
+.menu::backdrop {
+  background: rgb(19 40 45 / 16%);
+}
+
+.menu:dir(rtl) {
+  --workspace-popup-offset: 100% 0;
+}
+
+.drawerHeader {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
 }
 
 .menu .sidebar {
@@ -124,24 +146,17 @@
 }
 
 .mobileNav .navItem {
-  justify-content: center;
+  justify-content: flex-start;
   min-block-size: var(--rj-touch-target);
-  padding-inline: 2rem;
+  padding-inline: 0.875rem;
 }
 
 .mobileNav .navLabel {
-  text-align: center;
-}
-
-.mobileNav summary > :global(.rj-sidebar-chevron) {
-  position: absolute;
-  inset-inline-end: 0.875rem;
+  text-align: start;
 }
 
 .mobileNav .submenu {
-  margin-inline: 0.75rem;
-  border-inline: 1px solid var(--rj-lavender-100);
-  border-radius: var(--rj-radius-sm);
+  margin-inline-start: 0.875rem;
 }
 
 .sidebar :global(.rj-sidebar-highlight) {
@@ -186,8 +201,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .menu[open] .mobileNav {
-    animation: mobileMenuEnter var(--rj-duration-slow) var(--rj-ease-standard);
+  @supports not ((transition-behavior: allow-discrete) and (overlay: auto)) {
+    .menu[open] {
+      animation: mobileDrawerEnter var(--rj-duration-slow) var(--rj-ease-standard);
+    }
   }
 
   .mobileNav .navItem:active {
@@ -206,9 +223,9 @@
   }
 }
 
-@keyframes mobileMenuEnter {
+@keyframes mobileDrawerEnter {
   from {
     opacity: 0;
-    transform: translateY(0.5rem);
+    translate: var(--workspace-popup-offset);
   }
 }

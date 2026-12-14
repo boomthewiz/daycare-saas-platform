@@ -104,7 +104,7 @@ textarea:focus-visible {
     }
     [data-workspace-motion] dialog[data-workspace-popup] {
       opacity: 0;
-      translate: 0 -6px;
+      translate: var(--workspace-popup-offset, 0 -6px);
       transition: opacity 140ms ease-in, translate 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;
     }
     [data-workspace-motion] dialog[data-workspace-popup][open] {
@@ -125,7 +125,7 @@ textarea:focus-visible {
     @starting-style {
       [data-workspace-motion] dialog[data-workspace-popup][open] {
         opacity: 0;
-        translate: 0 -6px;
+        translate: var(--workspace-popup-offset, 0 -6px);
       }
       [data-workspace-motion] dialog[data-workspace-popup][open]::backdrop { opacity: 0; }
     }
