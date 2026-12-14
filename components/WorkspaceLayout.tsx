@@ -8,10 +8,11 @@ import { BranchProvider } from "@/components/BranchProvider"
 import { SubscriptionWriteProvider } from "@/components/SubscriptionWriteControls"
 import SchedulingTimezoneProvider from "@/components/SchedulingTimezoneProvider"
 import ServiceModelProvider from "@/components/ServiceModelProvider"
-import PortalProvider from "@/components/PortalProvider"
-import { WorkspaceIdentityProvider } from "@/components/WorkspaceIdentity"
+import WorkspaceSunrise from "@/components/WorkspaceSunrise"
+import PortalProvider, { usePortal } from "@/components/PortalProvider"
+import { WorkspaceIdentityProvider, useWorkspaceIdentity } from "@/components/WorkspaceIdentity"
 import WorkspaceDeepFocus from "@/components/WorkspaceDeepFocus"
-import EffectiveCapabilitiesProvider from "@/components/EffectiveCapabilitiesProvider"
+import EffectiveCapabilitiesProvider, { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 
 export default function WorkspaceLayout({
   children,
@@ -57,19 +58,11 @@ export default function WorkspaceLayout({
     )
   }
 
-  // ⏳ Global loading screen
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-gray-500 text-lg">
-          Loading your workspace...
-        </p>
-      </div>
-    )
-  }
+  if (loading) return <WorkspaceSunrise />
 
   return (
     <EffectiveCapabilitiesProvider><ServiceModelProvider><SchedulingTimezoneProvider><PortalProvider><BranchProvider><SubscriptionWriteProvider><WorkspaceIdentityProvider>
+    <WorkspaceStartup>
     <div className="min-h-screen flex flex-col bg-gray-50">
       <WorkspaceNavigation sticky={stickySidebar}>
         <main data-workspace-content data-workspace-route={pathname} className="min-w-0 flex-1 p-3 sm:p-6">
@@ -78,6 +71,21 @@ export default function WorkspaceLayout({
         </main>
       </WorkspaceNavigation>
     </div>
+    </WorkspaceStartup>
     </WorkspaceIdentityProvider></SubscriptionWriteProvider></BranchProvider></PortalProvider></SchedulingTimezoneProvider></ServiceModelProvider></EffectiveCapabilitiesProvider>
+  )
+}
+
+function WorkspaceStartup({ children }: { children: React.ReactNode }) {
+  const { data, loading } = useEffectiveCapabilities()
+  const { appearanceReady } = usePortal()
+  const { profile } = useWorkspaceIdentity()
+  const ready = data ? appearanceReady && profile !== null : !loading
+
+  return (
+    <>
+      <WorkspaceSunrise ready={ready} />
+      <div inert={!ready} aria-busy={!ready}>{children}</div>
+    </>
   )
 }
