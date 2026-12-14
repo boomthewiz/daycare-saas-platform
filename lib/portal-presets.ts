@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react"
+
 export const defaultTerms = {
   client_singular: "Client", client_plural: "Clients",
   frontline_singular: "Team Member", frontline_plural: "Team Members",
@@ -5,12 +7,44 @@ export const defaultTerms = {
   target_singular: "Target", target_plural: "Targets",
 }
 export type PortalTerms = typeof defaultTerms
-export type PortalTheme = "rejoyce" | "ocean" | "lavender"
+export type PortalTheme = "rejoyce" | "ocean" | "lavender" | "midnight" | "rejoyce-dark"
 export const themes: { id: PortalTheme; name: string; description: string }[] = [
   { id: "rejoyce", name: "ReJoyce", description: "Familiar mint and teal with soft rounded cards." },
   { id: "ocean", name: "Ocean", description: "Crisp blue accents and a calm professional feel." },
   { id: "lavender", name: "Lavender", description: "Warm violet accents and welcoming soft surfaces." },
+  { id: "midnight", name: "Midnight", description: "Deep navy surfaces with cool sky-blue accents." },
+  { id: "rejoyce-dark", name: "ReJoyce After Dark", description: "Dark teal surfaces with bright mint and soft lavender." },
 ]
+
+export function normalizePortalTheme(value: unknown): PortalTheme | null {
+  return themes.find(theme => theme.id === value)?.id ?? null
+}
+
+export function portalThemeTone(theme: PortalTheme): "light" | "dark" {
+  return theme === "midnight" || theme === "rejoyce-dark" ? "dark" : "light"
+}
+export const portalAccents = {
+  default: { name: "Theme default", swatch: "", ink: "" },
+  mint: { name: "Mint", swatch: "#C2FFE1", ink: "#24664E" },
+  lavender: { name: "Lavender", swatch: "#C5C4ED", ink: "#514584" },
+  teal: { name: "ReJoyce teal", swatch: "#7BCAD1", ink: "#24636B" },
+  sage: { name: "Sage", swatch: "#7C8F8B", ink: "#485D58" },
+  sky: { name: "Sky blue", swatch: "#C2E9FF", ink: "#245D82" },
+} as const
+
+export type PortalAccent = keyof typeof portalAccents
+export type PersonalAppearance = { theme: PortalTheme | null; accent: PortalAccent }
+
+export function normalizePortalAccent(value: unknown): PortalAccent {
+  return typeof value === "string" && Object.hasOwn(portalAccents, value) ? value as PortalAccent : "default"
+}
+
+export function portalAccentStyle(accent: PortalAccent): CSSProperties | undefined {
+  if (accent === "default") return undefined
+  const { swatch, ink } = portalAccents[accent]
+  return { "--rj-portal-swatch": swatch, "--rj-portal-ink": ink } as CSSProperties
+}
+
 export const vocabularyPresets: { id: string; name: string; terms: PortalTerms }[] = [
   { id: "general", name: "General services", terms: defaultTerms },
   { id: "education", name: "Education", terms: { ...defaultTerms, client_singular: "Student", client_plural: "Students", frontline_singular: "Teacher", frontline_plural: "Teachers", session_singular: "Lesson", session_plural: "Lessons", target_singular: "Goal", target_plural: "Goals" } },

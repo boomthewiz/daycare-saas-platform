@@ -15,7 +15,7 @@
   overflow-wrap: anywhere;
   border: 1px solid var(--rj-border);
   border-radius: var(--rj-radius-lg);
-  color: #1f2937;
+  color: var(--rj-text-primary);
 }
 
 .title {
@@ -81,12 +81,12 @@
   block-size: 2.75rem;
   border-radius: var(--rj-radius-sm);
   background: var(--rj-teal-50);
-  color: #23565e;
+  color: var(--rj-portal-icon, #23565e);
 }
 
 .grid li:nth-child(even) .icon {
   background: var(--rj-lavender-50);
-  color: #514890;
+  color: var(--rj-portal-icon, #514890);
 }
 
 .tileCopy {
@@ -139,7 +139,7 @@
   .hero {
     gap: 0.5rem;
     padding: 1.125rem;
-    box-shadow: inset 0 1px rgb(255 255 255 / 75%);
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 75%));
   }
 
   .title {
@@ -171,7 +171,7 @@
   .grid {
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: auto;
-    background: radial-gradient(ellipse at 10% 4%, var(--rj-lavender-50), transparent 60%),
+    background: radial-gradient(ellipse at 10% 4%, var(--rj-theme-halo, var(--rj-lavender-50)), transparent 60%),
       radial-gradient(ellipse at 100% 70%, var(--rj-mint-100), transparent 72%);
     border-radius: var(--rj-radius-md);
   }
@@ -181,7 +181,7 @@
     padding: 0.625rem 0.75rem;
     border-color: color-mix(in srgb, var(--rj-border-strong) 70%, transparent);
     background: var(--workspace-glass);
-    box-shadow: inset 0 1px rgb(255 255 255 / 72%);
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 72%));
   }
 
   .icon,
@@ -189,7 +189,7 @@
     inline-size: 2.5rem;
     block-size: 2.5rem;
     background: var(--workspace-nav-active);
-    color: #514890;
+    color: var(--rj-portal-icon, #514890);
   }
 
   .arrow,

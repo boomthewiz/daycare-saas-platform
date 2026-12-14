@@ -1,9 +1,10 @@
-require('./setup.cjs')
 /* eslint-disable @typescript-eslint/no-require-imports -- CommonJS offline PostgreSQL test harness. */
+require('./setup.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { loadCareDatabase, applyCareMigration } = require('./helpers/care-db.cjs')
+const { createDatabase, ids, actor: signInAs } = require('./client-program.fixture.cjs')
 test('imports are atomic, repeat-safe and retain grants, business, device and subscription boundaries', {
   skip: false,
 }, async () => {
@@ -59,4 +60,69 @@ test('imports are atomic, repeat-safe and retain grants, business, device and su
     await db.exec('RESET ROLE; SET ROLE anon')
     await assert.rejects(call(sample),{code:'42501'})
   } finally { await db.close() }
+})
+
+test('appearance and photo settings are private to the unlocked account', async () => {
+  const db = await createDatabase()
+  const migration = name => {
+    const directory = path.join(__dirname, '../supabase/migrations')
+    return fs.readFileSync(path.join(directory, fs.readdirSync(directory).find(file => file.endsWith(name))), 'utf8')
+  }
+  try {
+    await db.exec('RESET ROLE')
+    await db.exec(migration('_portal_enhancements.sql'))
+    await db.query('INSERT INTO public.organization_terminology(organization_id) VALUES ($1), ($2)', [ids.org, ids.foreignOrg])
+    await db.exec(migration('_workspace_personalization.sql'))
+
+    const readAppearance = () => db.query('SELECT user_id, theme, accent FROM public.profile_appearance')
+    const saveAppearance = (user, theme, accent) => db.query(
+      'INSERT INTO public.profile_appearance(user_id, theme, accent) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, accent = EXCLUDED.accent RETURNING theme, accent',
+      [user, theme, accent],
+    )
+    const jpeg = 'data:image/jpeg;base64,/9j/AA=='
+    const savePhoto = (user, image = jpeg) => db.query(
+      'INSERT INTO public.profile_photos(user_id, image_data) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET image_data = EXCLUDED.image_data RETURNING image_data',
+      [user, image],
+    )
+    const readPhotos = () => db.query('SELECT user_id, image_data FROM public.profile_photos')
+
+    await signInAs(db)
+    assert.deepEqual((await readAppearance()).rows, [])
+    assert.deepEqual((await saveAppearance(ids.owner, 'midnight', 'sky')).rows, [{ theme: 'midnight', accent: 'sky' }])
+    assert.equal((await db.query('SELECT portal_theme FROM public.organization_terminology')).rows[0].portal_theme, 'rejoyce')
+    await assert.rejects(saveAppearance(ids.staff, 'lavender', 'default'), { code: '42501' })
+    await assert.rejects(saveAppearance(ids.owner, 'midnight', 'arbitrary-color'), { code: '23514' })
+    await assert.rejects(saveAppearance(ids.owner, 'unknown', 'teal'), { code: '23514' })
+    await assert.rejects(savePhoto(ids.staff), { code: '42501' })
+    await assert.rejects(savePhoto(ids.owner, 'data:image/svg+xml;base64,AAAA'), { code: '23514' })
+    await assert.rejects(savePhoto(ids.owner, jpeg.replace('AA==', 'A'.repeat(70000))), { code: '23514' })
+    await savePhoto(ids.owner)
+
+    await signInAs(db, ids.staff, ids.staffDevice)
+    assert.deepEqual((await readAppearance()).rows, [])
+    await saveAppearance(ids.staff, 'rejoyce-dark', 'mint')
+    assert.deepEqual((await readAppearance()).rows, [{ user_id: ids.staff, theme: 'rejoyce-dark', accent: 'mint' }])
+    assert.equal((await db.query('UPDATE public.profile_appearance SET theme = $2 WHERE user_id = $1 RETURNING theme', [ids.owner, 'ocean'])).rows.length, 0)
+    assert.deepEqual((await saveAppearance(ids.staff, null, 'default')).rows, [{ theme: null, accent: 'default' }])
+    assert.equal((await readPhotos()).rows.length, 0)
+    await savePhoto(ids.staff)
+    const replacement = jpeg.replace('AA==', 'AQ==')
+    await savePhoto(ids.staff, replacement)
+    assert.deepEqual((await readPhotos()).rows, [{ user_id: ids.staff, image_data: replacement }])
+    assert.equal((await db.query('DELETE FROM public.profile_photos WHERE user_id = $1 RETURNING user_id', [ids.owner])).rows.length, 0)
+    assert.equal((await db.query('DELETE FROM public.profile_photos WHERE user_id = $1 RETURNING user_id', [ids.staff])).rows.length, 1)
+
+    await db.query('RESET ROLE')
+    await db.query('UPDATE public.device_sessions SET revoked = true WHERE session_id = $1', [ids.device])
+    await signInAs(db)
+    assert.equal((await readPhotos()).rows.length, 0)
+    assert.equal((await readAppearance()).rows.length, 0)
+    await assert.rejects(savePhoto(ids.owner), { code: '42501' })
+    await assert.rejects(saveAppearance(ids.owner, 'ocean', 'default'), { code: '42501' })
+    await db.exec('RESET ROLE; SET ROLE anon')
+    await assert.rejects(readPhotos(), { code: '42501' })
+    await assert.rejects(readAppearance(), { code: '42501' })
+  } finally {
+    await db.close()
+  }
 })
