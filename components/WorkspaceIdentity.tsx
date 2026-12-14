@@ -13,17 +13,26 @@ type WorkspaceIdentity = {
 const Identity = createContext<WorkspaceIdentity>({ profile: null, refresh: async () => {}, updatePhoto: () => {} })
 
 async function loadProfile(id: string): Promise<WorkspaceProfile> {
-  const result = await supabase.from("users").select("full_name,profile_photos(image_data)").eq("id", id).single()
+  const result = await supabase.from("users").select("full_name,profile_photos(image_data)").eq("id", id).abortSignal(AbortSignal.timeout(10000)).single()
   if (result.error) {
-    const fallback = await supabase.from("users").select("full_name").eq("id", id).single()
+    const fallback = await supabase.from("users").select("full_name").eq("id", id).abortSignal(AbortSignal.timeout(10000)).single()
     return { id, name: fallback.data?.full_name?.trim() || "", photo: null, photoAvailable: false }
   }
   const row = result.data?.profile_photos
   const image = (Array.isArray(row) ? row[0] : row)?.image_data
+  let photo: string | null = null
+  if (typeof image === "string" && image.startsWith("data:image/jpeg;base64,")) {
+    const avatar = new Image()
+    avatar.src = image
+    try {
+      await avatar.decode()
+      photo = image
+    } catch { /* The header can fall back to initials for a corrupt image. */ }
+  }
   return {
     id,
     name: result.data?.full_name?.trim() || "",
-    photo: typeof image === "string" && image.startsWith("data:image/jpeg;base64,") ? image : null,
+    photo,
     photoAvailable: true,
   }
 }
@@ -38,6 +47,8 @@ export function WorkspaceIdentityProvider({ children }: { children: ReactNode })
     if (!userId) return
     await loadProfile(userId).then(next => {
       if (request === version.current) setProfile(next)
+    }).catch(() => {
+      if (request === version.current) setProfile({ id: userId, name: "", photo: null, photoAvailable: false })
     })
   }, [userId])
 

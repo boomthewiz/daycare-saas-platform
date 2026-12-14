@@ -103,8 +103,13 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
     assert.equal(duration<0.001,width===320,'mobile drawer respects reduced motion')
     const bounds=await menu.boundingBox()
     assert.ok(bounds.width<width && width-bounds.width>=39,'part of the page remains visible')
-    const labelStart=name=>menu.getByRole('link',{name,exact:true}).locator('span').first().evaluate(label=>label.getBoundingClientRect().left)
-    assert.equal(await labelStart('Home'),await labelStart('Tasks'),'mobile labels align from the left')
+    // Measure both labels together so the drawer's transition cannot move between reads.
+    const labelStarts=await menu.evaluate(node=>['Home','Tasks'].map(name=>{
+     const link=Array.from(node.querySelectorAll('a')).find(item=>item.textContent.trim()===name)
+     return link?.querySelector('span')?.getBoundingClientRect().left
+    }))
+    assert.equal(typeof labelStarts[0],'number','Home label has a position')
+    assert.equal(labelStarts[0],labelStarts[1],'mobile labels align from the left')
     await menu.locator('summary[aria-label="People"]').click()
     assert.deepEqual(await menu.locator('details[open] > summary').evaluateAll(items=>items.map(item=>item.getAttribute('aria-label'))),['People'])
     await menu.locator('summary[aria-label="Schedule"]').click()

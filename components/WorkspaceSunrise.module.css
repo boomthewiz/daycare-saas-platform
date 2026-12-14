@@ -1,0 +1,68 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(ellipse at center, #21414b, #0c2328 68%);
+  color: #dcf8ed;
+  text-align: center;
+  transition: opacity 180ms ease, visibility 180ms;
+}
+
+.screen[data-ready="true"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.mark {
+  width: min(108px, 32vw);
+  animation: glow 3.2s 1s ease-in-out infinite;
+}
+
+.mark > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.screen[data-ready="true"] .mark {
+  animation: none;
+}
+
+.sun {
+  animation: rise 650ms cubic-bezier(.2, .75, .28, 1) both;
+}
+
+.ray {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ray 420ms ease-out both;
+}
+
+.ray:nth-child(1) { animation-delay: 190ms; }
+.ray:nth-child(2) { animation-delay: 250ms; }
+.ray:nth-child(3) { animation-delay: 310ms; }
+.ray:nth-child(4) { animation-delay: 370ms; }
+.ray:nth-child(5) { animation-delay: 430ms; }
+
+@keyframes rise {
+  from { transform: translateY(67px); opacity: .3; }
+}
+
+@keyframes ray {
+  from { transform: scale(.6); opacity: .28; }
+}
+
+@keyframes glow {
+  50% { filter: drop-shadow(0 0 12px #6de4a052); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen { transition: none; }
+  .mark, .sun, .ray { animation: none; }
+}
