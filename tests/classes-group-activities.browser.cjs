@@ -95,9 +95,20 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   for(const width of [320,390,768,1280]){
    await page.setViewportSize({width,height:900})
    if(width<640){
+    await page.emulateMedia({reducedMotion:width===320?'reduce':'no-preference'})
     await page.getByRole('button',{name:'Open navigation menu'}).click()
     const menu=page.getByRole('dialog',{name:'Navigation menu'})
     await menu.getByRole('link',{name:'Staff schedules',exact:true}).waitFor()
+    const navigation=menu.getByRole('navigation',{name:'Main navigation'})
+    const animation=await navigation.evaluate(node=>getComputedStyle(node).animationName)
+    assert.equal(animation==='none',width===320,'mobile menu reveal respects reduced motion')
+    const centered=await menu.getByRole('link',{name:'Home',exact:true}).evaluate(link=>{
+     const icon=link.querySelector('svg').getBoundingClientRect()
+     const label=link.querySelector('span').getBoundingClientRect()
+     const row=link.getBoundingClientRect()
+     return Math.abs((icon.left+label.right)/2-(row.left+row.right)/2)<1
+    })
+    assert.equal(centered,true,'mobile navigation centers the icon and label together')
     await menu.locator('summary[aria-label="People"]').click()
     assert.deepEqual(await menu.locator('details[open] > summary').evaluateAll(items=>items.map(item=>item.getAttribute('aria-label'))),['People'])
     await menu.locator('summary[aria-label="Schedule"]').click()
