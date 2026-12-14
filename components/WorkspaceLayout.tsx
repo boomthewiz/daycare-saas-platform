@@ -85,7 +85,7 @@ function WorkspaceStartup({ children }: { children: React.ReactNode }) {
   return (
     <>
       <WorkspaceSunrise ready={ready} />
-      <div inert={!ready} aria-busy={!ready}>{children}</div>
+      <div data-workspace-startup inert={!ready} aria-busy={!ready}>{children}</div>
     </>
   )
 }
