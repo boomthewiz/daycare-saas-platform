@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
 import Header from "@/components/Header"
 import WorkspaceWordmark from "@/components/WorkspaceWordmark"
-import { ChevronDown, ChevronUp, PanelLeft } from "lucide-react"
+import { ChevronDown, ChevronLeft, PanelLeft } from "lucide-react"
 import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
 import { watchWorkspaceReady } from "@/lib/workspace-motion"
@@ -67,7 +67,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       {children}
     </div>
     <dialog id="mobile-navigation" ref={dialog} aria-label="Navigation menu" data-workspace-popup
-      className={`${styles.menu} fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 p-0`}
+      className={`${styles.menu} fixed inset-y-0 start-0 m-0 h-dvh max-h-none max-w-none overflow-y-auto border-0 p-0`}
       onKeyDown={event => {
         if (event.key !== "Tab") return
         const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]')).filter(element => element.getClientRects().length > 0)
@@ -77,9 +77,13 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }}
       onClose={() => { mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
-      onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX > bounds.right) close() } }}>
-      <div className={`${styles.header} flex min-h-16 items-center gap-2 border-b px-3 py-2`}>
-        <button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronUp size={20} /></button>
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX > bounds.right) close()
+      }}>
+      <div className={`${styles.header} ${styles.drawerHeader} flex min-h-16 items-center gap-2 border-b px-3 py-2`}>
+        <button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronLeft size={20} /></button>
         <WorkspaceWordmark />
       </div>
       <Sidebar mobile onNavigate={href => {

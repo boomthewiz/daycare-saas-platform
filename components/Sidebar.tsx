@@ -128,7 +128,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
       {/* Navigation */}
       <nav
         ref={nav}
-        className="relative isolate flex flex-col gap-2 px-2 pt-3"
+        className={`${mobile ? styles.mobileNav : ""} relative isolate flex flex-col gap-2 px-2 pt-3`}
         aria-label="Main navigation"
       >
         {!mobile && <span ref={highlight} hidden aria-hidden="true" className="rj-sidebar-highlight" />}

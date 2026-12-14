@@ -109,7 +109,54 @@
 }
 
 .menu {
-  background: var(--rj-surface);
+  --workspace-popup-offset: -100% 0;
+  inline-size: min(22rem, calc(100% - 2.5rem));
+  overscroll-behavior: contain;
+  background: var(--workspace-glass);
+  backdrop-filter: var(--workspace-glass-filter);
+  border-inline-end: 1px solid rgb(255 255 255 / 70%);
+  border-start-end-radius: var(--rj-radius-lg);
+  border-end-end-radius: var(--rj-radius-lg);
+  box-shadow: var(--rj-shadow-medium);
+}
+
+.menu::backdrop {
+  background: rgb(19 40 45 / 16%);
+}
+
+.menu:dir(rtl) {
+  --workspace-popup-offset: 100% 0;
+}
+
+.drawerHeader {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.menu .sidebar {
+  border-inline-end: 0;
+  background: transparent;
+}
+
+.mobileNav {
+  inline-size: min(100%, 27rem);
+  margin-inline: auto;
+  padding: 1rem clamp(1rem, 5vw, 1.5rem) max(1rem, env(safe-area-inset-bottom));
+}
+
+.mobileNav .navItem {
+  justify-content: flex-start;
+  min-block-size: var(--rj-touch-target);
+  padding-inline: 0.875rem;
+}
+
+.mobileNav .navLabel {
+  text-align: start;
+}
+
+.mobileNav .submenu {
+  margin-inline-start: 0.875rem;
 }
 
 .sidebar :global(.rj-sidebar-highlight) {
@@ -154,9 +201,31 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  @supports not ((transition-behavior: allow-discrete) and (overlay: auto)) {
+    .menu[open] {
+      animation: mobileDrawerEnter var(--rj-duration-slow) var(--rj-ease-standard);
+    }
+  }
+
+  .mobileNav .navItem:active {
+    scale: 0.98;
+  }
+
+  .mobileNav .navItem {
+    transition: scale var(--rj-duration-fast) var(--rj-ease-standard),
+      background-color var(--rj-duration-normal) var(--rj-ease-standard);
+  }
+
   .navItem,
   .toggle {
     transition: background-color var(--rj-duration-normal) var(--rj-ease-standard),
       color var(--rj-duration-normal) var(--rj-ease-standard);
+  }
+}
+
+@keyframes mobileDrawerEnter {
+  from {
+    opacity: 0;
+    translate: var(--workspace-popup-offset);
   }
 }
