@@ -38,7 +38,7 @@
 .rj-workspace-wash,
 .rj-workspace-banner {
   background:
-    radial-gradient(ellipse at 92% 0%, var(--rj-lavender-100), transparent 53%),
+    radial-gradient(ellipse at 92% 0%, var(--rj-portal-selection, var(--rj-theme-halo, var(--rj-lavender-100))), transparent 53%),
     linear-gradient(125deg, var(--rj-mint-50), var(--rj-teal-50));
 }
 

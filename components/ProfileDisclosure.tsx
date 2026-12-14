@@ -3,6 +3,8 @@
 import Link from "next/link"
 import { ClipboardCheck } from "lucide-react"
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
+import { useWorkspaceIdentity } from "@/components/WorkspaceIdentity"
+import WorkspaceAvatar from "@/components/WorkspaceAvatar"
 
 export type ProfileDisclosureHandle = {
   bounds: () => DOMRect | undefined
@@ -17,6 +19,7 @@ export default function ProfileDisclosure({ fullName, checklistId, onChecklist, 
   ref?: Ref<ProfileDisclosureHandle>
 }) {
   const details = useRef<HTMLDetailsElement>(null)
+  const { profile } = useWorkspaceIdentity()
   const summary = useRef<HTMLElement>(null)
   const close = () => { if (details.current) details.current.open = false }
   useImperativeHandle(ref, () => ({
@@ -51,8 +54,8 @@ export default function ProfileDisclosure({ fullName, checklistId, onChecklist, 
       summary.current?.focus({ preventScroll: true })
     }}>
     <summary ref={summary} aria-label="Profile" title="Profile"
-      className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full bg-gradient-to-r from-pink-300 to-purple-300 font-bold text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-      <span aria-hidden="true">{fullName.trim().charAt(0).toUpperCase() || "U"}</span>
+      className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full bg-gradient-to-r from-pink-300 to-purple-300 font-bold text-[#1f2937] focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+      <WorkspaceAvatar fullName={fullName} photo={profile?.photo ?? null} />
     </summary>
     <div className="absolute top-full right-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-lg">
       <p className="break-words px-3 py-2 text-xs font-semibold text-slate-600">{fullName || "Signed-in account"}</p>

@@ -5,7 +5,7 @@
     color-mix(in srgb, var(--rj-surface) 60%, transparent)
   );
   --workspace-glass-filter: blur(14px) saturate(145%);
-  --workspace-nav-active: color-mix(in srgb, var(--rj-lavender-100) 72%, var(--rj-surface));
+  --workspace-nav-active: var(--rj-portal-selection, color-mix(in srgb, var(--rj-lavender-100) 72%, var(--rj-surface)));
 }
 
 .header {
@@ -22,7 +22,7 @@
   pointer-events: none;
   background: var(--workspace-glass);
   backdrop-filter: var(--workspace-glass-filter);
-  box-shadow: inset 0 -1px rgb(255 255 255 / 70%);
+  box-shadow: inset 0 -1px var(--rj-glass-edge, rgb(255 255 255 / 70%));
 }
 
 @keyframes revealNavLabel {
@@ -35,17 +35,17 @@
   inline-size: clamp(6.25rem, 14vw, 8.5rem);
   aspect-ratio: 3;
   overflow: hidden;
-  mix-blend-mode: multiply;
 }
 
-/* Frame the lettering and shadow inside the original square artwork. */
+/* Frame the wordmark within the transparent sun-and-wordmark lockup. */
 .wordmark img {
   position: absolute;
-  inline-size: 142%;
+  inline-size: 150.625%;
   max-inline-size: none;
   block-size: auto;
   inset: 50% auto auto 0;
-  transform: translate(-15.5%, -50.5%);
+  transform: translate(-31.15%, -68.25%);
+  clip-path: inset(42% 0 0);
 }
 
 .toggle {
@@ -105,7 +105,7 @@
 }
 
 :global([data-rail-expanded="true"]) :global(#desktop-navigation) .sidebar {
-  box-shadow: inset -1px 0 rgb(255 255 255 / 70%), var(--rj-shadow-medium);
+  box-shadow: inset -1px 0 var(--rj-glass-edge, rgb(255 255 255 / 70%)), var(--rj-shadow-medium);
 }
 
 .menu {
@@ -114,7 +114,7 @@
   overscroll-behavior: contain;
   background: var(--workspace-glass);
   backdrop-filter: var(--workspace-glass-filter);
-  border-inline-end: 1px solid rgb(255 255 255 / 70%);
+  border-inline-end: 1px solid var(--rj-glass-edge, rgb(255 255 255 / 70%));
   border-start-end-radius: var(--rj-radius-lg);
   border-end-end-radius: var(--rj-radius-lg);
   box-shadow: var(--rj-shadow-medium);
@@ -168,7 +168,7 @@
 }
 
 .navItem > svg:first-child {
-  color: #39717a;
+  color: var(--rj-portal-icon, #39717a);
 }
 
 .navItem[aria-current="page"] {

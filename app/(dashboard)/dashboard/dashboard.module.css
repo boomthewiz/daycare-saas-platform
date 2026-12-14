@@ -15,7 +15,7 @@
   overflow-wrap: anywhere;
   border: 1px solid var(--rj-border);
   border-radius: var(--rj-radius-lg);
-  color: #1f2937;
+  color: var(--rj-text-primary);
 }
 
 .title {
@@ -81,12 +81,12 @@
   block-size: 2.75rem;
   border-radius: var(--rj-radius-sm);
   background: var(--rj-teal-50);
-  color: #23565e;
+  color: var(--rj-portal-icon, #23565e);
 }
 
 .grid li:nth-child(even) .icon {
   background: var(--rj-lavender-50);
-  color: #514890;
+  color: var(--rj-portal-icon, #514890);
 }
 
 .tileCopy {
@@ -107,9 +107,14 @@
   line-height: 1.35;
 }
 
-.arrow {
+.arrow,
+.mobileArrow {
   flex: none;
   color: var(--rj-text-secondary);
+}
+
+.mobileArrow {
+  display: none;
 }
 
 @container (min-width: 29rem) {
@@ -125,10 +130,89 @@
   }
 }
 
+@media (width < 40rem) {
+  .dashboard {
+    gap: 1.5rem;
+    padding-block-end: max(1.5rem, env(safe-area-inset-bottom));
+  }
+
+  .hero {
+    gap: 0.5rem;
+    padding: 1.125rem;
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 75%));
+  }
+
+  .title {
+    font-size: clamp(1.75rem, 7.5cqi, 2.25rem);
+  }
+
+  .actions {
+    gap: 0.5rem;
+  }
+
+  .actions a {
+    flex: 1 1 8.5rem;
+    padding: 0.625rem 0.5rem;
+    border-radius: var(--rj-radius-sm);
+    font-size: 0.875rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .actions a svg {
+    flex: none;
+  }
+
+  .section,
+  .grid {
+    gap: 0.625rem;
+  }
+
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    background: radial-gradient(ellipse at 10% 4%, var(--rj-theme-halo, var(--rj-lavender-50)), transparent 60%),
+      radial-gradient(ellipse at 100% 70%, var(--rj-mint-100), transparent 72%);
+    border-radius: var(--rj-radius-md);
+  }
+
+  .tile {
+    min-block-size: 4.5rem;
+    padding: 0.625rem 0.75rem;
+    border-color: color-mix(in srgb, var(--rj-border-strong) 70%, transparent);
+    background: var(--workspace-glass);
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 72%));
+  }
+
+  .icon,
+  .grid li:nth-child(even) .icon {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    background: var(--workspace-nav-active);
+    color: var(--rj-portal-icon, #514890);
+  }
+
+  .arrow,
+  .taskArrow {
+    display: none;
+  }
+
+  .mobileArrow {
+    display: block;
+  }
+}
+
 @keyframes enter {
   from {
     opacity: 0.72;
     transform: translateY(0.5rem);
+  }
+}
+
+@keyframes phoneReveal {
+  from {
+    opacity: 0.84;
+    transform: translateY(0.3125rem);
   }
 }
 
@@ -146,6 +230,12 @@
 
   .tile:active {
     transform: scale(0.99);
+  }
+
+  @media (width < 40rem) {
+    .grid li[data-entered]:not(:focus-within) {
+      animation: phoneReveal var(--rj-duration-slow) var(--rj-ease-standard);
+    }
   }
 
   @media (hover: hover) {

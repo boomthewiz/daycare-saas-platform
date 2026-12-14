@@ -1,9 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import ProfilePinSettings from "@/components/ProfilePinSettings"
 import ProfilePasswordSettings from "@/components/ProfilePasswordSettings"
+import ProfilePhotoSettings from "@/components/ProfilePhotoSettings"
 
 type Profile = { full_name: string | null; role: string | null; email: string }
 
@@ -32,7 +34,7 @@ export default function ProfilePage() {
   return <div className="mx-auto max-w-2xl space-y-6">
     <header className="rj-workspace-banner">
       <h1 className="rj-heading-1">Profile</h1>
-      <p className="rj-caption mt-2">Account details are read-only here. You can manage your password and PIN below.</p>
+      <p className="rj-caption mt-2">Manage your profile photo, password, and PIN.</p>
     </header>
     <section className="rj-card space-y-4 p-4 sm:p-6" aria-label="Account details">
       {loading ? <p role="status">Loading profile…</p> : error ? <div role="alert"><p>{error}</p><button type="button" className="rj-button rj-button-secondary mt-3" onClick={() => void load()}>Try again</button></div> : profile && <dl className="space-y-4">
@@ -40,6 +42,11 @@ export default function ProfilePage() {
         <div><dt className="rj-label">Email address</dt><dd className="mt-1 break-all">{profile.email || "Not set"}</dd></div>
         <div><dt className="rj-label">Role</dt><dd className="mt-1 capitalize">{profile.role || "Not set"}</dd></div>
       </dl>}
+    </section>
+    <ProfilePhotoSettings />
+    <section className="rj-card space-y-3 p-4 sm:p-6">
+      <h2 className="rj-heading-2">Appearance</h2>
+      <Link href="/setup/appearance#personal-appearance" className="rj-button rj-button-secondary rj-button-action">Customize my workspace colors</Link>
     </section>
     <ProfilePasswordSettings />
     <ProfilePinSettings />

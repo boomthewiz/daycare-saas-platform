@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import Link from "next/link"
-import { ArrowRight, ArrowUpRight, CalendarDays, ListChecks } from "lucide-react"
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, ListChecks } from "lucide-react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { usePortal } from "@/components/PortalProvider"
 import { useWorkspaceName } from "@/components/WorkspaceIdentity"
@@ -66,6 +66,7 @@ function DashboardLinks({ title, routes }: { title: string; routes: string[] }) 
                 <span className={styles.description}>{t(descriptions[href])}</span>
               </span>
               <ArrowUpRight className={styles.arrow} size={18} aria-hidden="true" />
+              <ChevronRight className={styles.mobileArrow} size={18} aria-hidden="true" />
             </Link>
           </li>
         ))}
@@ -85,7 +86,7 @@ export default function DashboardPage() {
           <Link href="/tasks" className="rj-button rj-button-primary">
             <ListChecks size={19} aria-hidden="true" />
             View Tasks
-            <ArrowRight size={17} aria-hidden="true" />
+            <ArrowRight className={styles.taskArrow} size={17} aria-hidden="true" />
           </Link>
           <Link href="/schedule" className="rj-button rj-button-secondary">
             <CalendarDays size={19} aria-hidden="true" />
