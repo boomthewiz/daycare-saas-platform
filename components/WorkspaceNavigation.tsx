@@ -8,12 +8,19 @@ import Sidebar from "@/components/Sidebar"
 import useWorkspaceMotion from "@/components/useWorkspaceMotion"
 import { watchWorkspaceReady } from "@/lib/workspace-motion"
 import styles from "./WorkspaceChrome.module.css"
+function isOutsideDrawer(event: React.MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
+}
+
 export default function WorkspaceNavigation({ sticky = false, children }: { sticky?: boolean; children: React.ReactNode }) {
   const [keepExpanded, setKeepExpanded] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [keyboardFocus, setKeyboardFocus] = useState(false)
   const expanded = keepExpanded || hovered || keyboardFocus
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdropPress = useRef(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const mobileDestination = useRef<string | null>(null)
   const pathname = usePathname()
@@ -42,7 +49,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       </button>
     <button ref={trigger} type="button" aria-label="Open navigation menu" aria-controls="mobile-navigation" aria-expanded="false"
       className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl sm:hidden`}
-      onClick={() => { dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
+      onClick={() => { dialog.current?.setAttribute("closedby", "any"); dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
     </>} />
     <div className="flex min-w-0 flex-1">
       <div
@@ -76,11 +83,14 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }}
-      onClose={() => { mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
+      onPointerDown={event => { backdropPress.current = event.button === 0 && isOutsideDrawer(event) }}
+      onPointerCancel={() => { backdropPress.current = false }}
+      onClose={() => { backdropPress.current = false; mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
       onClick={event => {
-        if (event.target !== event.currentTarget) return
-        const bounds = event.currentTarget.getBoundingClientRect()
-        if (event.clientX < bounds.left || event.clientX > bounds.right) close()
+        // Native light dismissal is not available in all dialog implementations.
+        const startedOutside = backdropPress.current
+        backdropPress.current = false
+        if (startedOutside && isOutsideDrawer(event)) close()
       }}>
       <div className={`${styles.header} ${styles.drawerHeader} flex min-h-16 items-center gap-2 border-b px-3 py-2`}>
         <button autoFocus type="button" aria-label="Close navigation" className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl`} onClick={close}><ChevronLeft size={20} /></button>
