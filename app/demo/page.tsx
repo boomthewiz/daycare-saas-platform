@@ -18,6 +18,11 @@ export default function DemoPage() {
     <header className="max-w-3xl space-y-4"><p className="font-bold text-teal-800">See ReJoyce in action</p><h1 className="text-4xl font-bold">More time for the children.<br />Less time managing the details.</h1><p className="text-lg">Explore the real interface at your own pace, from importing a child list to reviewing everyday work.</p><div className="space-y-2"><StartFreeLink /><p className="text-sm text-slate-600">For childcare centers and schools. No credit card required.</p></div></header>
     <ProductTours />
     <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-start-heading"><h2 id="demo-start-heading" className="text-xl font-bold">Ready to try it with your team?</h2><StartFreeLink /></section>
+    <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-aba-heading">
+      <h2 id="demo-aba-heading" className="text-xl font-bold">Looking for the ABA workflow?</h2>
+      <p>See a fictional ABA session and its reviewed report. These read-only examples are separate from the hands-on daycare demo.</p>
+      <Link href="/demo/aba" className="rj-button rj-button-secondary inline-flex w-fit">See ABA examples</Link>
+    </section>
     <p>Questions about your workflow? <a className="underline" href="mailto:support@rejoyceapp.com">Contact ReJoyce support</a>.</p>
   </main>
 }
