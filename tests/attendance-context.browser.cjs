@@ -314,6 +314,38 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.setViewportSize({width:390,height:844})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'mobile attendance page should not overflow viewport')
   if(process.env.TEST_SCREENSHOT_DIR){fs.mkdirSync(process.env.TEST_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.TEST_SCREENSHOT_DIR,'attendance-mobile.png'),fullPage:true})}
+  const mobileMenuTrigger=page.getByRole('button',{name:'Open navigation menu'})
+  const mobileDrawer=page.getByRole('dialog',{name:'Navigation menu'})
+  await page.emulateMedia({reducedMotion:'reduce'})
+  const assertMobileDrawerClosed=async()=>{
+    await mobileDrawer.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open navigation menu'&&document.activeElement.getAttribute('aria-expanded')==='false')
+  }
+  const outsideDrawer=async()=>{
+    const bounds=await mobileDrawer.boundingBox()
+    const viewport=page.viewportSize()
+    assert.ok(bounds&&viewport&&Math.floor(bounds.x+bounds.width)+4<viewport.width,'drawer leaves tappable backdrop space')
+    return {x:Math.floor(bounds.x+bounds.width)+4,y:Math.floor(viewport.height/2)}
+  }
+  await mobileMenuTrigger.click()
+  await mobileDrawer.waitFor({state:'visible'})
+  const closeControl=mobileDrawer.getByRole('button',{name:'Close navigation'})
+  assert.equal(await closeControl.evaluate(node=>node===document.activeElement),true,'focus starts inside drawer')
+  const cdpTouch=await context.newCDPSession(page)
+  await cdpTouch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[await outsideDrawer()]})
+  await cdpTouch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await assertMobileDrawerClosed()
+  await cdpTouch.detach()
+  await mobileMenuTrigger.click()
+  await mobileDrawer.waitFor({state:'visible'})
+  const backdrop=await outsideDrawer()
+  await page.mouse.click(backdrop.x,backdrop.y)
+  await assertMobileDrawerClosed()
+  await mobileMenuTrigger.press('Enter')
+  await mobileDrawer.waitFor({state:'visible'})
+  await page.keyboard.press('Escape')
+  await assertMobileDrawerClosed()
+  await page.emulateMedia({reducedMotion:'no-preference'})
   await inspect(`INSERT INTO rejoyce_security.session_choices(organization_id,kind,label,created_by) SELECT '${ids.org}','tag','AAA '||lpad(n::text,4,'0'),'${ids.owner}' FROM generate_series(1,530) n`)
   await page.setViewportSize({width:1280,height:900});await page.goto(base+'/sessions')
   await page.getByLabel('Client',{exact:true}).waitFor()
