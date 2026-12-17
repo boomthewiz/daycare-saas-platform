@@ -1,12 +1,37 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { demoBlockedPaths, demoDatabaseUrl, isDemoEnvironment } from "@/lib/demo-environment"
+import { getPublicSearchPolicy, publicSearchOrigin } from "@/lib/public-search"
+
+const noindex = { "X-Robots-Tag": "noindex, nofollow, noarchive" }
 
 export function proxy(request: NextRequest) {
-  if (!isDemoEnvironment) return NextResponse.next()
+  const path = request.nextUrl.pathname
+  // This request hostname affects only search metadata and public marketing redirects.
+  // Use deployment configuration, never this value, for the demo security boundary.
+  const searchPolicy = getPublicSearchPolicy(request.headers.get("host") || "", path)
+  if (path === "/robots.txt" && (isDemoEnvironment || !searchPolicy.serveSitemap)) {
+    return new NextResponse("User-Agent: *\nAllow: /\n", {
+      headers: { ...noindex, "Content-Type": "text/plain; charset=utf-8" },
+    })
+  }
+  if (path === "/sitemap.xml" && (isDemoEnvironment || !searchPolicy.serveSitemap)) {
+    return new NextResponse(null, { status: 404, headers: noindex })
+  }
+  if (!isDemoEnvironment) {
+    if (searchPolicy.redirectPath) {
+      const destination = new URL(searchPolicy.redirectPath, publicSearchOrigin)
+      destination.search = request.nextUrl.search
+      return NextResponse.redirect(destination, 308)
+    }
+    const response = NextResponse.next()
+    if (!searchPolicy.allowIndex && path !== "/robots.txt" && path !== "/sitemap.xml") {
+      response.headers.set("X-Robots-Tag", noindex["X-Robots-Tag"])
+    }
+    return response
+  }
   if (process.env.NEXT_PUBLIC_SUPABASE_URL !== demoDatabaseUrl) {
     return new NextResponse("Demo database configuration must be isolated before this environment can run.", { status: 503, headers: { "X-Robots-Tag": "noindex, nofollow, noarchive" } })
   }
-  const path = request.nextUrl.pathname
   if (path === "/") {
     const destination = request.nextUrl.clone()
     destination.pathname = "/login"

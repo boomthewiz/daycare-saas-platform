@@ -8,7 +8,8 @@ const homepage = readFileSync(join(__dirname, "../public/marketing/index.html"),
 test("the splash keeps demo playback out of the homepage", () => {
   assert.match(homepage, /href="\/demo" target="_blank" rel="noopener noreferrer"/)
   assert.match(homepage, /demo opens in a new tab/i)
-  assert.doesNotMatch(homepage, /<(iframe|dialog|script)\b|supademo/i)
+  assert.doesNotMatch(homepage, /<(iframe|dialog)\b|supademo/i)
+  assert.doesNotMatch(homepage.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ""), /<script\b/i)
 })
 
 test("the splash presents mobile entry points, current Free limits, and the ReJoyce icon", () => {

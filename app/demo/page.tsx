@@ -1,11 +1,19 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { publicSearchOrigin } from "@/lib/public-search"
 import ProductTours from "@/components/ProductTours"
 import { isDemoEnvironment } from "@/lib/demo-environment"
 
+const pageTitle = "Childcare Software Demo | ReJoyce"
+const pageDescription = "Take a guided tour of ReJoyce attendance, meals, daily tasks, and child roster imports using fictional data."
+const canonical = `${publicSearchOrigin}/demo`
+
 export const metadata: Metadata = {
-  title: "See ReJoyce in action | Product tours",
-  description: "Explore real ReJoyce workflows for daily tasks, child roster imports, attendance and meals using fictional sample data.",
+  title: pageTitle,
+  description: pageDescription,
+  alternates: { canonical },
+  openGraph: { title: pageTitle, description: pageDescription, url: canonical, siteName: "ReJoyce", type: "website" },
+  twitter: { card: "summary", title: pageTitle, description: pageDescription },
 }
 
 function StartFreeLink() {
@@ -23,6 +31,7 @@ export default function DemoPage() {
       <p>See a fictional ABA session and its reviewed report. These read-only examples are separate from the hands-on daycare demo.</p>
       <Link href="/demo/aba" className="rj-button rj-button-secondary inline-flex w-fit">See ABA examples</Link>
     </section>
+    {!isDemoEnvironment && <p><Link className="underline" href="/product">Explore ReJoyce features and the free plan</Link></p>}
     <p>Questions about your workflow? <a className="underline" href="mailto:support@rejoyceapp.com">Contact ReJoyce support</a>.</p>
   </main>
 }
