@@ -3,6 +3,7 @@
 import { usePortal } from "@/components/PortalProvider"
 import { useSubscriptionAccess } from "@/lib/use-subscription-access"
 import FreeClassroomSelection from "@/components/FreeClassroomSelection"
+import OwnerAddons from "@/components/OwnerAddons"
 import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 import RequestCenterAccess from "@/components/RequestCenterAccess"
 import { paidClassroomPlan } from "@/lib/classroom-plan"
@@ -25,6 +26,7 @@ export default function BillingPage() {
   {access.classroomPlan.tier === "free" && <RequestCenterAccess />}
   <p>Historical records are preserved when capacity changes. No automatic charge or automatic paid trial is started.</p>
   </section>
+  <OwnerAddons />
  </div>
  return <div className="mx-auto max-w-2xl space-y-5">
   <header className="rj-workspace-banner"><h1 className="rj-heading-1">Organization subscription</h1></header>
@@ -36,5 +38,6 @@ export default function BillingPage() {
   <p role="status">Subscription checkout is temporarily unavailable. Please try again later. No payment has been taken.</p>
   <button disabled className="rj-button rj-button-primary">Subscribe</button>
   </section>
+  <OwnerAddons />
  </div>
 }

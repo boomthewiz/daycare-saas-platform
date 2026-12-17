@@ -12,6 +12,7 @@ async function main(){
  const token=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:owner.id,session_id:'33333333-3333-4333-8333-333333333333',exp:expires})).toString('base64url')+'.synthetic'
  try {
   const ctx=await browser.newContext()
+  let addonEnabled=false, addonChecks=0, catalogFails=false
   let tier='free', isOwner=true, ownerChecks=0, attempts=0, canWrite=true
   const selections=[]
   await ctx.addInitScript(({owner,token,expires,storageKey})=>localStorage.setItem(storageKey,JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:expires,token_type:'bearer',user:owner})),{owner,token,expires,storageKey})
@@ -33,6 +34,7 @@ async function main(){
    }
    if(name==='current_organization_id')return route.fulfill({json:org})
    if(name==='is_organization_owner'){ownerChecks++;return route.fulfill({json:isOwner})}
+   if(name==='owner_addon_catalog'){addonChecks++;return route.fulfill(catalogFails?{status:500,json:{message:'unavailable'}}:{json:isOwner?{abaEnabled:addonEnabled}:null})}
    if(name==='subscription_access')return route.fulfill({json:{
      managed:tier!=='legacy',canWrite,canFinishSession:true,canManageBilling:true,serverNow:new Date().toISOString(),
      classroomPlan:tier==='legacy'?null:{tier,paidUntil:null,limits:{classrooms:1,children:10,staff:2},usage:{classrooms:canWrite?1:2,children:1,staff:1}},
@@ -47,34 +49,52 @@ async function main(){
    return route.fulfill({json:[]})
   })
   const page=await ctx.newPage(), link=page.getByRole('link',{name:'Request paid access'})
+  const addons=page.getByRole('region',{name:'Add-ons'}),requestAddon=addons.getByRole('link',{name:'Request ABA access'})
   await page.goto(base+'/billing')
   await page.getByRole('heading',{name:'Your classroom plan'}).waitFor()
   if (process.env.TEST_DEMO_BUILD === '1') {
    assert.equal(await link.count(),0)
    assert.equal(ownerChecks,0)
+   assert.equal(addonChecks,0)
+   assert.equal(await addons.count(),0)
    console.log('Public demo does not show or look up the paid-access request.')
    return
   }
   await link.waitFor()
+  await addons.waitFor()
+  await addons.getByText('Not enabled',{exact:true}).waitFor()
+  assert.equal(await requestAddon.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20ABA%20add-on%20access%20request')
+  assert.equal(await addons.getByRole('link',{name:'See fictional ABA examples'}).getAttribute('href'),'/demo/aba')
   assert.equal(await link.getAttribute('href'),'mailto:support@rejoyceapp.com?subject=ReJoyce%20Center%20paid%20access%20request')
   assert.equal(ownerChecks,1)
   assert.equal(attempts,0)
   isOwner=false
+  const addonDenied=page.waitForResponse(res=>res.url().includes('/rpc/owner_addon_catalog'))
   const ownerDenied=page.waitForResponse(res=>res.url().includes('/rpc/is_organization_owner'))
   await page.reload()
-  await ownerDenied
+  await Promise.all([ownerDenied,addonDenied])
+  assert.equal(await addons.count(),0)
   await page.getByRole('heading',{name:'Your classroom plan'}).waitFor()
   assert.equal(await link.count(),0)
   assert.equal(ownerChecks,2)
-  tier='paid';isOwner=true
+  tier='paid';isOwner=true;addonEnabled=true
   await page.reload();await page.getByRole('heading',{name:'Your classroom plan'}).waitFor()
   assert.equal(await link.count(),0)
   assert.equal(ownerChecks,2)
+  await addons.getByText('Enabled for your center',{exact:true}).waitFor()
+  assert.equal(await requestAddon.count(),0)
   tier='legacy'
   await page.reload();await page.getByRole('heading',{name:'Organization subscription'}).waitFor()
   assert.equal(await link.count(),0)
   assert.equal(ownerChecks,2)
   assert.equal(attempts,0)
+  await addons.waitFor()
+  catalogFails=true
+  const catalogFailure=page.waitForResponse(res=>res.url().includes('/rpc/owner_addon_catalog')&&res.status()===500)
+  await page.reload();await catalogFailure
+  await page.getByRole('heading',{name:'Organization subscription'}).waitFor()
+  assert.equal(await addons.count(),0)
+  catalogFails=false
   tier='free';canWrite=false
   await page.reload()
   await page.getByText(/Branches are for organizing your workspace, with no per-branch fee/).waitFor()
