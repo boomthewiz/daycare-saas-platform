@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS test runner. */
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const { readFileSync } = require("node:fs")

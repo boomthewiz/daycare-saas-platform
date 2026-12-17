@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS test runner. */
 const { test } = require("node:test")
 const { readFileSync } = require("node:fs")
 const { join } = require("node:path")
