@@ -1,9 +1,17 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { publicSearchOrigin } from "@/lib/public-search"
+
+const pageTitle = "ABA Session and Reviewed Report Examples | ReJoyce"
+const pageDescription = "See fictional, read-only examples of an ABA session and its reviewed report. The ABA add-on is separate from the hands-on childcare demo."
+const canonical = `${publicSearchOrigin}/demo/aba`
 
 export const metadata: Metadata = {
-  title: "ABA workflow examples | ReJoyce",
-  description: "See a fictional ABA session and the report it could produce.",
+  title: pageTitle,
+  description: pageDescription,
+  alternates: { canonical },
+  openGraph: { title: pageTitle, description: pageDescription, url: canonical, siteName: "ReJoyce", type: "website" },
+  twitter: { card: "summary", title: pageTitle, description: pageDescription },
 }
 
 export default function ABAExamples() {

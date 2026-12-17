@@ -19,7 +19,7 @@ function subscribeMobilePin(onChange: () => void) {
   query.addEventListener("change", onChange)
   return () => query.removeEventListener("change", onChange)
 }
-const publicPaths = new Set(["/demo", "/demo/aba", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
+const publicPaths = new Set(["/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
 type Screen = DeviceState["state"] | "checking" | "offline"
 
 export default function SessionGuard({ children }: { children: React.ReactNode }) {
