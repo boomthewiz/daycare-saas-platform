@@ -25,6 +25,7 @@ export default function DemoPage() {
     <nav aria-label="Demo navigation" className="flex flex-wrap justify-between gap-4"><Link className="inline-flex min-h-11 items-center font-bold underline" href="/">{isDemoEnvironment ? "Demo welcome" : "ReJoyce home"}</Link><Link className="inline-flex min-h-11 items-center underline" href="/login">{isDemoEnvironment ? "Start a demo session" : "Sign in"}</Link></nav>
     <header className="max-w-3xl space-y-4"><p className="font-bold text-teal-800">See ReJoyce in action</p><h1 className="text-4xl font-bold">More time for the children.<br />Less time managing the details.</h1><p className="text-lg">Explore the real interface at your own pace, from importing a child list to reviewing everyday work.</p><div className="space-y-2"><StartFreeLink /><p className="text-sm text-slate-600">For childcare centers and schools. No credit card required.</p></div></header>
     <ProductTours />
+    {!isDemoEnvironment && <p>Need a template for your team? <Link className="underline" href="/resources/daycare-shift-handoff-checklist">Get the free daycare shift handoff checklist</Link>.</p>}
     <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-start-heading"><h2 id="demo-start-heading" className="text-xl font-bold">Ready to try it with your team?</h2><StartFreeLink /></section>
     <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-aba-heading">
       <h2 id="demo-aba-heading" className="text-xl font-bold">Looking for the ABA workflow?</h2>
