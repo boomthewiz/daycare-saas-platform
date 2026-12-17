@@ -49,7 +49,7 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       </button>
     <button ref={trigger} type="button" aria-label="Open navigation menu" aria-controls="mobile-navigation" aria-expanded="false"
       className={`${styles.toggle} flex h-11 w-11 items-center justify-center rounded-xl sm:hidden`}
-      onClick={() => { dialog.current?.setAttribute("closedby", "any"); dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
+      onClick={() => { dialog.current?.showModal(); trigger.current?.setAttribute("aria-expanded", "true") }}><ChevronDown size={20} /></button>
     </>} />
     <div className="flex min-w-0 flex-1">
       <div
@@ -87,7 +87,9 @@ export default function WorkspaceNavigation({ sticky = false, children }: { stic
       onPointerCancel={() => { backdropPress.current = false }}
       onClose={() => { backdropPress.current = false; mobileDestination.current = null; trigger.current?.setAttribute("aria-expanded", "false"); trigger.current?.focus() }}
       onClick={event => {
-        // Native light dismissal is not available in all dialog implementations.
+        // Wait for the backdrop click to finish before closing. Native light
+        // dismissal can close on pointerup, letting a delayed touch-generated
+        // click reach the page and move focus away from the menu trigger.
         const startedOutside = backdropPress.current
         backdropPress.current = false
         if (startedOutside && isOutsideDrawer(event)) close()
