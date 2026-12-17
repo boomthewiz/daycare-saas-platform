@@ -24,6 +24,7 @@ async function main() {
   const pages = [
     ["/", 'id="hero-title"'], ["/product", 'id="product-title"'],
     ["/demo", "Explore ReJoyce features and the free plan"], ["/demo/aba", "1. Example session"],
+    ["/resources/daycare-shift-handoff-checklist", "Daycare shift handoff checklist"],
   ]
   assert.equal([...sitemap.body.matchAll(/<loc>/g)].length, pages.length)
   for (const [path, visible] of pages) {
@@ -48,6 +49,7 @@ async function main() {
     assert.doesNotMatch((await get("/robots.txt", host)).body, /Sitemap:/)
     assert.equal((await get("/sitemap.xml", host)).status, 404)
   }
+  assert.match((await get("/demo")).body, /Get the free daycare shift handoff checklist/)
   assert.match((await get("/demo/aba")).body, /2\. Example reviewed report/)
   console.log("Search discovery HTTP checks passed.")
 }

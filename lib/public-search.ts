@@ -1,6 +1,6 @@
 // Indexable marketing pages only. New public resources must be added explicitly.
 export const publicSearchOrigin = "https://www.rejoyceapp.com"
-export const publicSearchPaths = ["/", "/product", "/demo", "/demo/aba"] as const
+export const publicSearchPaths = ["/", "/product", "/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist"] as const
 
 const primaryHost = "www.rejoyceapp.com"
 const alternateMarketingHosts = new Set(["m.rejoyceapp.com", "rejoyceapp.com"])

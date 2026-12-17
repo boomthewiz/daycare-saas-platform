@@ -7,7 +7,7 @@ const loadTs = require("./helpers/load-ts.cjs")
 const { getPublicSearchPolicy: policy, publicSearchPaths } = loadTs("lib/public-search.ts")
 
 test("allowlists exactly the public pages on the primary host", () => {
-  assert.deepEqual(publicSearchPaths, ["/", "/product", "/demo", "/demo/aba"])
+  assert.deepEqual(publicSearchPaths, ["/", "/product", "/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist"])
   for (const path of publicSearchPaths) {
     assert.deepEqual(policy("www.rejoyceapp.com", path), { allowIndex: true, serveSitemap: true, redirectPath: undefined })
     assert.equal(policy("m.rejoyceapp.com", path).redirectPath, path)
