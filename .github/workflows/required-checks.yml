@@ -56,6 +56,8 @@ jobs:
           NEXT_PUBLIC_SITE_URL: https://demo.rejoyceapp.com
           NEXT_PUBLIC_SUPABASE_URL: https://edpzfikqquwnfyuqyhxe.supabase.co
           TEST_BASE_URL: http://127.0.0.1:3053
+          TEST_SUPABASE_ORIGIN: https://edpzfikqquwnfyuqyhxe.supabase.co
+          TEST_DEMO_BUILD: '1'
         run: |
           npx next build --webpack
           npm start -- --hostname 127.0.0.1 --port 3053 > /tmp/rejoyce-demo-test.log 2>&1 &
@@ -63,3 +65,4 @@ jobs:
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do curl --fail --silent "$TEST_BASE_URL/login" > /dev/null && break; sleep 1; done
           node tests/demo-welcome.browser.cjs
+          node tests/request-center-access.browser.cjs
