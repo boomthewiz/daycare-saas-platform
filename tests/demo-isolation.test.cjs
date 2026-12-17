@@ -7,14 +7,26 @@ const ts = require('typescript')
 function load(source, env, imports = {}) {
   const exports = {}
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(source, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-    { exports, process: { env }, require: name => imports[name] })
+    { exports, URL, process: { env }, require: name => {
+      if (!Object.hasOwn(imports, name)) throw new Error(`Unhandled test import: ${name}`)
+      return imports[name]
+    } })
   return exports
 }
 function handler(env) {
   const settings = load('lib/demo-environment.ts', env)
+  const searchPolicy = load('lib/public-search.ts', env)
   const response = (body, options = {}) => ({ body, ...options, headers: new Map(Object.entries(options.headers || {})) })
   const NextResponse = Object.assign(function(body, options) { return response(body, options) }, { next: () => response(null, { status: 200 }), json: response, redirect: location => response(null, { status: 307, location }) })
-  return load('proxy.ts', env, { 'next/server': { NextResponse }, '@/lib/demo-environment': settings }).proxy
+  const { proxy } = load('proxy.ts', env, {
+    'next/server': { NextResponse },
+    '@/lib/demo-environment': settings,
+    '@/lib/public-search': searchPolicy,
+  })
+  return request => proxy({
+    ...request,
+    headers: new Headers({ host: request.nextUrl.hostname || 'demo.rejoyceapp.com' }),
+  })
 }
 test('demo fails closed when pointed at a different database', () => {
   const proxy = handler({ NEXT_PUBLIC_SITE_URL: 'https://demo.rejoyceapp.com', NEXT_PUBLIC_SUPABASE_URL: 'https://production.invalid' })
@@ -48,4 +60,14 @@ test('only the isolated demo root redirects to the welcome login', () => {
   assert.equal(production({ nextUrl }).status, 200)
   const misconfigured = handler({ NEXT_PUBLIC_SITE_URL: 'https://demo.rejoyceapp.com', NEXT_PUBLIC_SUPABASE_URL: 'https://production.invalid' })
   assert.equal(misconfigured({ nextUrl }).status, 503)
+})
+
+test('demo does not expose marketing sitemaps or hide its noindex directive from crawlers', () => {
+  const demo = handler({ NEXT_PUBLIC_SITE_URL: 'https://demo.rejoyceapp.com', NEXT_PUBLIC_SUPABASE_URL: 'https://edpzfikqquwnfyuqyhxe.supabase.co' })
+  const sitemap = demo({ nextUrl: { pathname: '/sitemap.xml', hostname: 'www.rejoyceapp.com' } })
+  assert.equal(sitemap.status, 404)
+  assert.match(sitemap.headers.get('X-Robots-Tag'), /noindex/)
+  const robots = demo({ nextUrl: { pathname: '/robots.txt' } })
+  assert.match(robots.body, /Allow: \//)
+  assert.doesNotMatch(robots.body, /Sitemap|Disallow/i)
 })
