@@ -1,5 +1,6 @@
 "use client"
 import { deepFocusTarget } from "@/lib/deep-focus"
+import { useQueueMotion } from "@/lib/use-queue-motion"
 
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -243,6 +244,8 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   const [reload, setReload] = useState(0)
   const { organizationId, userId } = scope
   const operation = useRef<{ key: string; id: string } | null>(null)
+  const rosterQueue = useQueueMotion<HTMLUListElement>(JSON.stringify([organizationId,userId,id]))
+  const rosterProgress = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let live = true
@@ -252,8 +255,10 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
     return () => { live = false }
   }, [organizationId, userId, id, reload])
 
-  async function save(write: () => Promise<unknown>) {
+  async function save(write: () => Promise<unknown>, fromRoster = false) {
     if (busy) return false
+    // Some quick-action controls disappear after a successful record. Keep keyboard focus in the roster workflow.
+    if (fromRoster && rosterQueue.current?.contains(document.activeElement)) rosterProgress.current?.focus({preventScroll:true})
     setBusy(true)
     setError("")
     try {
@@ -271,7 +276,8 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   const canRecord = record.canRecord && record.canWrite
   const saved = new Map(record.results.map(result => [result.child_id, result]))
   const expected = new Set(record.roster.map(child => child.id))
-  const children = [...record.roster, ...record.results.filter(result => !expected.has(result.child_id))
+  const children = [...record.roster.filter(child => !saved.has(child.id)), ...record.roster.filter(child => saved.has(child.id)),
+    ...record.results.filter(result => !expected.has(result.child_id))
     .map(result => ({ id: result.child_id, name: result.child_name, active: true }))]
   const missing = record.roster.filter(child => !saved.has(child.id)).length
   const uncertain = record.results.filter(result => result.outcome === "unable_to_confirm").length
@@ -283,14 +289,14 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
     const payload = { mealId: id, childId: child.id, mealVersion: record!.version, outcome, reason }
     const key = JSON.stringify([previous?.id, previous?.version, payload])
     if (operation.current?.key !== key) operation.current = { key, id: crypto.randomUUID() }
-    return save(() => mealCommand("participation", previous?.id ?? null, previous?.version ?? 0, "record", payload, operation.current?.id))
+    return save(() => mealCommand("participation", previous?.id ?? null, previous?.version ?? 0, "record", payload, operation.current?.id), !previous)
   }
 
   return <section className="space-y-4" aria-label="Meal attendance roster">
     <header className="rj-card space-y-3 p-4 sm:p-5">
       <h2 className="rj-heading-2">{record.serviceDetails ? mealSlots[record.serviceDetails.slot] : "Meal attendance"}</h2>
       <p>{zonedLabel(record.servedAt, record.timezone)} · {record.offeredFood}</p>
-      <div className="flex flex-wrap gap-2 text-sm" role="status">
+      <div ref={rosterProgress} tabIndex={-1} className="flex flex-wrap gap-2 text-sm" role="status">
         <span className="rounded-lg bg-teal-50 px-3 py-2">{served} served</span>
         <span className="rounded-lg bg-slate-100 px-3 py-2">{missing} unrecorded</span>
         <span className="rounded-lg bg-amber-50 px-3 py-2">{uncertain} unable to confirm</span>
@@ -312,8 +318,9 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
       </div>}
     </header>
     {!children.length && <p>No children on the saved serving roster.</p>}
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {children.map(child => <li key={child.id}><Participant child={child} result={saved.get(child.id)} expected={expected.has(child.id)}
+    <p className="text-sm">Unrecorded children appear first. Saved outcomes stay below for review and correction.</p>
+    <ul ref={rosterQueue} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {children.map(child => <li key={child.id} data-queue-row={child.id}><Participant child={child} result={saved.get(child.id)} expected={expected.has(child.id)}
         disabled={busy} canRecord={canRecord} mark={mark} /></li>)}
     </ul>
     {canRecord && !!record.additionalChildren.length && <details className="rj-card space-y-3 p-4">

@@ -1,5 +1,6 @@
 "use client"
 import ContextHelp from "@/components/ContextHelp"
+import { useQueueMotion } from "@/lib/use-queue-motion"
 import { deepFocusTarget } from "@/lib/deep-focus"
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
@@ -42,6 +43,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
   const [page, setPage] = useState(0)
   const [data, setData] = useState<{key: string; value: ReadResult} | null>(null)
   const [child, setChild] = useState("")
+  const [recent, setRecent] = useState<{scope: string; ids: string[]}>({scope:"",ids:[]})
   const [editing, setEditing] = useState<Visit | null>(null)
   const [history, setHistory] = useState<History[]>([])
   const [start, setStart] = useState("")
@@ -64,11 +66,21 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
   const operation = useRef<{key: string; id: string} | null>(null)
   const key = JSON.stringify([context?.organizationId,context?.userId,branch,from,to,openOnly,search,page])
   const current = data?.key === key ? data.value : null
+  const queueScope = JSON.stringify([context ? attendanceScope(context) : null,branch,from,to,openOnly,search])
+  const recentIds = recent.scope === queueScope ? recent.ids : []
+  const checkInChoices = current ? [...current.children.filter(item=>!recentIds.includes(item.id)),...current.children.filter(item=>recentIds.includes(item.id))] : []
+  const isOpen = (visit: Visit) => !visit.voided && !visit.check_out
+  const orderedVisits = current ? [...current.rows.filter(isOpen),...current.rows.filter(visit=>!isOpen(visit))] : []
+  const openCount = orderedVisits.filter(isOpen).length
+  const checkInQueue = useQueueMotion<HTMLUListElement>(queueScope)
+  const checkoutQueue = useQueueMotion<HTMLTableSectionElement>(key)
+  const checkoutProgress = useRef<HTMLParagraphElement>(null)
+  const checkInSummary = useRef<HTMLElement>(null)
   const clearContext = useCallback(() => {
     contextGeneration.current++
     generation.current++
     verifiedContext.current = null
-    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setBusy(false)
+    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setRecent({scope:"",ids:[]}); setBusy(false)
   }, [])
   const loadContext = useCallback(async (background = false) => {
     const request = ++contextGeneration.current
@@ -88,7 +100,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
       const scopeChanged = previous && attendanceScope(previous) !== attendanceScope(next)
       if (scopeChanged) {
         generation.current++
-        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setBusy(false)
+        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setRecent({scope:"",ids:[]}); setBusy(false)
       }
       verifiedContext.current = next
       setContext(next)
@@ -175,8 +187,10 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
     }catch(cause){if(!background&&request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
     finally{if(!background&&request===generation.current)setBusy(false)}
   }
-  const mutate=async(action:"check_in"|"check_out"|"correct"|"void",visit?:Visit)=>{
+  const mutate=async(action:"check_in"|"check_out"|"correct"|"void",visit?:Visit,selectedChild=child)=>{
     const request=++generation.current
+    if(action==="check_out"&&checkoutQueue.current?.contains(document.activeElement))checkoutProgress.current?.focus({preventScroll:true})
+    if(action==="check_in"&&checkInQueue.current?.contains(document.activeElement))checkInSummary.current?.focus({preventScroll:true})
     setBusy(true);setError("");setNotice("")
     try{
       let resolvedIn:string|null=null,resolvedOut:string|null=null
@@ -192,13 +206,15 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
         resolvedOut=!end?null:ends.length===1?ends[0]:ends.find(value=>new Date(value).getTime()===new Date(outInstant).getTime())||null
         if(!resolvedIn||(end&&!resolvedOut))throw new Error("This local time occurs twice. Choose the intended occurrence below, then apply again.")
       }
-      const payload={p_action:action,p_child:action==="check_in"?child:null,p_branch:action==="check_in"?branch:action==="correct"?correctBranch:null,p_visit:visit?.id||null,p_version:visit?.version??null,p_in:resolvedIn,p_out:resolvedOut,p_reason:action==="correct"||action==="void"?reason:null}
+      const payload={p_action:action,p_child:action==="check_in"?selectedChild:null,p_branch:action==="check_in"?branch:action==="correct"?correctBranch:null,p_visit:visit?.id||null,p_version:visit?.version??null,p_in:resolvedIn,p_out:resolvedOut,p_reason:action==="correct"||action==="void"?reason:null}
       const fingerprint=JSON.stringify(payload)
       if(operation.current?.key!==fingerprint)operation.current={key:fingerprint,id:crypto.randomUUID()}
       const result=action==="correct"?await supabase.rpc("correct_attendance_local",{p_visit:visit!.id,p_version:visit!.version,p_branch:correctBranch,p_in_local:start,p_out_local:end||null,p_in_instant:resolvedIn,p_out_instant:resolvedOut,p_reason:reason,p_operation:operation.current.id}):await supabase.rpc("attendance_mutate",{...payload,p_operation:operation.current.id})
       if(request!==generation.current)return
       if(result.error)throw new Error(result.error.message)
       operation.current=null;setEditing(null);setHistory([]);setChild("");setNotice("Attendance saved and confirmed by the server.")
+      if (action === "check_in") setRecent(previous=>({scope:queueScope,ids:[...new Set([...(previous.scope === queueScope ? previous.ids : []),selectedChild])]}))
+      if (action === "check_out" && visit) setRecent(previous=>previous.scope === queueScope ? {scope:queueScope,ids:previous.ids.filter(id=>id!==visit.child_id)} : previous)
       await read()
     }catch(cause){if(request===generation.current)setError((cause instanceof Error?cause.message:"Unable to save.")+" Retry unchanged details to reuse the same operation ID.")}
     finally{if(request===generation.current)setBusy(false)}
@@ -213,7 +229,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
     }catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"History unavailable.")}
     finally{if(request===generation.current)setBusy(false)}
   }
-  const change=(update:()=>void)=>{generation.current++;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");update()}
+  const change=(update:()=>void)=>{generation.current++;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");setRecent({scope:"",ids:[]});update()}
   const display=(instant:string|null)=>instant?`${new Date(instant).toLocaleString(undefined,{timeZone:context?.timezone||"UTC"})} (${context?.timezone||"UTC"})`:"No recorded checkout"
   return <div className="space-y-5" data-workspace-ready={context || error ? "/attendance" : undefined}><header className="rj-workspace-banner"><h1 className="rj-heading-1">Attendance</h1><p className="mt-2">Branch-level recorded child presence. Classroom not recorded; this does not verify authorized pickup or staffing ratios.</p></header>
     {error&&<p role="alert">{error} <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void loadContext()}>Reload access</button></p>}{notice&&<p role="status">{notice}</p>}
@@ -242,9 +258,14 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
           <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||!branch||!context.timezone}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||!current} onClick={()=>void read(true)}>Export this page</button>}</div>
         </form>
         {current&&<section className="rj-card space-y-4 p-5" aria-busy={busy}><p>Generated {current.asOf} · Page {page+1} · {current.rows.length} visits · {current.timezone}. Open means no recorded checkout, not independently verified presence.</p>
-          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{current.children.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
+          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{checkInChoices.map(item=><option key={item.id} value={item.id}>{item.name}{recentIds.includes(item.id)?" (check-in saved here)":""}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
+          {context.record&&context.canWrite&&checkInChoices.length>0&&<details className="space-y-3 rounded-xl border p-3"><summary ref={checkInSummary} className="min-h-11 cursor-pointer font-semibold">Quick check-in list</summary>
+            <p className="text-sm">Check-ins saved using this list or dropdown move to the end for this view. All children remain selectable for later visits; this list does not establish absence or eligibility.</p>
+            <ul ref={checkInQueue} className="grid gap-2 sm:grid-cols-2">{checkInChoices.map(item=><li key={item.id} data-queue-row={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><div><span className="font-medium">{item.name}</span>{recentIds.includes(item.id)&&<p className="text-sm">Check-in saved here</p>}</div><button className="rj-button rj-button-secondary" disabled={busy||!context.branches.find(branchItem=>branchItem.id===branch)?.active} aria-label={`Confirm check-in for ${item.name}`} onClick={()=>void mutate("check_in",undefined,item.id)}>Check in</button></li>)}</ul>
+          </details>}
           <p className="text-sm">Child choices are limited to 100 matches; narrow the name search for more. No attendance change is saved automatically.</p>
-          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody>{current.rows.map(visit=><tr key={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
+          <p ref={checkoutProgress} tabIndex={-1} role="status" className="text-sm">{openCount} open · {orderedVisits.length-openCount} closed or voided on this page. Open visits appear first.</p>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody ref={checkoutQueue}>{orderedVisits.map(visit=><tr key={visit.id} data-queue-row={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
           {current.rows.length===0&&<p>No matching recorded visits. This does not establish absence.</p>}<div className="flex gap-3"><button className="rj-button rj-button-secondary" disabled={busy||page===0} onClick={()=>{setPage(page-1);void read(false,page-1)}}>Previous</button><button className="rj-button rj-button-secondary" disabled={busy||!current.hasMore} onClick={()=>{setPage(page+1);void read(false,page+1)}}>Next page</button></div><p className="text-sm">Pages and exports are fresh independent snapshots. Historical views include voided records for correction staff; exports exclude them.</p>
         </section>}
         {editing&&<section className="rj-card space-y-3 p-5" aria-label="Attendance correction"><h2 className="rj-heading-2">History for {editing.name}</h2><ol className="list-decimal space-y-2 pl-5">{history.map(event=><li key={event.version}>Version {event.version}: {event.action} · {event.branch_name} · recorded {event.recorded_at} · actor {event.actor_id}<p>Effective: {event.check_in} → {event.check_out||"open"}</p>{event.reason&&<p>Reason: {event.reason}</p>}</li>)}</ol>
