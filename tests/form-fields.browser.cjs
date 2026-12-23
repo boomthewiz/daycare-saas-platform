@@ -76,6 +76,43 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);if(overflow)console.log('overflow elements',await page.locator('main').evaluate(el=>[...el.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>innerWidth+2&&getComputedStyle(x).position!=='absolute').slice(-10).map(x=>({tag:x.tagName,class:x.className,text:x.textContent.slice(0,65),right:x.getBoundingClientRect().right}))));results.push({route,width,state:styles.disabled?'disabled populated':'empty and populated',...styles,overflow});
  if(width===375||width===1280)await page.screenshot({path:'work/form-field-evidence/'+route.replace(/\W/g,'_')+'-'+width+'.png',fullPage:true});console.log('checked',route,width,'overflow',overflow)
  }
+ // New schedule routes keep creation collapsed until requested; closing preserves the draft.
+ for(const [route,intent,heading] of [['/schedule/activities','activity','Schedule an Activity'],['/schedule/aba','clinical','Schedule an ABA session']]){
+  for(const width of [320,390,768,1280]){
+   await page.setViewportSize({width,height:900});await page.emulateMedia({reducedMotion:width===320?'reduce':'no-preference'})
+   await page.goto(base+route);await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+   const toggle=page.getByRole('button',{name:'Quick create',exact:true}),panel=page.locator('#create-session')
+   await toggle.waitFor();assert.equal(await toggle.getAttribute('aria-expanded'),'false');assert.equal(await panel.isVisible(),false)
+   await toggle.press('Enter');await panel.waitFor()
+   const title=panel.getByRole('heading',{name:heading,exact:true})
+   await page.waitForFunction(()=>document.activeElement?.id==='create-session-title')
+   const animation=await panel.evaluate(el=>getComputedStyle(el).animationName)
+   assert.equal(animation==='none',width===320,'panel animation respects reduced motion')
+   const date=panel.locator('input[type=datetime-local]').first()
+   await date.fill('2026-10-21T10:00');assert.equal(await date.inputValue(),'2026-10-21T10:00')
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Expanded panel fits '+width)
+   await panel.getByRole('button',{name:'Close quick-create'}).click();await panel.waitFor({state:'hidden'})
+   await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Quick create')
+   await toggle.click();await title.waitFor();assert.equal(await date.inputValue(),'2026-10-21T10:00','closing preserves every entered date')
+   const filter=page.getByRole('button',{name:'Filters',exact:true})
+   assert.equal(await filter.getAttribute('aria-expanded'),'false');await filter.click()
+   const search=page.getByRole('searchbox',{name:'Search schedule',exact:true})
+   await search.fill('Synthetic');const active=page.getByRole('button',{name:'Filters (1)',exact:true});await active.click()
+   assert.equal(await search.isVisible(),false)
+   await active.click();assert.equal(await search.inputValue(),'Synthetic')
+   await page.getByRole('button',{name:'Clear filters',exact:true}).click();assert.equal(await search.inputValue(),'')
+   results.push({route,width,state:'quick-create focus, draft retention, responsive disclosure and filters',passed:true})
+  }
+  await page.goto(base+route+'?intent='+intent+'&start=2026-10-21T10:00&end=2026-10-21T11:00&timezone=America%2FChicago&focus=schedule-form')
+  const panel=page.locator('#create-session');await panel.waitFor()
+  const dates=panel.locator('input[type=datetime-local]');assert.equal(await dates.first().inputValue(),'2026-10-21T10:00');assert.equal(await dates.last().inputValue(),'2026-10-21T11:00')
+  await page.waitForFunction(()=>document.activeElement?.id==='create-session-title')
+  await panel.getByRole('button',{name:'Close quick-create'}).click()
+  await page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:repeat-deep-focus')))
+  await panel.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='create-session-title')
+  assert.equal(await dates.first().inputValue(),'2026-10-21T10:00','repeat route focus reopens draft')
+ }
+ await page.emulateMedia({reducedMotion:'no-preference'})
  // Contextual hints are disclosures, not form actions. Exercise all four at the phone breakpoint.
  await page.setViewportSize({width:320,height:700})
  const help=async (name,copy,openWithKeyboard=false)=>{

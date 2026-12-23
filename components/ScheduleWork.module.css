@@ -1,0 +1,90 @@
+/* Workspace-only presentation. Entry controls retain the shared .rj-input design. */
+.quickCreate {
+  border-color: var(--rj-border);
+  box-shadow: var(--rj-shadow-medium);
+  overflow-wrap: anywhere;
+}
+
+.panelHeader {
+  background:
+    radial-gradient(ellipse at 92% 0%, var(--rj-portal-selection, var(--rj-theme-halo, var(--rj-lavender-100))), transparent 60%),
+    linear-gradient(125deg, var(--rj-mint-50), var(--rj-surface));
+  border: 1px solid var(--rj-border);
+}
+
+.formGroup {
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.875rem;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid var(--rj-border);
+}
+
+.confirmation {
+  overflow-wrap: anywhere;
+  box-shadow: var(--rj-shadow-soft);
+}
+
+.feedbackAnchor {
+  scroll-margin-block-start: 6rem;
+}
+.feedbackAnchor:focus {
+  outline: 2px solid var(--rj-teal-700);
+  outline-offset: 4px;
+  border-radius: .5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quickCreate, .confirmation { animation: schedule-panel-expand 200ms var(--rj-ease-standard) both; }
+
+  @keyframes schedule-panel-expand {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (min-width: 1280px) {
+    .quickCreate { animation-name: schedule-panel-slide; }
+    @keyframes schedule-panel-slide {
+      from { opacity: 0; transform: translateX(-12px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+  }
+}
+
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white 75%, transparent)) {
+  .panelHeader {
+    background:
+      var(--workspace-glass, linear-gradient(155deg,
+        color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+        color-mix(in srgb, var(--rj-surface) 60%, transparent))),
+      linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent),
+        color-mix(in srgb, var(--rj-surface) 75%, transparent));
+    backdrop-filter: var(--workspace-glass-filter, blur(14px) saturate(145%));
+  }
+}
+
+.formGroup {
+  grid-template-columns: minmax(0, 1fr);
+}
+.formGroup > * {
+  min-inline-size: 0;
+}
+.formGroup :global(.rj-input) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.confirmation {
+  background: var(--rj-surface);
+  background: color-mix(in srgb, var(--rj-surface) 90%, var(--rj-success) 10%);
+}
+.summaryLabel {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .summaryLabel {
+    font-size: .72rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}

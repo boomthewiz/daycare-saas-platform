@@ -72,6 +72,11 @@ export default function WorkspaceDeepFocus() {
       subtree: true, childList: true, attributes: true,
       attributeFilter: [targetAttribute, "hidden", "inert", "open", "aria-hidden"],
     })
+    // During a direct route load, a form may mount before its workspace is
+    // unlocked and appearance-ready. The startup wrapper is outside main;
+    // observe that boundary too so its inert/hidden removal retries focus.
+    const startup = workspace.closest("[data-workspace-startup]")
+    if (startup) observer.observe(startup, { attributes: true, attributeFilter: ["inert", "hidden", "aria-hidden", "aria-busy", "class"] })
     // The checklist dialog lives in the header, outside main.
     const header = document.querySelector("header")
     if (header && !workspace.contains(header)) observer.observe(header, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] })
