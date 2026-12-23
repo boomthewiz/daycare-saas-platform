@@ -160,6 +160,10 @@ test('existing accountability schema keeps newer workspace and batch wrapper, pa
     RETURN NEW;
    END; $$;
    CREATE TRIGGER guard_task_occurrence BEFORE UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION rejoyce_security.guard_task_occurrence();`)
+  // Hosted PostgreSQL preserves CRLF inside dollar-quoted function bodies.
+  const legacyDefinition=await val("SELECT pg_get_functiondef('rejoyce_security.set_legacy_task_completed(uuid,boolean,boolean)'::regprocedure) value")
+  await db.exec(legacyDefinition.replace(/\r?\n/g,'\r\n'))
+  assert.equal(await val("SELECT strpos(prosrc,E'\\r\\n')>0 value FROM pg_proc WHERE oid='rejoyce_security.set_legacy_task_completed(uuid,boolean,boolean)'::regprocedure"),true)
   // Synthetic newer workspace contract: fields already exist and additional accountability data must survive unchanged.
   const sql=taskMigration()
   const start=sql.lastIndexOf('CREATE OR REPLACE FUNCTION rejoyce_security.task_workspace')

@@ -20,7 +20,7 @@ BEGIN
       completion_source IS NULL OR position('set_legacy_task_completed' in completion_source)=0
    THEN RAISE EXCEPTION 'Unknown existing task accountability contract; no changes applied'; END IF;
    SELECT prosrc INTO legacy_source FROM pg_catalog.pg_proc WHERE oid=to_regprocedure('rejoyce_security.set_legacy_task_completed(uuid,boolean,boolean)');
-   IF btrim(legacy_source, E' \n\r\t') IS DISTINCT FROM btrim($expected_legacy$DECLARE org uuid; t public.tasks%rowtype;
+   IF btrim(replace(legacy_source, E'\r\n', E'\n'), E' \n\r\t') IS DISTINCT FROM btrim($expected_legacy$DECLARE org uuid; t public.tasks%rowtype;
 BEGIN
  PERFORM rejoyce_security.require_unlocked();org:=public.current_organization_id();
  IF org IS NULL OR NOT rejoyce_security.organization_can_write(org) THEN RAISE EXCEPTION 'Editing access required' USING ERRCODE='42501'; END IF;
@@ -51,7 +51,7 @@ END; $$;
  END IF;
  -- The old workspace is changed only on installations with neither provenance
  -- column and an exact legacy implementation match.
- IF btrim(workspace_source, E' \n\r\t') IS DISTINCT FROM btrim($expected_workspace$DECLARE org uuid; tz text; day date; rows jsonb; manager boolean;
+ IF btrim(replace(workspace_source, E'\r\n', E'\n'), E' \n\r\t') IS DISTINCT FROM btrim($expected_workspace$DECLARE org uuid; tz text; day date; rows jsonb; manager boolean;
 BEGIN
  PERFORM rejoyce_security.require_unlocked();org:=public.current_organization_id();
  IF org IS NULL THEN RAISE EXCEPTION 'Active account required' USING ERRCODE='42501'; END IF;
@@ -69,7 +69,7 @@ BEGIN
  ) q;
  RETURN jsonb_build_object('organizationId',org,'userId',auth.uid(),'date',day,'timezone',tz,'manager',manager,'canWrite',rejoyce_security.organization_can_write(org),'rows',CASE WHEN jsonb_array_length(rows)>50 THEN rows-50 ELSE rows END,'hasMore',jsonb_array_length(rows)>50,'staff',CASE WHEN manager THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',u.full_name) ORDER BY u.full_name,u.id) FROM public.users u WHERE u.organization_id=org AND u.status='active'),'[]') ELSE '[]'::jsonb END);
 END;$expected_workspace$)
- OR btrim(completion_source, E' \n\r\t') IS DISTINCT FROM btrim($expected_completion$DECLARE org uuid; t public.tasks%rowtype;
+ OR btrim(replace(completion_source, E'\r\n', E'\n'), E' \n\r\t') IS DISTINCT FROM btrim($expected_completion$DECLARE org uuid; t public.tasks%rowtype;
 BEGIN
  PERFORM rejoyce_security.require_unlocked();org:=public.current_organization_id();
  IF org IS NULL OR NOT rejoyce_security.organization_can_write(org) THEN RAISE EXCEPTION 'Editing access required' USING ERRCODE='42501'; END IF;
