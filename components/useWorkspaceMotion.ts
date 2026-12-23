@@ -40,7 +40,7 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
     const shell = document.querySelector<HTMLElement>("[data-workspace-content]")
     const destination = navigationItems.find(item => item.href === href)
     if (!access || !shell || href === pathname || separateWorkspace ||
-      !destination || !document.startViewTransition ||
+      !destination ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       document.querySelector("dialog[open]") ||
       !workspaceContentReady(shell, pathname)) return
@@ -49,36 +49,31 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
     setPending({ from: pathname, to: href })
     const root = document.documentElement
     root.dataset.workspaceTransition = ""
-    let skipped = false
-    let release = () => {}
-    const transition = document.startViewTransition(() => {
-      if (skipped) return
-      const ready = new Promise<void>(resolve => {
-        const disconnect = watchWorkspaceReady(shell, href, ready => {
-          if (!ready) transition.skipTransition()
-          resolve()
-        })
-        release = () => {
-          disconnect()
-          resolve()
-        }
-      })
-      router.push(href)
-      return ready
-    })
+    // A browser View Transition snapshot is painted above normal stacking
+    // contexts, including the hover-expanded sidebar. Animate the actual
+    // page in place instead, after its existing readiness signal arrives.
+    let disconnect = () => {}
+    let timer = 0
     const stop = () => {
-      skipped = true
-      transition.skipTransition()
-      release()
-    }
-    cancel.current = stop
-    void transition.ready.catch(() => {})
-    void transition.finished.catch(() => {}).finally(() => {
+      disconnect()
+      window.clearTimeout(timer)
       if (cancel.current !== stop) return
       cancel.current = null
       delete root.dataset.workspaceTransition
+      delete shell.dataset.workspaceEnter
       setPending(null)
+    }
+    cancel.current = stop
+    disconnect = watchWorkspaceReady(shell, href, ready => {
+      if (cancel.current !== stop) return
+      if (!ready || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        stop()
+        return
+      }
+      shell.dataset.workspaceEnter = ""
+      timer = window.setTimeout(stop, 180)
     })
+    router.push(href)
   }
   return { navigate, pending }
 }
