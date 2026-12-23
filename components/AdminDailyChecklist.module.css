@@ -85,3 +85,20 @@
 .profileLink { color: var(--rj-text-primary); }
 .profileLink:hover { background: var(--rj-surface-muted); }
 .profileLink:focus-visible { outline-color: var(--rj-teal-700); }
+
+/* Use the same frosted workspace gradient and blur as the navigation chrome.
+   A translucent surface underlay raises opacity to 90–93% for readable text
+   even when busy workspace content is visible behind the notification panel.
+   Opaque token surfaces above remain the fallback without backdrop filters. */
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white 75%, transparent)) {
+  .panel, .menu {
+    background:
+      var(--workspace-glass, linear-gradient(155deg,
+        color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+        color-mix(in srgb, var(--rj-surface) 60%, transparent))),
+      linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent),
+        color-mix(in srgb, var(--rj-surface) 75%, transparent));
+    backdrop-filter: var(--workspace-glass-filter, blur(14px) saturate(145%));
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 70%)), var(--rj-shadow-medium);
+  }
+}

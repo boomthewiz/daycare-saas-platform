@@ -127,7 +127,7 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
   await entry.waitFor()
   assert.ok(await entry.evaluate(el=>{
    const read=(property,token)=>{const probe=document.createElement('span');probe.style[property]='var('+token+')';el.append(probe);const actual=getComputedStyle(probe)[property];probe.remove();return actual}
-   return getComputedStyle(el).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(el.parentElement).backgroundColor===read('backgroundColor','--rj-surface')
+   return getComputedStyle(el).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(el.parentElement).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el.parentElement).backgroundImage.includes(read('backgroundImage','--workspace-glass'))&&getComputedStyle(el.parentElement).backdropFilter===read('backdropFilter','--workspace-glass-filter')
   }),theme+' profile entry and menu match')
   await entry.click()
   const panel=page.getByRole('dialog',{name:'Today’s checklist'})
@@ -138,15 +138,24 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
    const body=getComputedStyle(el),header=el.querySelector('header'),card=el.querySelector('li'),footer=el.querySelector('footer'),secondary=el.querySelector('.rj-button-secondary'),close=el.querySelector('[aria-label="Close checklist"]')
    const comparison=document.createElement('div');comparison.className='rj-workspace-wash';el.append(comparison)
    const gradient=getComputedStyle(comparison).backgroundImage;comparison.remove()
-   return body.backgroundColor===read('backgroundColor','--rj-surface')&&body.color===read('color','--rj-text-primary')&&getComputedStyle(header).backgroundImage===gradient&&getComputedStyle(card).backgroundColor===read('backgroundColor','--rj-surface-muted')&&getComputedStyle(footer).borderTopColor===read('borderTopColor','--rj-border')&&getComputedStyle(secondary).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(close).backgroundColor===read('backgroundColor','--rj-surface')&&el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&body.animationName==='none'
-  }),theme+' checklist uses portal tokens, fits viewport and respects reduced motion')
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d')
+   const rgb=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3)}
+   const linear=v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4
+   const lum=color=>color.map(linear).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
+   const contrast=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+   const surface=rgb(read('color','--rj-surface')),mint=rgb(read('color','--rj-mint-50')),primary=rgb(body.color),secondaryText=rgb(getComputedStyle(footer.querySelector('p')).color)
+   // Composite the real two glass layers over black/white (worst-case backing).
+   const endpoints=[.72,.60].flatMap((alpha,i)=>[0,255].map(back=>surface.map((v,j)=>alpha*(i?surface:mint)[j]+(1-alpha)*(.75*v+.25*back))))
+   const readable=endpoints.every(bg=>contrast(primary,bg)>=4.5&&contrast(secondaryText,bg)>=4.5)
+   return body.backgroundColor==='rgba(0, 0, 0, 0)'&&body.backgroundImage.includes(read('backgroundImage','--workspace-glass'))&&body.backdropFilter===read('backdropFilter','--workspace-glass-filter')&&readable&&body.color===read('color','--rj-text-primary')&&getComputedStyle(header).backgroundImage===gradient&&getComputedStyle(card).backgroundColor===read('backgroundColor','--rj-surface-muted')&&getComputedStyle(footer).borderTopColor===read('borderTopColor','--rj-border')&&getComputedStyle(secondary).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(close).backgroundColor===read('backgroundColor','--rj-surface')&&el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&body.animationName==='none'
+  }),theme+' checklist uses portal glass, readable text, viewport fit and reduced motion')
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'})
   await page.waitForFunction(()=>document.activeElement===document.querySelector('summary[aria-label="Profile"]'))
   assert.ok(await summary.evaluate(el=>document.activeElement===el),'Profile focus restored')
   await shortcut.click();await panel.waitFor();await panel.getByRole('button',{name:'Close',exact:true}).click();await panel.waitFor({state:'hidden'})
   await page.waitForFunction(()=>document.activeElement===document.querySelector('button[aria-label="Today’s checklist"]'))
   assert.ok(await shortcut.evaluate(el=>document.activeElement===el),'Shortcut focus restored')
-  results.push({route:'/dashboard',theme,accent,width,state:'checklist uses selected palette and accessible focus',passed:true})
+  results.push({route:'/dashboard',theme,accent,width,state:'checklist uses selected palette, frosted glass and accessible focus',passed:true})
  }
  themedChecklist=false;delete person.profile_appearance
  await page.emulateMedia({reducedMotion:'no-preference'})
