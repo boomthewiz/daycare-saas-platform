@@ -138,3 +138,78 @@ test('task completion provenance is server-owned, distinct from due date, and fo
   assert.equal((await read()).rows.some(row=>row.title==='Foreign task'),false)
  }finally{await db.close()}
 })
+
+const fs=require('node:fs'),path=require('node:path')
+const taskMigration=()=>fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261222195000_task_completion_provenance.sql'),'utf8').replace(/\r\n/g,'\n')
+test('existing accountability schema keeps newer workspace and batch wrapper, patches only compatible legacy RPC',async()=>{
+ const db=await createFoundationsDatabase({taskCompletion:false}),val=value(db)
+ try{
+  await db.exec(`RESET ROLE;
+   ALTER TABLE public.tasks ADD COLUMN completed_at timestamptz, ADD COLUMN completed_by uuid, ADD COLUMN batch_id uuid;
+   ALTER FUNCTION rejoyce_security.set_task_completed(uuid,boolean,boolean) RENAME TO set_legacy_task_completed;
+   CREATE FUNCTION rejoyce_security.set_task_completed(p_task uuid,p_expected boolean,p_completed boolean) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+   BEGIN
+    IF EXISTS(SELECT 1 FROM public.tasks WHERE id=p_task AND batch_id IS NOT NULL) THEN RAISE EXCEPTION 'Use batch completion workflow' USING ERRCODE='42501'; END IF;
+    PERFORM rejoyce_security.set_legacy_task_completed(p_task,p_expected,p_completed);
+   END; $$;
+   REVOKE ALL ON FUNCTION rejoyce_security.set_task_completed(uuid,boolean,boolean) FROM PUBLIC,anon;
+   GRANT EXECUTE ON FUNCTION rejoyce_security.set_task_completed(uuid,boolean,boolean) TO authenticated;
+   CREATE FUNCTION rejoyce_security.guard_task_occurrence() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
+   BEGIN
+    IF OLD.batch_id IS NOT NULL AND (NEW.completed_at IS DISTINCT FROM OLD.completed_at OR NEW.completed_by IS DISTINCT FROM OLD.completed_by) THEN RAISE EXCEPTION 'Batch metadata protected'; END IF;
+    RETURN NEW;
+   END; $$;
+   CREATE TRIGGER guard_task_occurrence BEFORE UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION rejoyce_security.guard_task_occurrence();`)
+  // Synthetic newer workspace contract: fields already exist and additional accountability data must survive unchanged.
+  const sql=taskMigration()
+  const start=sql.lastIndexOf('CREATE OR REPLACE FUNCTION rejoyce_security.task_workspace')
+  const newer=sql.slice(start,sql.indexOf('END; $$;',start)+8).replace("jsonb_build_object('organizationId'", "jsonb_build_object('accountability',jsonb_build_object('futureControl',true),'organizationId'")
+  await db.exec(newer)
+  const definitions=()=>val(`SELECT jsonb_build_object('workspace',pg_get_functiondef('rejoyce_security.task_workspace(date,integer)'::regprocedure),'wrapper',pg_get_functiondef('rejoyce_security.set_task_completed(uuid,boolean,boolean)'::regprocedure),'guard',pg_get_functiondef('rejoyce_security.guard_task_occurrence()'::regprocedure),'legacyAcl',(SELECT proacl::text FROM pg_proc WHERE oid='rejoyce_security.set_legacy_task_completed(uuid,boolean,boolean)'::regprocedure),'legacyOid','rejoyce_security.set_legacy_task_completed(uuid,boolean,boolean)'::regprocedure::oid) value`)
+  const before=await definitions()
+  await db.exec(sql)
+  assert.deepEqual(await definitions(),before,'newer contract, guard, legacy ACL and OID preserved')
+  assert.equal(await val("SELECT count(*)::integer value FROM pg_trigger WHERE tgrelid='public.tasks'::regclass AND tgname='record_task_completion_provenance'"),0,'no all-task trigger on newer schema')
+  await db.exec(`INSERT INTO public.tasks(organization_id,teacher_id,title,due_at,batch_id,completed) VALUES
+   ('${ids.org}','${ids.staff}','Legacy pending','2026-10-20T02:00:00Z',NULL,false),
+   ('${ids.org}','${ids.staff}','Legacy historical','2026-10-20T02:00:00Z',NULL,true),
+   ('${ids.org}','${ids.staff}','Batch pending','2026-10-20T02:00:00Z','${ids.device}',false)`)
+  await actor(db,ids.staff,ids.staffDevice)
+  const read=()=>val("SELECT public.task_workspace('2026-10-19',0) value")
+  const snap=await read()
+  assert.equal(snap.accountability.futureControl,true)
+  const pending=snap.rows.find(row=>row.title==='Legacy pending')
+  const history=snap.rows.find(row=>row.title==='Legacy historical')
+  const batch=snap.rows.find(row=>row.title==='Batch pending')
+  assert.equal(history.completed_at,null)
+  await val('SELECT public.set_task_completed($1,true,true) value',[history.id])
+  assert.equal((await read()).rows.find(row=>row.id===history.id).completed_at,null,'unchanged legacy history is not fabricated')
+  await assert.rejects(val('SELECT public.set_task_completed($1,false,true) value',[batch.id]),{code:'42501'})
+  await val('SELECT public.set_task_completed($1,false,true) value',[pending.id])
+  let row=(await read()).rows.find(row=>row.id===pending.id)
+  assert.equal(row.completed,true);assert.equal(row.completed_by_name,'Synthetic staff');assert.ok(row.completed_at)
+  const timestamp=row.completed_at
+  await val('SELECT public.set_task_completed($1,true,true) value',[pending.id])
+  assert.equal((await read()).rows.find(row=>row.id===pending.id).completed_at,timestamp)
+  await assert.rejects(val('SELECT public.set_task_completed($1,false,true) value',[pending.id]),{code:'40001'})
+  await val('SELECT public.set_task_completed($1,true,false) value',[pending.id])
+  row=(await read()).rows.find(row=>row.id===pending.id)
+  assert.equal(row.completed,false);assert.equal(row.completed_at,null);assert.equal(row.completed_by_name,null)
+  await actor(db)
+  await val('SELECT public.set_task_completed($1,false,true) value',[pending.id])
+  row=(await read()).rows.find(row=>row.id===pending.id)
+  assert.equal(row.completed_by_name,'Synthetic owner')
+  assert.equal((await read()).rows.find(row=>row.id===batch.id).completed,false)
+ }finally{await db.close()}
+})
+test('partial provenance schema fails closed rather than overwriting an uncertain contract',async()=>{
+ const db=await createFoundationsDatabase({taskCompletion:false}),val=value(db)
+ try{
+  await db.exec('RESET ROLE;ALTER TABLE public.tasks ADD COLUMN completed_at timestamptz')
+  const before=await val("SELECT pg_get_functiondef('rejoyce_security.task_workspace(date,integer)'::regprocedure) value")
+  await assert.rejects(db.exec(taskMigration()),/Partial task completion schema/)
+  await db.exec('ROLLBACK')
+  assert.equal(await val("SELECT pg_get_functiondef('rejoyce_security.task_workspace(date,integer)'::regprocedure) value"),before)
+  assert.equal(await val("SELECT count(*)::integer value FROM pg_attribute WHERE attrelid='public.tasks'::regclass AND attname='completed_by' AND NOT attisdropped"),0)
+ }finally{await db.close()}
+})
