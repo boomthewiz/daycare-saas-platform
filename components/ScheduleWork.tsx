@@ -1,12 +1,13 @@
 "use client"
 
-import { deepFocusTarget } from "@/lib/deep-focus"
+import { deepFocusRepeatEvent, deepFocusTarget } from "@/lib/deep-focus"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { usePortal } from "@/components/PortalProvider"
 
 import ScheduleTimeReview from "@/components/ScheduleTimeReview"
 import { useScheduleClock, useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
-import { resolveCivil, addCivilMinutes, civilTime, zonedLabel } from "@/lib/scheduling-timezone"
+import { resolveCivil, addCivilMinutes, civilTime, civilDate, zonedLabel } from "@/lib/scheduling-timezone"
+import styles from "./ScheduleWork.module.css"
 import { useServiceModel } from "@/components/ServiceModelProvider"
 import { modelDefaults, scheduleLabel } from "@/lib/schedule-intent"
 import { useScheduleConflictReview } from "@/components/ScheduleConflictReview"
@@ -34,6 +35,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  ChevronDown,
   Clock3,
   ExternalLink,
   ListChecks,
@@ -43,6 +45,7 @@ import {
   RefreshCw,
   Sparkles,
   Users,
+  X,
 } from "lucide-react"
 
 import { supabase } from "@/lib/supabase"
@@ -165,6 +168,16 @@ const requestedClientId =
 const requestedStart = parseSchedulingDraft(searchParams.get("start"))
 const draftEnd = parseSchedulingDraft(searchParams.get("end"))
 const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new Date(requestedStart+"Z") && new Date(draftEnd+"Z").getTime() - new Date(requestedStart+"Z").getTime() <= 86400000 ? draftEnd : ""
+const draftRequested = !!requestedStart || !!requestedClientId || searchParams.has("intent") || searchParams.has("group") || searchParams.has("class") || searchParams.get("focus")==="schedule-form"
+const [createOpen, setCreateOpen] = useState(section === "legacy" || draftRequested)
+const [filtersOpen, setFiltersOpen] = useState(section === "legacy")
+const createToggle = useRef<HTMLButtonElement>(null)
+const createHeading = useRef<HTMLHeadingElement>(null)
+const successHeading = useRef<HTMLHeadingElement>(null)
+const errorBanner = useRef<HTMLDivElement>(null)
+const focusCreate = useRef(false)
+const focusFeedback = useRef(false)
+
 
     const [clients, setClients] =
     useState<ClientOption[]>([])
@@ -240,12 +253,20 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
     appliedDraft.current = null
     setScheduledStart(requestedStart)
     setScheduledEnd(requestedEnd)
+    if (draftRequested) setCreateOpen(true)
     const explicit=searchParams.has("intent")||searchParams.has("group")
     const defaults=modelDefaults(account?.model||"unconfirmed")
     setIntent(explicit ? searchParams.get("intent")==="clinical"?"clinical":"activity" : defaults.kind==="clinical"?"clinical":"activity")
     setGroupMode(!isABA && (explicit ? searchParams.get("group")==="1" : defaults.kind==="group"))
     setWorkflowChosen(section !== "legacy" || explicit || defaults.kind!==null)
-  }, [account, accountScope, isABA, requestedStart, requestedEnd, searchParams, section])
+  }, [account, accountScope, draftRequested, isABA, requestedStart, requestedEnd, searchParams, section])
+
+  useEffect(() => {
+    // Revisiting the exact same deep-focus link must also reopen a collapsed draft.
+    const repeat = () => { if (searchParams.get("focus") === "schedule-form") setCreateOpen(true) }
+    window.addEventListener(deepFocusRepeatEvent, repeat)
+    return () => window.removeEventListener(deepFocusRepeatEvent, repeat)
+  }, [searchParams])
 
   useEffect(() => {
     if (!requestedStart || appliedDraft.current === requestedStart || scheduledStart !== requestedStart || scheduledEnd) return
@@ -275,6 +296,42 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
 
   const [success, setSuccess] =
     useState<CreateSessionResult | null>(null)
+
+  // Move attention only after explicit user actions; opening a routed draft
+  // still uses the existing workspace deep-focus mechanism.
+  const reveal = (element: HTMLElement | null) => {
+    if (!element) return
+    element.focus({ preventScroll: true })
+    element.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+  }
+  useEffect(() => {
+    if (!loading && createOpen && focusCreate.current) {
+      focusCreate.current = false
+      reveal(createHeading.current)
+    }
+  }, [createOpen, loading])
+  useEffect(() => {
+    if (loading || !focusFeedback.current) return
+    if (pageError || success) {
+      focusFeedback.current = false
+      reveal(pageError ? errorBanner.current : successHeading.current)
+    }
+  }, [loading, success, pageError])
+
+  const toggleCreate = () => {
+    if (creating) return
+    if (createOpen) {
+      setCreateOpen(false)
+      // The form remains mounted: closing this panel never discards a draft.
+      reveal(createToggle.current)
+    } else {
+      focusCreate.current = true
+      setCreateOpen(true)
+    }
+  }
+
+  const activeFilterCount = Number(!!searchTerm.trim()) + Number(statusFilter !== "all")
+  const clearFilters = () => { setSearchTerm(""); setStatusFilter("all") }
 
   const fetchPageData = useCallback(
     async (showRefreshState = false) => {
@@ -661,6 +718,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
     event?: {preventDefault:()=>void}
   ) => {
     event?.preventDefault()
+    focusFeedback.current = true
 
     if (!account || !workflowChosen) { setPageError("Choose the scheduling workflow after business defaults load."); return }
     if (!canSchedule || !canWrite) {
@@ -739,7 +797,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
       const requestScope=saveScope
       const data=await conflictReview.save(isGroup?"create_group":"create_session",{...payload,p_operation:sessionOperation.current.id})
       if(scopeRef.current!==requestScope)return
-      if(!data){if(localStorage.getItem(key)===sessionOperation.current.id)localStorage.removeItem(key);sessionOperation.current=null;setRecoveryAttempt(null);return}
+      if(!data){focusFeedback.current=false;if(localStorage.getItem(key)===sessionOperation.current.id)localStorage.removeItem(key);sessionOperation.current=null;setRecoveryAttempt(null);return}
       if(localStorage.getItem(key)===sessionOperation.current.id)localStorage.removeItem(key)
       setRecoveryAttempt(null);setRecoveryError("")
 
@@ -751,6 +809,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
       setSelectedTags([])
       void contextChoices.refresh()
       setSuccess(result)
+      if (section !== "legacy") setCreateOpen(false)
       window.dispatchEvent(new Event("rejoyce:schedule-changed"))
 
       if (requestedClientId) {
@@ -813,13 +872,22 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
     )
   }
 
+  let calendarReturnHref = ""
+  if (success?.scheduled_start && scheduleClock.timezone &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(success.session_id)) {
+    try {
+      const params = new URLSearchParams({ date: civilDate(success.scheduled_start, scheduleClock.timezone), event: success.session_id })
+      calendarReturnHref = `/schedule?${params}`
+    } catch { /* the existing detail link remains available */ }
+  }
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="mx-auto max-w-7xl min-w-0 space-y-5">
       {!pageError && peopleReadiness && <SessionPeopleWarning missingClients={peopleReadiness.missing_clients} missingStaff={peopleReadiness.missing_staff} />}
       {/* Page Header */}
       <header className="rj-workspace-banner">
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="max-w-2xl">
+          <div className="min-w-0 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-[var(--rj-teal-50)] px-3 py-1.5 text-sm font-bold text-[var(--rj-teal-700)]">
               <Sparkles size={16} />
               Admin Workspace
@@ -831,7 +899,12 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
             <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">{t("Schedule services using the session types, durations, and locations configured in Setup.")}</p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
+            <button type="button" ref={createToggle} aria-controls="create-session" aria-expanded={createOpen}
+              onClick={toggleCreate} disabled={creating} className="rj-button rj-button-primary">
+              {createOpen ? <ChevronDown size={19} aria-hidden="true" /> : <Plus size={19} aria-hidden="true" />}
+              {createOpen ? "Hide quick-create" : "Quick create"}
+            </button>
             <Link
               href="/setup/preferences"
               className="rj-button rj-button-secondary"
@@ -845,7 +918,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
                 fetchPageData(true)
               }
               disabled={refreshing}
-              className="rj-button rj-button-primary"
+              className="rj-button rj-button-secondary"
             >
               {refreshing ? (
                 <LoaderCircle
@@ -865,24 +938,22 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
       <PageGuide guide={!isActivities && caps?.clinical ? "sessions" : "daycareSessions"} />
 
       {pageError && (
-        <MessageBanner
-          success={false}
-          title="Something needs attention"
-          message={pageError}
-        />
+        <div ref={errorBanner} tabIndex={-1} className={styles.feedbackAnchor}>
+          <MessageBanner success={false} title="Something needs attention" message={pageError} />
+        </div>
       )}
 
       {success && (
-        <section className="rounded-[var(--rj-radius-lg)] border border-[var(--rj-success)]/40 bg-[var(--rj-success-soft)] p-5">
+        <section aria-label="Scheduling confirmation" className={`${styles.confirmation} rounded-[var(--rj-radius-lg)] border border-[var(--rj-success)]/40 p-4 sm:p-5`}>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex gap-3">
               <CheckCircle2
                 size={25}
-                className="shrink-0 text-[var(--rj-mint-700)]"
+                className="shrink-0 text-[var(--rj-teal-700)]" aria-hidden="true"
               />
 
               <div>
-                <h2 className="font-bold text-[var(--rj-mint-700)]">{success.workflow_intent === "activity" ? "Activity scheduled successfully" : "ABA session created successfully"}</h2>
+                <h2 tabIndex={-1} ref={successHeading} className={`${styles.feedbackAnchor} font-bold text-[var(--rj-text-primary)]`}>{success.workflow_intent === "activity" ? "Activity scheduled successfully" : "ABA session created successfully"}</h2>
 
                 <p className="mt-1 text-sm text-[var(--rj-text-secondary)]">
                   {success.workflow_intent === "activity" ? "Activity scheduled. No clinical targets prepared; this is not recorded attendance." : `${success.targets_added} active targets prepared automatically.`}
@@ -890,11 +961,14 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
               </div>
             </div>
 
-            <Link
-              href={success.group_activity ? `/activity/${success.session_id}` : `/sessions/${success.session_id}`}
-              className="rj-button rj-button-primary"
-            >{success.workflow_intent === "activity" ? "Manage Activity" : "Manage ABA session"}<ExternalLink size={17} />
-            </Link>
+            <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
+              {calendarReturnHref && <Link href={calendarReturnHref} className="rj-button rj-button-primary"><CalendarDays size={17} aria-hidden="true" /> View on calendar</Link>}
+              <Link
+                href={success.group_activity ? `/activity/${success.session_id}` : `/sessions/${success.session_id}`}
+                className={`rj-button ${calendarReturnHref ? "rj-button-secondary" : "rj-button-primary"}`}
+              >{success.workflow_intent === "activity" ? "Manage Activity" : "Manage ABA session"}<ExternalLink size={17} />
+              </Link>
+            </div>
           </div>
         </section>
       )}
@@ -904,14 +978,14 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
       {recoveryAttempt&&<section className="rj-card space-y-2 p-4" aria-label="Recover interrupted session save"><h2 className="rj-heading-2">Resolve an interrupted save</h2><p>Only an opaque operation ID is stored in this browser. Check the server receipt before creating another session.</p><button className="rj-button rj-button-secondary" disabled={creating} onClick={()=>void recoverAttempt()}>Check save outcome</button> <button className="rj-button rj-button-secondary" disabled={creating||!canWrite} onClick={()=>void recoverAttempt(true)}>Cancel unconfirmed attempt</button> {sessionOperation.current&&<button className="rj-button rj-button-secondary rj-button-action" disabled={creating} onClick={()=>void handleCreateSession()}>Retry unchanged save</button>}</section>}
       <SessionChoiceManager onChanged={()=>void contextChoices.refresh()} />
       {/* Summary */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <section aria-label="Schedule summary" className="grid grid-cols-3 gap-2 sm:gap-4">
         <SessionSummaryCard
           label="Upcoming"
           value={upcomingCount}
           description="Scheduled or confirmed"
           icon={CalendarDays}
           background="var(--rj-blue-100)"
-          foreground="var(--rj-blue-700)"
+          foreground="var(--rj-teal-700)"
         />
 
         <SessionSummaryCard
@@ -920,7 +994,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
           description="In progress or paused"
           icon={Clock3}
           background="var(--rj-lavender-100)"
-          foreground="var(--rj-lavender-700)"
+          foreground="var(--rj-teal-700)"
         />
 
         <SessionSummaryCard
@@ -929,25 +1003,28 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
           description="Completed scheduled events"
           icon={CheckCircle2}
           background="var(--rj-mint-100)"
-          foreground="var(--rj-mint-700)"
+          foreground="var(--rj-teal-700)"
         />
       </section>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(340px,430px)_minmax(0,1fr)]">
-        {/* Create Session */}
-        <>{conflictReview.dialog}</><section id="create-session" className="rj-card h-fit p-6 xl:sticky xl:top-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--rj-teal-100)] text-[var(--rj-teal-700)]">
+      <div className={`grid min-w-0 grid-cols-1 items-start gap-5 ${createOpen ? "xl:grid-cols-[minmax(340px,430px)_minmax(0,1fr)]" : ""}`}>
+        {/* The panel stays mounted while collapsed so unsaved work is preserved. */}
+        <>{conflictReview.dialog}</><section id="create-session" aria-labelledby="create-session-title" hidden={!createOpen} className={`rj-card min-w-0 h-fit p-4 sm:p-5 ${createOpen ? styles.quickCreate : "hidden"}`}>
+          <div className={`${styles.panelHeader} flex items-center gap-3 rounded-[var(--rj-radius-md)] p-3`}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--rj-teal-100)] text-[var(--rj-teal-700)] sm:h-12 sm:w-12">
               <Plus size={23} />
             </div>
 
-            <div>
+            <div className="min-w-0 flex-1">
               <p className="rj-label">New scheduled work</p>
 
-              <h2 {...deepFocusTarget("schedule-form")} className="rj-heading-2 mt-1">
+              <h2 id="create-session-title" ref={createHeading} {...deepFocusTarget("schedule-form")} className="rj-heading-2 mt-1">
                 {isABA ? "Schedule an ABA session" : !isActivities && caps?.clinical ? "Schedule an activity or clinical session" : "Schedule an Activity"}
               </h2>
             </div>
+            <button type="button" aria-label="Close quick-create" disabled={creating} onClick={toggleCreate} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--rj-border)] bg-[var(--rj-surface)] text-[var(--rj-text-primary)] disabled:opacity-50">
+              <X size={20} aria-hidden="true" />
+            </button>
           </div>
 
           <p className="rj-caption mt-3">{intent === "clinical" ? "Clinical preparation copies active client targets. Existing clinical permissions and safeguards apply." : "Schedule individual or group activities without treatment targets. Attendance is recorded separately."}</p>
@@ -973,12 +1050,14 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
           {!canSchedule && !permissionError && <p className="mt-3 text-sm text-gray-500" title="Ask your account's primary administrator to review your scheduling permissions.">Scheduling requires permission from your primary administrator.</p>}
           <fieldset disabled={!canSchedule||!recoveryReady||!!recoveryAttempt} className="contents"><SubscriptionWriteControls><form
             onSubmit={handleCreateSession}
-            className="mt-6 space-y-5"
+            className="mt-4 space-y-4"
           >
             {accountError && <p role="alert">{accountError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>void refreshAccount()}>Retry business defaults</button></p>}
+            <section aria-labelledby="schedule-who-title" className={styles.formGroup}>
+              <h3 id="schedule-who-title" className="text-sm font-bold text-[var(--rj-text-primary)]">Who &amp; what</h3>
             {!isABA && <label className="block">Scheduling workflow<select className="rj-input" disabled={!account || creating} value={!workflowChosen?"":intent==="clinical"?"clinical":groupMode?"group":"individual"} onChange={event=>{setWorkflowChosen(true);setIntent(event.target.value==="clinical"?"clinical":"activity");setGroupMode(event.target.value==="group")}}><option value="" disabled>Choose scheduling type</option><option value="individual">Individual Activity</option><option value="group">Group Activity</option>{!isActivities && caps?.clinical && <option value="clinical">ABA session with preparation</option>}</select></label>}
             {contextChoices.error && <p role="alert">Saved choices unavailable: {contextChoices.error} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>void contextChoices.refresh()}>Retry choices</button></p>}
-            <p className="text-sm">Search current saved choices. Recent selections are suggestions, not automatic changes. Child and staff creation still use the separately authorized People workflow.</p>
+            <p className="rj-caption">Search existing people and activity types. Create new children or staff in People; recent choices are suggestions only.</p>
 
             {intent==="activity" && groupMode ? <ActivityGroupFields value={group} onChange={setGroup} disabled={creating || !canWrite} initialClass={searchParams.get("class") || ""} /> : <>
             <SearchableChoice label={t("Client")} value={clientId} required options={clients.map(client=>({value:client.id,label:getClientName(client),recent:!!contextChoices.data?.recent.some(recent=>recent.child_id===client.id)}))} onChange={id=>{setClientId(id);const assigned=clients.find(client=>client.id===id)?.assigned_provider_id;if(assigned&&providers.some(provider=>provider.id===assigned))setProviderId(assigned)}} />
@@ -989,6 +1068,9 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
             <DeepFocusLink focus="preferences-session-types" href="/setup/preferences?tab=session-types" className="rj-button rj-button-secondary rj-button-action">{isABA ? "Create and save a new session type in Setup" : "Create and save a new activity type in Setup"}</DeepFocusLink>
             <SessionTypeDescription sessionType={selectedSessionType} />
             {!!recentChoices?.length && <details className="rounded-xl border p-3"><summary className="cursor-pointer font-semibold">Reuse recent session details</summary><p className="text-sm">Only your last ten successful selections in this organization are included. Applying one changes details below but never copies a date or creates a session.</p><div className="mt-3 space-y-2">{recentChoices.map(recent=><button key={recent.id} type="button" className="block w-full rounded border p-3 text-left" onClick={()=>{if(!clients.some(client=>client.id===recent.child_id)||!providers.some(provider=>provider.id===recent.provider_id)||!sessionTypes.some(type=>type.code===recent.session_type))return;setWorkflowChosen(true);setGroupMode(false);setIntent(recent.workflow_intent || "clinical");setClientId(recent.child_id);setProviderId(recent.provider_id);setSessionType(recent.session_type);if(locationOptions.some(location=>location.name===recent.location)){setSelectedLocation(recent.location||"");setCustomLocation("")}else{setSelectedLocation(recent.location?"custom":"");setCustomLocation(recent.location||"")}setSelectedTags(recent.tag_ids.filter(id=>contextChoices.data?.choices.some(choice=>choice.id===id&&choice.kind==="tag"&&choice.active!==false)));if(scheduledStart&&!requestedEnd)setScheduledEnd(addCivilMinutes(scheduledStart,recent.duration_minutes))}}>Use {getClientName(clients.find(client=>client.id===recent.child_id)!)} · {sessionTypes.find(type=>type.code===recent.session_type)?.name} · {recent.duration_minutes} min · {recent.location||"No location"}</button>)}</div></details>}
+            </section>
+            <section aria-labelledby="schedule-when-title" className={styles.formGroup}>
+              <h3 id="schedule-when-title" className="text-sm font-bold text-[var(--rj-text-primary)]">When</h3>
             <p role="status">{draftTimezoneMismatch?"The calendar timezone changed. Return to the calendar and select the times again.":scheduleClock.error}</p>
             <ScheduleTimeReview start={scheduledStart} end={scheduledEnd} startOccurrence={startOccurrence} endOccurrence={endOccurrence} onStartOccurrence={setStartOccurrence} onEndOccurrence={setEndOccurrence}/>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-1">
@@ -1033,10 +1115,14 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
               </FormField>
             </div>
 
+            </section>
+            <section aria-labelledby="schedule-where-title" className={styles.formGroup}>
+              <h3 id="schedule-where-title" className="text-sm font-bold text-[var(--rj-text-primary)]">Location &amp; details</h3>
             <SearchableChoice savedKind="location" label="Location" value={selectedLocation==="custom"?customLocation:selectedLocation} options={[...new Set([...(selectedLocation==="custom"&&customLocation?[customLocation]:[]),...locationOptions.map(location=>location.name),...sectionSessions.map(session=>session.location).filter((value):value is string=>!!value),...(contextChoices.data?.choices.filter(choice=>choice.kind==="location"&&choice.active!==false).map(choice=>choice.label)||[]),...(contextChoices.data?.recent.map(recent=>recent.location).filter((value):value is string=>!!value)||[])])].map(value=>({value,label:value,recent:!!contextChoices.data?.recent.some(recent=>recent.location===value)}))} onChange={value=>{if(locationOptions.some(location=>location.name===value)){setSelectedLocation(value);setCustomLocation("")}else{setSelectedLocation(value?"custom":"");setCustomLocation(value)}}} createLabel="Create and save location choice" onCreate={async label=>{const result=await supabase.rpc("save_session_choice",{p_kind:"location",p_label:label,p_domain:"shared"});if(result.error)throw new Error(result.error.message);const latest=await contextChoices.refresh([result.data as string]);const saved=latest?.choices.find(choice=>choice.id===result.data);if(!saved)throw new Error("Location saved; reload choices before selecting it.");setSelectedLocation("custom");setCustomLocation(saved.label)}} />
-            <p className="text-sm">A saved location choice is a scheduling label, not an attendance branch or classroom. Session times use the confirmed organization scheduling timezone shown above.</p>
+            <p className="rj-caption">A location is a scheduling label, not an attendance branch or classroom. Times use the organization timezone shown above.</p>
             {!(intent==="activity" && groupMode) && <SessionContextChoices context={contextChoices.data} selected={selectedTags} onChange={setSelectedTags} onSaved={contextChoices.refresh} disabled={creating||!canWrite||!canSchedule} />}
 
+            </section>
             <button
               type="submit"
               disabled={
@@ -1088,9 +1174,9 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
         </section>
 
         {/* Session List */}
-        <section className="rj-card overflow-hidden">
-          <div className="border-b border-[var(--rj-border)] p-6">
-            <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+        <section className="rj-card min-w-0 overflow-hidden">
+          <div className="border-b border-[var(--rj-border)] p-4 sm:p-5">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
                 <p className="rj-label">
                   Organization Schedule
@@ -1104,8 +1190,14 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
                 </p>
               </div>
 
-              <div className="flex flex-col flex-wrap gap-3 sm:flex-row">
-                <div className="relative">
+              <button type="button" aria-expanded={filtersOpen} aria-controls="schedule-filters" onClick={()=>setFiltersOpen(value=>!value)} className="rj-button rj-button-secondary">
+                <ChevronDown size={18} aria-hidden="true" className={filtersOpen ? "rotate-180" : ""} /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+              </button>
+            </div>
+            {activeFilterCount > 0 && <div className="mt-2 flex flex-wrap items-center gap-2"><span className="rj-caption">Showing filtered work</span><button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={clearFilters}>Clear filters</button></div>}
+            <div id="schedule-filters" hidden={!filtersOpen} className={filtersOpen ? "mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2" : "hidden"}>
+                <label className="block min-w-0 text-sm font-semibold">
+                  Search schedule
                   <input
                     type="search"
                     value={searchTerm}
@@ -1117,9 +1209,10 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
                     placeholder={t("Search sessions…")}
                     className="rj-input min-w-0"
                   />
-                </div>
+                </label>
 
-                <div className="relative">
+                <label className="block min-w-0 text-sm font-semibold">
+                  Status
                   <select
                     value={statusFilter}
                     onChange={(event) =>
@@ -1157,8 +1250,7 @@ const requestedEnd = requestedStart && draftEnd && new Date(draftEnd+"Z") > new 
                       Canceled
                     </option>
                   </select>
-                </div>
-              </div>
+                </label>
             </div>
           </div>
 
@@ -1214,26 +1306,26 @@ function SessionSummaryCard({
   foreground: string
 }) {
   return (
-    <article className="rj-card p-5">
-      <div className="flex items-start justify-between gap-4">
+    <article className="rj-card min-w-0 p-2.5 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="rj-label">
+          <p className={`${styles.summaryLabel} rj-label`}>
             {label}
           </p>
 
-          <p className="mt-2 text-3xl font-extrabold tracking-tight">
+          <p className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
             {value}
           </p>
 
-          <p className="rj-caption mt-1">
+          <p className="rj-caption mt-1 sr-only sm:not-sr-only">
             {description}
           </p>
         </div>
 
         <div
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+          className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-full md:flex"
           style={{
-            background,
+            background: `color-mix(in srgb, ${background} 80%, var(--rj-surface))`,
             color: foreground,
           }}
         >
