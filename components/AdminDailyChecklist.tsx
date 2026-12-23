@@ -175,7 +175,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
   return <>
     {dashboard && available && <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
       aria-label="Today’s checklist" title="Today’s checklist"
-      className="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-50 text-sm font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 min-[440px]:w-auto min-[440px]:px-3"
+      className={`${styles.entry} inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 min-[440px]:w-auto min-[440px]:px-3`}
       onClick={() => openFrom("shortcut")}>
       <ClipboardCheck size={18} aria-hidden="true" />
       <span className="hidden min-[440px]:inline sm:hidden">Checklist</span>
@@ -194,13 +194,13 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
         }
         navigating.current = false
       }}>
-      <header className={styles.banner}>
+      <header className={`${styles.banner} rj-workspace-wash`}>
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">Updates</p>
-          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2 text-teal-950">Today’s checklist</h2>
-          {data?.date && !busy && <p className="mt-1 text-sm break-words text-teal-900">{data.date} · {data.timezone}</p>}
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--rj-text-secondary)]">Updates</p>
+          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2 text-[var(--rj-text-primary)]">Today’s checklist</h2>
+          {data?.date && !busy && <p className="mt-1 text-sm break-words text-[var(--rj-text-secondary)]">{data.date} · {data.timezone}</p>}
         </div>
-        <button type="button" aria-label="Close checklist" className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2"
+        <button type="button" aria-label="Close checklist" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2`}
           onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
       </header>
       <div className={styles.body}>
@@ -211,7 +211,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
         </div>}
         {data && !busy && (!data.date ? <p>Set the organization reporting timezone to load today’s checklist.</p> :
           <ul className="space-y-3">
-            {data.attendance && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
+            {data.attendance && <li className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
               <h3 className="font-semibold">Review today’s attendance</h3>
               <p className="text-sm">{data.attendance.reviewedAt ? "You acknowledged a review today. Check back as attendance changes." : "Personal reminder. Review check-ins and check-outs as they change throughout the day."}</p>
               <div className="flex flex-wrap gap-2">
@@ -220,13 +220,13 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
                   onClick={() => void load("acknowledge_attendance")}>Acknowledge review</button>}
               </div>
             </li>}
-            {data.tasks && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
+            {data.tasks && <li className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
               <h3 className="font-semibold">Check today’s organization tasks</h3>
               <p className="text-sm">{data.tasks.total === 0 ? "No tasks recorded for today." :
                 `${data.tasks.pending} pending · ${data.tasks.total - data.tasks.pending} recorded complete`}</p>
               <DeepFocusLink href={`/tasks?date=${encodeURIComponent(data.date)}`} focus={data.tasks.target ?? "task-list"} className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>{data.tasks.target ? "Open task" : "Open tasks"}</DeepFocusLink>
             </li>}
-            {data.meals && <li className="space-y-2 rounded-2xl border border-slate-200 p-3">
+            {data.meals && <li className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
               <h3 className="font-semibold">Review today’s meals</h3>
               <p className="text-sm">{data.meals.planned === 0 ? "No meals recorded or planned in your branches today." :
                 `${data.meals.served} of ${data.meals.planned} servings recorded · ${data.meals.needsAttention} need attention`}</p>
@@ -236,7 +236,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
           </ul>)}
       </div>
       <footer className={styles.footer}>
-        <p className="text-xs text-slate-600">Reopen anytime from Profile.</p>
+        <p className="text-xs text-[var(--rj-text-secondary)]">Reopen anytime from Profile.</p>
         <button type="button" className="rj-button rj-button-primary rounded-full" onClick={() => dialog.current?.close()}>Close</button>
       </footer>
     </dialog>

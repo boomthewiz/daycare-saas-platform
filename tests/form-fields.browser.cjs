@@ -11,7 +11,7 @@ assert.ok(['127.0.0.1','localhost'].includes(new URL(base).hostname),'Visual fix
 const results=[],errors=[],blocked=[],unknown=[]
 fs.mkdirSync('work/form-field-evidence',{recursive:true})
 ;(async()=>{const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),headless:true});try{
- let denyCapabilities=false;let refreshGate=null,releaseRefresh,markWaiting,scheduled=false;const waitingNames=new Set()
+ let themedChecklist=false;let denyCapabilities=false;let refreshGate=null,releaseRefresh,markWaiting,scheduled=false;const waitingNames=new Set()
  const ctx=await browser.newContext();await ctx.addInitScript(({user,token})=>window.top===window&&localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+36000,token_type:'bearer',user})),{user,token})
  await ctx.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),name=u.pathname.split('/').pop(),single=(req.headers().accept||'').includes('vnd.pgrst.object');
  if(u.origin===base){if(u.pathname==='/api/session-policy')return route.fulfill({json:{enabled:false}});if(u.pathname==='/api/pin-status')return route.fulfill({json:{hasPin:true,resetRequired:false}});if(u.pathname.startsWith('/api/')){if(req.method()!=='GET')blocked.push(req.method()+' '+u.pathname);return route.fulfill({status:403,json:{error:'Writes blocked in synthetic visual fixture'}})}return route.continue()}
@@ -19,7 +19,7 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  let data=[]
  if(u.pathname==='/auth/v1/user')data=user
  else if(u.pathname.includes('/rpc/')){
- if(name==='admin_daily_checklist')return route.fulfill({json:null})
+ if(name==='admin_daily_checklist')return route.fulfill({json:themedChecklist?{date:'2026-10-20',timezone:'America/Chicago',claimed:false,validForMs:null,attendance:{reviewedAt:null},tasks:{total:2,pending:1},meals:{planned:2,served:1,childServings:1,needsAttention:1}}:null})
  if(denyCapabilities&&name==='effective_capabilities')return route.fulfill({status:403,json:{message:'Synthetic identity not authorized'}})
  if(refreshGate&&['effective_capabilities','onboarding_progress','account_service_model'].includes(name)){waitingNames.add(name);if(waitingNames.size===3)markWaiting();await refreshGate}
  const values={owner_addon_catalog:{abaEnabled:false},clinical_program_access:{organizationId:org,userId:id,clientId:child,read:true,edit:true},scheduling_timezone:{organizationId:org,userId:id,timezone:'America/Chicago',version:1,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},account_service_model:{organizationId:org,userId:id,model:'unconfirmed',version:0,canManage:true,canWrite:true,updatedAt:null,updatedBy:null},activity_class_context:{organizationId:org,userId:id,canEdit:true,canWrite:true,classes:[],children:[],staff:[],branches:[branch]},list_group_activities:{rows:[],hasMore:false},current_organization_id:org,effective_capabilities:caps,onboarding_progress:{can_clients:true,can_users:true,can_sessions:true,can_write:true,session_type:true,client:true,staff_ready:true,scheduled,branch:true,care:true,staff:[]},subscription_access:{managed:false,canWrite:true,canFinishSession:true},session_people_readiness:{missing_clients:false,missing_staff:false},session_context_v2:{organizationId:org,userId:id,choices:[],recent:[],tags:[]},search_session_choices:{rows:[],hasMore:false},care_context:{staff:[],groups:[],location_ids:[],member_ids:[],primary_id:null,version:null},attendance_activation:{branches:[],blockers:[],ready:false},attendance_context:{organizationId:org,userId:id,view:true,record:false,correct:false,reports:true,canWrite:true,timezone:'America/Chicago',branches:[branch],staff:[{id,name:'Synthetic Owner'}],scopes:[]},attendance_read:{asOf:new Date().toISOString(),timezone:'America/Chicago',page:0,hasMore:false,rows:[],children:[]},task_workspace:{organizationId:org,userId:id,date:'2026-10-20',timezone:'America/Chicago',manager:true,canWrite:true,rows:[],hasMore:false,staff:[]}}
@@ -111,6 +111,54 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
  await page.getByRole('heading',{level:1,name:'Reports',exact:true}).click()
  assert.equal(await csvHelp.getAttribute('aria-expanded'),'false','clicking outside dismisses help')
  results.push({route:'contextual help',width:320,state:'verified keyboard, dismissal, narrow fit and no form action',passed:true})
+ // Verify the real signed-in checklist and profile entry against persisted appearance.
+ themedChecklist=true
+ await page.emulateMedia({reducedMotion:'reduce'})
+ for(const [theme,accent,width] of [['rejoyce','default',1280],['ocean','default',390],['lavender','default',320],['midnight','default',1280],['rejoyce-dark','sky',390]]){
+  person.profile_appearance={theme,accent}
+  await page.setViewportSize({width,height:700});await page.goto(base+'/dashboard')
+  await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+  await page.locator('.rj-portal[data-portal-theme="'+theme+'"][data-portal-accent="'+accent+'"]').waitFor()
+  const shortcut=page.getByRole('button',{name:'Today’s checklist',exact:true})
+  await shortcut.waitFor()
+  const summary=page.locator('summary[aria-label="Profile"]')
+  await summary.click()
+  const entry=summary.locator('..').getByRole('button',{name:'Today’s checklist',exact:true})
+  await entry.waitFor()
+  assert.ok(await entry.evaluate(el=>{
+   const read=(property,token)=>{const probe=document.createElement('span');probe.style[property]='var('+token+')';el.append(probe);const actual=getComputedStyle(probe)[property];probe.remove();return actual}
+   return getComputedStyle(el).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(el.parentElement).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el.parentElement).backgroundImage.includes(read('backgroundImage','--workspace-glass'))&&getComputedStyle(el.parentElement).backdropFilter===read('backdropFilter','--workspace-glass-filter')
+  }),theme+' profile entry and menu match')
+  await entry.click()
+  const panel=page.getByRole('dialog',{name:'Today’s checklist'})
+  await panel.getByText('Review today’s attendance',{exact:true}).waitFor()
+  await panel.getByText('Review today’s meals',{exact:true}).waitFor()
+  assert.ok(await panel.evaluate(el=>{
+   const read=(property,token)=>{const probe=document.createElement('span');probe.style[property]='var('+token+')';el.append(probe);const value=getComputedStyle(probe)[property];probe.remove();return value}
+   const body=getComputedStyle(el),header=el.querySelector('header'),card=el.querySelector('li'),footer=el.querySelector('footer'),secondary=el.querySelector('.rj-button-secondary'),close=el.querySelector('[aria-label="Close checklist"]')
+   const comparison=document.createElement('div');comparison.className='rj-workspace-wash';el.append(comparison)
+   const gradient=getComputedStyle(comparison).backgroundImage;comparison.remove()
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d')
+   const rgb=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3)}
+   const linear=v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4
+   const lum=color=>color.map(linear).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
+   const contrast=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+   const surface=rgb(read('color','--rj-surface')),mint=rgb(read('color','--rj-mint-50')),primary=rgb(body.color),secondaryText=rgb(getComputedStyle(footer.querySelector('p')).color)
+   // Composite the real two glass layers over black/white (worst-case backing).
+   const endpoints=[.72,.60].flatMap((alpha,i)=>[0,255].map(back=>surface.map((v,j)=>alpha*(i?surface:mint)[j]+(1-alpha)*(.75*v+.25*back))))
+   const readable=endpoints.every(bg=>contrast(primary,bg)>=4.5&&contrast(secondaryText,bg)>=4.5)
+   return body.backgroundColor==='rgba(0, 0, 0, 0)'&&body.backgroundImage.includes(read('backgroundImage','--workspace-glass'))&&body.backdropFilter===read('backdropFilter','--workspace-glass-filter')&&readable&&body.color===read('color','--rj-text-primary')&&getComputedStyle(header).backgroundImage===gradient&&getComputedStyle(card).backgroundColor===read('backgroundColor','--rj-surface-muted')&&getComputedStyle(footer).borderTopColor===read('borderTopColor','--rj-border')&&getComputedStyle(secondary).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(close).backgroundColor===read('backgroundColor','--rj-surface')&&el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&body.animationName==='none'
+  }),theme+' checklist uses portal glass, readable text, viewport fit and reduced motion')
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('summary[aria-label="Profile"]'))
+  assert.ok(await summary.evaluate(el=>document.activeElement===el),'Profile focus restored')
+  await shortcut.click();await panel.waitFor();await panel.getByRole('button',{name:'Close',exact:true}).click();await panel.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('button[aria-label="Today’s checklist"]'))
+  assert.ok(await shortcut.evaluate(el=>document.activeElement===el),'Shortcut focus restored')
+  results.push({route:'/dashboard',theme,accent,width,state:'checklist uses selected palette, frosted glass and accessible focus',passed:true})
+ }
+ themedChecklist=false;delete person.profile_appearance
+ await page.emulateMedia({reducedMotion:'no-preference'})
  // Broad default-state rendering inventory. Dynamic record workflows need richer fixtures.
  const inventory=['/','/login','/staff-login','/set-pin','/onboarding','/onboarding-owner','/request-access','/children','/teachers','/dashboard','/attendance','/tasks','/my-sessions','/my-sessions/history','/team-management/import','/team-management/care-setup','/clients','/setup','/setup/preferences','/setup/appearance','/setup/care-teams','/setup/roles','/operations','/reports','/profile','/billing','/access-requests']
  await page.setViewportSize({width:375,height:900})

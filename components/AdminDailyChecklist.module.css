@@ -7,11 +7,11 @@
   max-width: none;
   max-height: calc(100dvh - var(--checklist-top, 76px) - max(12px, env(safe-area-inset-bottom)));
   overflow: hidden;
-  border: 1px solid #d5e5e0;
+  border: 1px solid var(--rj-border);
   border-radius: 26px;
-  background: #fff;
-  color: #193134;
-  box-shadow: 0 20px 60px #102b3440;
+  background: var(--rj-surface);
+  color: var(--rj-text-primary);
+  box-shadow: var(--rj-shadow-medium);
   transform-origin: top right;
 }
 .panel {
@@ -38,7 +38,6 @@
   align-items: flex-start;
   gap: .75rem;
   padding: clamp(.875rem, 3.5vw, 1.5rem);
-  background: linear-gradient(115deg, #e5f5ee 8%, #f3eefc 95%);
 }
 .banner h2 { margin: .125rem 0; }
 .banner h2:focus { outline: none; }
@@ -53,11 +52,53 @@
   justify-content: space-between;
   gap: .75rem;
   padding: .625rem clamp(.75rem, 3.5vw, 1.25rem);
-  border-top: 1px solid #e2ebea;
+  border-top: 1px solid var(--rj-border);
 }
 @media (max-height: 400px) {
   .banner, .footer { padding-block: .375rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .panel[open] { animation: none; }
+}
+
+/* Checklist-specific controls inherit the selected workspace palette and accent. */
+.entry, .panel :global(.rj-button-secondary) {
+  background: var(--rj-teal-50);
+  color: var(--rj-text-primary);
+}
+.entry:hover, .panel :global(.rj-button-secondary):hover { background: var(--rj-teal-100); }
+.dismiss {
+  background: var(--rj-surface);
+  color: var(--rj-text-primary);
+  border: 1px solid var(--rj-border);
+}
+.dismiss:hover { background: var(--rj-teal-50); }
+.entry:focus-visible, .dismiss:focus-visible, .panel :is(button, a):focus-visible {
+  outline-color: var(--rj-teal-700);
+}
+.menu {
+  background: var(--rj-surface);
+  color: var(--rj-text-primary);
+  border-color: var(--rj-border);
+  box-shadow: var(--rj-shadow-medium);
+}
+.profileLink { color: var(--rj-text-primary); }
+.profileLink:hover { background: var(--rj-surface-muted); }
+.profileLink:focus-visible { outline-color: var(--rj-teal-700); }
+
+/* Use the same frosted workspace gradient and blur as the navigation chrome.
+   A translucent surface underlay raises opacity to 90–93% for readable text
+   even when busy workspace content is visible behind the notification panel.
+   Opaque token surfaces above remain the fallback without backdrop filters. */
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white 75%, transparent)) {
+  .panel, .menu {
+    background:
+      var(--workspace-glass, linear-gradient(155deg,
+        color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+        color-mix(in srgb, var(--rj-surface) 60%, transparent))),
+      linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent),
+        color-mix(in srgb, var(--rj-surface) 75%, transparent));
+    backdrop-filter: var(--workspace-glass-filter, blur(14px) saturate(145%));
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 70%)), var(--rj-shadow-medium);
+  }
 }
