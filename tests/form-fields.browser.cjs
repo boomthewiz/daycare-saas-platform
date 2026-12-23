@@ -141,8 +141,10 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
    return body.backgroundColor===read('backgroundColor','--rj-surface')&&body.color===read('color','--rj-text-primary')&&getComputedStyle(header).backgroundImage===gradient&&getComputedStyle(card).backgroundColor===read('backgroundColor','--rj-surface-muted')&&getComputedStyle(footer).borderTopColor===read('borderTopColor','--rj-border')&&getComputedStyle(secondary).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(close).backgroundColor===read('backgroundColor','--rj-surface')&&el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&body.animationName==='none'
   }),theme+' checklist uses portal tokens, fits viewport and respects reduced motion')
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('summary[aria-label="Profile"]'))
   assert.ok(await summary.evaluate(el=>document.activeElement===el),'Profile focus restored')
   await shortcut.click();await panel.waitFor();await panel.getByRole('button',{name:'Close',exact:true}).click();await panel.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('button[aria-label="Today’s checklist"]'))
   assert.ok(await shortcut.evaluate(el=>document.activeElement===el),'Shortcut focus restored')
   results.push({route:'/dashboard',theme,accent,width,state:'checklist uses selected palette and accessible focus',passed:true})
  }
