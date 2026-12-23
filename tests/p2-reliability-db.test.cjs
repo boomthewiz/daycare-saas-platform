@@ -95,3 +95,46 @@ test('tasks use organization-local due dates, explicit owners and current client
   await assert.rejects(val('SELECT public.task_workspace(NULL,0) value'),{code:'22023'})
  }finally{await db.close()}
 })
+
+test('task completion provenance is server-owned, distinct from due date, and follows current task state',async()=>{
+ const db=await createFoundationsDatabase(),val=value(db)
+ try{
+  await db.exec(`RESET ROLE;INSERT INTO public.tasks(organization_id,teacher_id,title,due_at,completed,completed_at,completed_by) VALUES
+    ('${ids.org}','${ids.staff}','Prior completed','2026-10-20T02:00:00Z',true,'2026-10-20T00:00:00Z','${ids.owner}'),
+    ('${ids.org}','${ids.staff}','New completion','2026-10-20T02:00:00Z',false,NULL,NULL),
+    ('${ids.org}','${ids.owner}','Other assignment','2026-10-20T02:00:00Z',false,NULL,NULL),
+    ('${ids.foreignOrg}',NULL,'Foreign task','2026-10-20T02:00:00Z',false,NULL,NULL);SET ROLE authenticated;`)
+  const read=()=>val("SELECT public.task_workspace('2026-10-19',0) value")
+  const task=(await read()).rows.find(row=>row.title==='New completion')
+  const legacy=(await read()).rows.find(row=>row.title==='Prior completed')
+  assert.equal(legacy.completed,true);assert.equal(legacy.completed_at,null);assert.equal(legacy.completed_by_name,null)
+  const other=(await read()).rows.find(row=>row.title==='Other assignment')
+  await actor(db,ids.staff,ids.staffDevice)
+  assert.equal((await read()).rows.some(row=>row.id===other.id),false)
+  await assert.rejects(val('SELECT public.set_task_completed($1,false,true) value',[other.id]),{code:'42501'})
+  const before=await val('SELECT clock_timestamp() value')
+  await val('SELECT public.set_task_completed($1,false,true) value',[task.id])
+  const after=await val('SELECT clock_timestamp() value')
+  let row=(await read()).rows.find(row=>row.id===task.id)
+  assert.equal(row.completed,true);assert.equal(row.completed_by_name,'Synthetic staff')
+  assert.equal(row.due_at,task.due_at);assert.notEqual(row.completed_at,task.due_at)
+  assert.ok(+new Date(row.completed_at)>=+new Date(before));assert.ok(+new Date(row.completed_at)<=+new Date(after))
+  const recordedAt=row.completed_at
+  await assert.rejects(val('SELECT public.set_task_completed($1,false,true) value',[task.id]),{code:'40001'})
+  await val('SELECT public.set_task_completed($1,true,true) value',[task.id])
+  assert.equal((await read()).rows.find(row=>row.id===task.id).completed_at,recordedAt)
+  await actor(db)
+  await db.exec(`RESET ROLE;UPDATE public.tasks SET completed_at='2000-01-01',completed_by='${ids.owner}' WHERE id='${task.id}';SET ROLE authenticated;`)
+  row=(await read()).rows.find(row=>row.id===task.id)
+  assert.equal(row.completed_by_name,'Synthetic staff');assert.equal(row.completed_at,recordedAt)
+  await val('SELECT public.set_task_owner($1,$2,$3) value',[task.id,ids.owner,ids.staff])
+  assert.equal((await read()).rows.find(row=>row.id===task.id).completed_by_name,'Synthetic staff','actor is not assignee')
+  await val('SELECT public.set_task_completed($1,true,false) value',[task.id])
+  row=(await read()).rows.find(row=>row.id===task.id)
+  assert.equal(row.completed,false);assert.equal(row.completed_at,null);assert.equal(row.completed_by_name,null)
+  await val('SELECT public.set_task_completed($1,false,true) value',[task.id])
+  row=(await read()).rows.find(row=>row.id===task.id)
+  assert.equal(row.completed_by_name,'Synthetic owner');assert.ok(+new Date(row.completed_at)>=+new Date(recordedAt))
+  assert.equal((await read()).rows.some(row=>row.title==='Foreign task'),false)
+ }finally{await db.close()}
+})
