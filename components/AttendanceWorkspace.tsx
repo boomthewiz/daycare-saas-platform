@@ -1,10 +1,12 @@
 "use client"
 import ContextHelp from "@/components/ContextHelp"
 import { useQueueMotion } from "@/lib/use-queue-motion"
+import { earlierOpenVisit, isOpenVisit, type VisitQueue } from "@/lib/work-queues"
 import { deepFocusTarget } from "@/lib/deep-focus"
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { organizationLocalTime } from "@/lib/organization-local-time"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import AttendanceActivation from "@/components/AttendanceActivation"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
@@ -24,21 +26,23 @@ function attendanceScope(context: Context) {
 }
 
 export default function AttendanceWorkspace() {
+  const params = useSearchParams()
   const { data: access, loading, error, refresh } = useEffectiveCapabilities()
   if (!access) return <div className="space-y-5" data-workspace-ready={error ? "/attendance" : undefined}>
     <h1 className="rj-heading-1">Attendance</h1>
     {loading && <p role="status">Checking attendance access…</p>}
     {error && <p role="alert">{error} <button className="rj-button rj-button-secondary rj-button-action" onClick={() => void refresh()}>Reload access</button></p>}
   </div>
-  return <VerifiedAttendanceWorkspace organizationId={access.organizationId} userId={access.userId} />
+  return <VerifiedAttendanceWorkspace key={JSON.stringify([access.organizationId, access.userId, params.get("queue")])} organizationId={access.organizationId} userId={access.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} />
 }
 
-function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationId: string; userId: string }) {
+function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: { organizationId: string; userId: string; initialQueue: VisitQueue }) {
   const [context, setContext] = useState<Context | null>(null)
   const [branch, setBranch] = useState("")
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
   const [openOnly, setOpenOnly] = useState(true)
+  const [queue, setQueue] = useState<VisitQueue>(initialQueue)
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(0)
   const [data, setData] = useState<{key: string; value: ReadResult} | null>(null)
@@ -69,11 +73,14 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
   const queueScope = JSON.stringify([context ? attendanceScope(context) : null,branch,from,to,openOnly,search])
   const recentIds = recent.scope === queueScope ? recent.ids : []
   const checkInChoices = current ? [...current.children.filter(item=>!recentIds.includes(item.id)),...current.children.filter(item=>recentIds.includes(item.id))] : []
-  const isOpen = (visit: Visit) => !visit.voided && !visit.check_out
-  const orderedVisits = current ? [...current.rows.filter(isOpen),...current.rows.filter(visit=>!isOpen(visit))] : []
-  const openCount = orderedVisits.filter(isOpen).length
+  const earlierIds = new Set(current?.rows.filter(visit=>earlierOpenVisit(visit, current.asOf, current.timezone)).map(visit=>visit.id) ?? [])
+  const earlier = (visit: Visit) => earlierIds.has(visit.id)
+  const orderedVisits = current ? [...current.rows].sort((a,b)=>Number(earlier(b))-Number(earlier(a)) || Number(isOpenVisit(b))-Number(isOpenVisit(a))) : []
+  const openCount = orderedVisits.filter(isOpenVisit).length
+  const earlierCount = earlierIds.size
+  const visibleVisits = orderedVisits.filter(visit=>queue==="all" || (queue==="attention" ? earlier(visit) : !isOpenVisit(visit)))
   const checkInQueue = useQueueMotion<HTMLUListElement>(queueScope)
-  const checkoutQueue = useQueueMotion<HTMLTableSectionElement>(key)
+  const checkoutQueue = useQueueMotion<HTMLTableSectionElement>(JSON.stringify([key,queue]))
   const checkoutProgress = useRef<HTMLParagraphElement>(null)
   const checkInSummary = useRef<HTMLElement>(null)
   const clearContext = useCallback(() => {
@@ -182,7 +189,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
         const rows=[["Child","Event branch","Check-in UTC","Check-out UTC","Classroom","Generated UTC","Report timezone","From","Through","Mode","Name filter","Page"],...next.rows.map(row=>[row.name,row.branch_name,row.check_in,row.check_out||"No recorded checkout","Not recorded",next.asOf,next.timezone,from,to,openOnly?"All open visits regardless of date":"Recorded visits overlapping date range",search,String(nextPage+1)])]
         const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}))
         const anchor=document.createElement("a");anchor.href=url;anchor.download=`attendance-page-${nextPage+1}.csv`;anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000)
-        setNotice("Exported only this freshly authorized page. Correction reasons are excluded.")
+        setNotice("Exported this freshly authorized server page, regardless of the local queue filter. Correction reasons are excluded.")
       }
     }catch(cause){if(!background&&request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
     finally{if(!background&&request===generation.current)setBusy(false)}
@@ -245,7 +252,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
           <label>Name search<input type="search" maxLength={100} className="rj-input" value={search} onChange={event=>change(()=>setSearch(event.target.value))}/></label>
           <label>From local date<input type="date" required className="rj-input" value={from} onChange={event=>change(()=>setFrom(event.target.value))}/></label><label>Through local date<input type="date" required className="rj-input" value={to} onChange={event=>change(()=>setTo(event.target.value))}/></label>
           <div className="flex flex-wrap items-center">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>setOpenOnly(event.target.checked))}/>All open visits, including older dates</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>{setOpenOnly(event.target.checked);setQueue("all")})}/>All open visits, including older dates</label>
             <ContextHelp label="What do attendance statuses mean?">
               <dl className="grid gap-1">
                 <div><dt className="inline font-semibold">Open:</dt> <dd className="inline">Checkout hasn’t been entered yet.</dd></div>
@@ -264,9 +271,16 @@ function VerifiedAttendanceWorkspace({ organizationId, userId }: { organizationI
             <ul ref={checkInQueue} className="grid gap-2 sm:grid-cols-2">{checkInChoices.map(item=><li key={item.id} data-queue-row={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><div><span className="font-medium">{item.name}</span>{recentIds.includes(item.id)&&<p className="text-sm">Check-in saved here</p>}</div><button className="rj-button rj-button-secondary" disabled={busy||!context.branches.find(branchItem=>branchItem.id===branch)?.active} aria-label={`Confirm check-in for ${item.name}`} onClick={()=>void mutate("check_in",undefined,item.id)}>Check in</button></li>)}</ul>
           </details>}
           <p className="text-sm">Child choices are limited to 100 matches; narrow the name search for more. No attendance change is saved automatically.</p>
-          <p ref={checkoutProgress} tabIndex={-1} role="status" className="text-sm">{openCount} open · {orderedVisits.length-openCount} closed or voided on this page. Open visits appear first.</p>
-          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody ref={checkoutQueue}>{orderedVisits.map(visit=><tr key={visit.id} data-queue-row={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
-          {current.rows.length===0&&<p>No matching recorded visits. This does not establish absence.</p>}<div className="flex gap-3"><button className="rj-button rj-button-secondary" disabled={busy||page===0} onClick={()=>{setPage(page-1);void read(false,page-1)}}>Previous</button><button className="rj-button rj-button-secondary" disabled={busy||!current.hasMore} onClick={()=>{setPage(page+1);void read(false,page+1)}}>Next page</button></div><p className="text-sm">Pages and exports are fresh independent snapshots. Historical views include voided records for correction staff; exports exclude them.</p>
+          <fieldset className="space-y-2">
+            <legend className="font-semibold">Visit queue (loaded page)</legend>
+            <div className="flex flex-wrap gap-2">
+              {([{id:"all",label:"All loaded visits",count:orderedVisits.length},{id:"attention",label:"Earlier open visits",count:earlierCount},...(!openOnly?[{id:"recorded",label:"Checked out or voided",count:orderedVisits.length-openCount}]:[])] as {id:VisitQueue;label:string;count:number}[]).map(item=><button type="button" key={item.id} aria-pressed={queue===item.id} className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}
+            </div>
+            <p className="text-sm">Earlier open means no checkout recorded from an earlier local date. Review the record; this does not establish presence or absence. Exports include the loaded server page, not this display filter.</p>
+          </fieldset>
+          <p ref={checkoutProgress} tabIndex={-1} role="status" className="text-sm">{openCount} open · {orderedVisits.length-openCount} closed or voided on this page. Earlier open visits appear first. Showing {visibleVisits.length} of {orderedVisits.length} loaded.</p>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody ref={checkoutQueue}>{visibleVisits.map(visit=><tr key={visit.id} data-queue-row={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}{earlier(visit)&&<p className="font-semibold">Earlier open — review checkout</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
+          {current.rows.length===0?<p>No matching recorded visits. This does not establish absence.</p>:visibleVisits.length===0&&<p>No visits match this queue on the loaded page.</p>}<div className="flex gap-3"><button className="rj-button rj-button-secondary" disabled={busy||page===0} onClick={()=>{setPage(page-1);void read(false,page-1)}}>Previous</button><button className="rj-button rj-button-secondary" disabled={busy||!current.hasMore} onClick={()=>{setPage(page+1);void read(false,page+1)}}>Next page</button></div><p className="text-sm">Pages and exports are fresh independent snapshots. Historical views include voided records for correction staff; exports exclude them.</p>
         </section>}
         {editing&&<section className="rj-card space-y-3 p-5" aria-label="Attendance correction"><h2 className="rj-heading-2">History for {editing.name}</h2><ol className="list-decimal space-y-2 pl-5">{history.map(event=><li key={event.version}>Version {event.version}: {event.action} · {event.branch_name} · recorded {event.recorded_at} · actor {event.actor_id}<p>Effective: {event.check_in} → {event.check_out||"open"}</p>{event.reason&&<p>Reason: {event.reason}</p>}</li>)}</ol>
           <p>Corrections preserve original history and require original and replacement check-in dates within seven local dates in {editing.timezone}. Enter civil times in the recorded organization timezone. Nonexistent clock-change times are rejected; repeated times require an explicit occurrence.</p>

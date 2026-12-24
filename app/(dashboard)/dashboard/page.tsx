@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import Link from "next/link"
+import NeedsAttention from "@/components/NeedsAttention"
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, ListChecks } from "lucide-react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { usePortal } from "@/components/PortalProvider"
@@ -94,6 +95,7 @@ export default function DashboardPage() {
           </Link>
         </div>
       </section>
+      <NeedsAttention />
       <DashboardLinks title="Daily care" routes={dailyRoutes} />
       <DashboardLinks title="Program management" routes={programRoutes} />
     </div>

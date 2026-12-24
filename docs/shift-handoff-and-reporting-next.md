@@ -1,0 +1,26 @@
+# Shift handoff and reusable reporting: next implementation stage
+
+This release adds operational work queues only, not a signed handoff, approved government form, or automated regulatory submission. The queues use the existing authorized task, attendance and meal records; no new collection, retention or entitlement is introduced.
+
+## Phase 1: structured handoff
+
+Keep ordinary day-to-day work and the shift handoff separate. A handoff is a record of what outgoing and incoming staff confirmed at a particular time, not a replacement for attendance, task completion, or meal records.
+
+- Scope each handoff to organization, authorized activity class/branch and reporting day/timezone, plus an explicit shift window. Confirm the relationship to the licensed physical site before region-specific exports. Branches remain groups, not billable sites.
+- Draft, published, acknowledged and amended handoff revisions. Each published revision records the authenticated publisher and server timestamp; an acknowledgement references that exact revision, authenticated incoming staff member and server timestamp. A subsequent amendment is a new revision and requires its own acknowledgement. Never backfill a missing acknowledgement or mark tasks complete from an acknowledgement.
+- Record unresolved follow-ups as typed references to authorized existing records (task, attendance visit, meal service, or a new internal follow-up). Store immutable reference version and as-of values for the audit trail, assigned staff and due time when appropriate. A correction to a source record does not overwrite the old handoff receipt. Reassignment or cancellation preserves history and actor/reason.
+- Only record narrowly relevant operational notes. Avoid unnecessary medical details, family information, photographs, or parent signatures. Do not expose a linked record across branch or role scopes; a recipient who lacks access sees neither detail nor inferred counts. Role-based author/write/acknowledge grants are explicit, separate from clinical access. Free/Center entitlements should be reviewed separately from access permissions.
+- Keep fact/source timestamps and organization-local dates separate; carry immutable effective times and recorded times plus site/reporting timezone, source actor, record revision, correction reason, and applicable state/program configuration version.
+- Publish and acknowledge through authenticated, unlocked, idempotent server RPCs with optimistic revision checks and audited access. Verify same tenant, correct branch/class/shift, write eligibility and explicit recipients server-side on every operation. Test concurrent publish/acknowledge, revocation, repeat request, cross-tenant IDs, ungranted branch, device lock, date rollover, DST and read-only subscription behavior.
+
+## Phase 2: reporting profiles
+
+Use the same operational facts to generate versioned reports, with separately saved physical-site licensing and program scope. Different classes or branches may belong to the same licensed facility. State and program selection controls what fields a customer needs; avoid a new database per state.
+
+- Child attendance: actual check-in/check-out and applicable room movement/expected absence records; open, missing, voided and not-collected remain distinct. Never infer absent or safe departure from an empty record. The existing attendance table records branch, not classroom movement or verified presence.
+- Staff actual coverage intervals (not merely schedules), meal services and participant outcomes, original offered versus planned menu, substitutions/production quantities/leftovers when required, and versioned handoff acknowledgements. Distinguish unknown from zero and not applicable; keep child, staff and non-program meal counts distinct.
+- Bound exports server-side by facility, date and authorized scope. Indicate generated time, as-of source revision, report/schema/program version, pagination/completeness, and missing data. Preserve correction history, no automatic deletion. Do not call exports certified forms until verified for the applicable jurisdiction and program.
+- Texas licensing attendance, CACFP meal evidence, and CCS (subsidy) attendance submission are separate lanes. ReJoyce is not on the [TX3C approved vendor roster](https://tx3c.info/index.php/api-cms-vendor-list/) as checked December 23, 2026. Keep providers' approved systems in place, and do not imply a ReJoyce operational CSV is a valid CCS submission. Defer KinderBridge certification and additional sensitive capture until a participating pilot identifies actual requirements.
+- For CACFP, validate the applicable [federal recordkeeping provisions](https://www.ecfr.gov/current/title-7/subtitle-B/chapter-II/subchapter-A/part-226/subpart-E/section-226.15), sponsor guidance and state forms before implementing claim calculations. Retain the existing H1535 working-data export limitations; do not present it as a certified form or reimbursement claim.
+
+Before any migration, inspect both production and demo schema shape (read-only) and confirm compatibility with existing data, tenant grants and synthetic demo cleanup. Keep system-wide migration and production deployment decisions separate.

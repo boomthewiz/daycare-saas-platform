@@ -1,6 +1,8 @@
 "use client"
 import { deepFocusTarget } from "@/lib/deep-focus"
 import { useQueueMotion } from "@/lib/use-queue-motion"
+import { mealPlanState, mealPlanNeedsAttention, outcomeNeedsAttention, type ServiceQueue } from "@/lib/work-queues"
+import { useSearchParams } from "next/navigation"
 
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -42,6 +44,7 @@ function mealCommand(type: string, id: string | null, version: number, action: s
 }
 
 export default function MealsWorkspace() {
+  const params = useSearchParams()
   const { data: caps, loading, error, refresh } = useEffectiveCapabilities()
   const { access: subscription } = useSubscriptionAccess()
   const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
@@ -50,13 +53,13 @@ export default function MealsWorkspace() {
     {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
-      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId])}
-        organizationId={caps.organizationId} userId={caps.userId} /> :
+      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue")])}
+        organizationId={caps.organizationId} userId={caps.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} /> :
       <p>Ask your organization owner for access to record or review meals.</p>}
   </div></PaidMeals.Provider>
 }
 
-function MealWorkspace({ organizationId, userId }: Scope) {
+function MealWorkspace({ organizationId, userId, initialQueue }: Scope & { initialQueue: ServiceQueue }) {
   const [context, setContext] = useState<MealContext | null>(null)
   const [classId, setClassId] = useState("")
   const [day, setDay] = useState("")
@@ -98,14 +101,21 @@ function MealWorkspace({ organizationId, userId }: Scope) {
     </section>
     {!context.classes.length && <p>Set up a class and assign meal access to record attendance.</p>}
     {group && day && <MealsForDay key={JSON.stringify([classId, day])} scope={scope} classId={group.id}
-      day={day} timezone={context.timezone} />}
+      day={day} timezone={context.timezone} initialQueue={initialQueue} />}
     {context.owner && <MealPermissions context={context} refresh={() => setReload(value => value + 1)} />}
     {(context.owner || !!context.canReviewBranches?.length) &&
       <TexasExport scope={scope} context={context} today={context.today} />}
   </>
 }
 
-function MealsForDay({ scope, classId, day, timezone }: { scope: Scope; classId: string; day: string; timezone: string }) {
+function MealsForDay({ scope, classId, day, timezone, initialQueue }: { scope: Scope; classId: string; day: string; timezone: string; initialQueue: ServiceQueue }) {
+  const paid = useContext(PaidMeals)
+  const [queue, setQueue] = useState<ServiceQueue>(initialQueue)
+  const [now, setNow] = useState(() => new Date().toISOString())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date().toISOString()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [page, setPage] = useState(0)
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<{ page: number; data: MealDay } | null>(null)
@@ -128,6 +138,19 @@ function MealsForDay({ scope, classId, day, timezone }: { scope: Scope; classId:
   if (!data) return error ? <div role="alert">{error} <button className={button} onClick={() => setReload(n => n + 1)}>Retry day</button></div> :
     <p role="status">Loading meal services…</p>
   const canStart = data.canRecord && data.canWrite && data.classActive
+  const serviceState = (plan: MealPlan) => mealPlanState(plan, day, now, paid && data.canReview)
+  const attention = data.plans.filter(plan => mealPlanNeedsAttention(serviceState(plan)))
+  const recorded = data.plans.filter(plan => !!plan.meal_id)
+  const displayedPlans = queue === "attention" ? attention : queue === "recorded" ? recorded : data.plans
+  const stateLabel = (plan: MealPlan) => {
+    const state = serviceState(plan)
+    if (state === "due") return plan.planned_time ? "Planned time reached — no service recorded" : "Earlier planned service — no service recorded"
+    if (state === "planned") return plan.planned_time ? `Planned · ${plan.planned_time.slice(0,5)} (${plan.timezone})` : "Planned · no scheduled time"
+    if (state === "outstanding") return `${plan.unrecorded} unrecorded`
+    if (state === "review") return "Serving recorded · review pending or stale"
+    if (state === "unknown") return "Serving recorded · outcome detail unavailable"
+    return state === "cancelled" ? "Cancelled" : plan.current_review ? "Reviewed" : "Serving recorded"
+  }
   const open = (id: string) => { setRecordId(id); setStart(null); setReload(n => n + 1) }
 
   return <>
@@ -137,11 +160,18 @@ function MealsForDay({ scope, classId, day, timezone }: { scope: Scope; classId:
         {canStart && <button className={primary} onClick={() => { setStart({}); setRecordId("") }}>Start meal attendance</button>}
       </div>
       {!data.plans.length && <p>No meal services recorded or planned for this class and date.</p>}
+      <fieldset className="space-y-2">
+        <legend className="font-semibold">Service queue (loaded page)</legend>
+        <div className="flex flex-wrap gap-2">
+          {([{id:"all",label:"All services",count:data.plans.length},{id:"attention",label:"Needs attention",count:attention.length},{id:"recorded",label:"Recorded services",count:recorded.length}] as {id:ServiceQueue;label:string;count:number}[]).map(item=><button type="button" key={item.id} aria-pressed={queue===item.id} className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}
+        </div>
+        <p role="status" className="text-sm">Showing {displayedPlans.length} of {data.plans.length} services on this page. Today’s services without a known planned time are not assumed overdue. Counts are operational, not a claim or certification.</p>
+      </fieldset>
+      {data.plans.length>0 && displayedPlans.length===0 && <p>No services match this queue on this page.</p>}
       <ul className="grid gap-3 lg:grid-cols-2">
-        {data.plans.map(plan => <li key={plan.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+        {displayedPlans.map(plan => <li key={plan.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
           <div className="min-w-0 break-words"><p className="font-semibold">{plan.title}</p>
-            <p className="text-sm text-slate-700">{plan.meal_id ? plan.unrecorded ? `${plan.unrecorded} unrecorded` :
-              plan.current_review ? "Reviewed" : "Serving recorded" : plan.cancelled_at ? "Cancelled" : "Planned"}</p></div>
+            <p className="text-sm text-[var(--rj-text-secondary)]">{stateLabel(plan)}</p></div>
           {plan.meal_id && (data.canReview || data.canRecord) ? <button className={button}
             onClick={() => { setRecordId(plan.meal_id!); setStart(null) }}>Open {plan.title}</button> :
             !plan.cancelled_at && canStart && !plan.meal_id && <button className={button}
@@ -239,12 +269,13 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
 function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refreshDay: () => void }) {
   const paid = useContext(PaidMeals)
   const [record, setRecord] = useState<MealRecord | null>(null)
+  const [queue, setQueue] = useState<ServiceQueue>("all")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const { organizationId, userId } = scope
   const operation = useRef<{ key: string; id: string } | null>(null)
-  const rosterQueue = useQueueMotion<HTMLUListElement>(JSON.stringify([organizationId,userId,id]))
+  const rosterQueue = useQueueMotion<HTMLUListElement>(JSON.stringify([organizationId,userId,id,queue]))
   const rosterProgress = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -279,6 +310,8 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   const children = [...record.roster.filter(child => !saved.has(child.id)), ...record.roster.filter(child => saved.has(child.id)),
     ...record.results.filter(result => !expected.has(result.child_id))
     .map(result => ({ id: result.child_id, name: result.child_name, active: true }))]
+  const filteredChildren = children.filter(child => queue === "all" ||
+    (queue === "attention" ? outcomeNeedsAttention(saved.get(child.id)?.outcome) : saved.has(child.id)))
   const missing = record.roster.filter(child => !saved.has(child.id)).length
   const uncertain = record.results.filter(result => result.outcome === "unable_to_confirm").length
   const served = record.results.filter(result => result.outcome === "participated").length
@@ -289,7 +322,7 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
     const payload = { mealId: id, childId: child.id, mealVersion: record!.version, outcome, reason }
     const key = JSON.stringify([previous?.id, previous?.version, payload])
     if (operation.current?.key !== key) operation.current = { key, id: crypto.randomUUID() }
-    return save(() => mealCommand("participation", previous?.id ?? null, previous?.version ?? 0, "record", payload, operation.current?.id), !previous)
+    return save(() => mealCommand("participation", previous?.id ?? null, previous?.version ?? 0, "record", payload, operation.current?.id), !previous || queue !== "all")
   }
 
   return <section className="space-y-4" aria-label="Meal attendance roster">
@@ -319,8 +352,16 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
     </header>
     {!children.length && <p>No children on the saved serving roster.</p>}
     <p className="text-sm">Unrecorded children appear first. Saved outcomes stay below for review and correction.</p>
+    <fieldset className="rj-card space-y-2 p-3">
+      <legend className="font-semibold">Participant queue</legend>
+      <div className="flex flex-wrap gap-2">
+        {([{id:"all",label:"All children",count:children.length},{id:"attention",label:"Needs attention",count:missing+uncertain},{id:"recorded",label:"Recorded outcomes",count:record.results.length}] as {id:ServiceQueue;label:string;count:number}[]).map(item=><button type="button" key={item.id} aria-pressed={queue===item.id} className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}
+      </div>
+      <p role="status" className="text-sm">Showing {filteredChildren.length} of {children.length} children. Needs attention includes unrecorded and unable-to-confirm results; a recorded outcome is not automatically a reviewed meal.</p>
+    </fieldset>
+    {children.length>0 && filteredChildren.length===0 && <p>No children match this queue.</p>}
     <ul ref={rosterQueue} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {children.map(child => <li key={child.id} data-queue-row={child.id}><Participant child={child} result={saved.get(child.id)} expected={expected.has(child.id)}
+      {filteredChildren.map(child => <li key={child.id} data-queue-row={child.id}><Participant child={child} result={saved.get(child.id)} expected={expected.has(child.id)}
         disabled={busy} canRecord={canRecord} mark={mark} /></li>)}
     </ul>
     {canRecord && !!record.additionalChildren.length && <details className="rj-card space-y-3 p-4">

@@ -18,7 +18,7 @@ export const outcomeLabels: Record<Outcome, string> = {
 export type RosterChild = { id: string; name: string; active: boolean }
 export type MealPlan = {
   id: string; title: string; kind: string; menu: string; timezone: string; version: number; cancelled_at: string | null
-  meal_id: string | null; current_review: boolean | null; unrecorded: number | null
+  planned_time?: string | null; meal_id: string | null; current_review: boolean | null; unrecorded: number | null
 }
 export type MealDay = {
   organizationId: string; userId: string; day: string; classId: string; classVersion: number; classActive: boolean
