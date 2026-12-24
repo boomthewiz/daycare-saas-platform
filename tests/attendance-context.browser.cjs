@@ -314,6 +314,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.getByRole('button',{name:'Apply reasoned correction',exact:true}).click()
   await page.getByRole('button',{name:'Earlier open visits (1)',exact:true}).click()
   await page.getByText('Earlier open — review checkout',{exact:true}).waitFor()
+  await page.getByText(/Confirm check-out now records the current server time. For an earlier actual departure, use History \/ correct if authorized/).waitFor()
   await page.getByRole('button',{name:'Confirm check-out now',exact:true}).waitFor()
   await page.getByRole('button',{name:'Confirm check-out now',exact:true}).click()
   await page.getByLabel('All open visits, including older dates',{exact:true}).uncheck()
