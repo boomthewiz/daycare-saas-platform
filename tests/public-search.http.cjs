@@ -35,7 +35,11 @@ async function main() {
     assert.ok(response.body.includes(`rel="canonical" href="https://${primary}${path}"`), `${path} canonical`)
     assert.ok(sitemap.body.includes(`<loc>https://${primary}${path}</loc>`), `${path} sitemap entry`)
   }
-  for (const path of ["/login", "/onboarding-owner", "/support", "/schedule/aba", "/marketing/demo.html"]) {
+  const logo = await get("/icon-512.png")
+  assert.equal(logo.status, 200)
+  assert.match(logo.headers["content-type"], /image\/png/)
+  assert.doesNotMatch(logo.headers["x-robots-tag"] || "", /noindex/)
+  for (const path of ["/manifest.json", "/login", "/onboarding-owner", "/support", "/schedule/aba", "/marketing/demo.html"]) {
     assert.match((await get(path)).headers["x-robots-tag"], /noindex/, path)
   }
   const mobile = await get("/demo?ref=example", "m.rejoyceapp.com")
@@ -46,10 +50,19 @@ async function main() {
   assert.equal(raw.headers.location, `https://${primary}/product`)
   for (const host of ["preview.vercel.app", "demo.rejoyceapp.com"]) {
     assert.match((await get("/demo/aba", host)).headers["x-robots-tag"], /noindex/)
+    assert.match((await get("/icon-512.png", host)).headers["x-robots-tag"], /noindex/)
     assert.doesNotMatch((await get("/robots.txt", host)).body, /Sitemap:/)
     assert.equal((await get("/sitemap.xml", host)).status, 404)
   }
-  assert.match((await get("/demo")).body, /Get the free daycare shift handoff checklist/)
+  assert.match((await get("/")).body, /Get the free daycare shift handoff checklist/)
+  const product = await get("/product")
+  assert.match(product.body, /Does ReJoyce replace our parent communication app/)
+  assert.match(product.body, /href="https:\/\/demo\.rejoyceapp\.com\/"/)
+  const demo = await get("/demo")
+  assert.match(demo.body, /Get the free daycare shift handoff checklist/)
+  assert.match(demo.body, /Try the daycare demo \(no signup\)/)
+  assert.match(demo.body, /href="https:\/\/demo\.rejoyceapp\.com\/"/)
+  assert.match((await get("/resources/daycare-shift-handoff-checklist")).body, /Print or save checklist/)
   assert.match((await get("/demo/aba")).body, /2\. Example reviewed report/)
   console.log("Search discovery HTTP checks passed.")
 }

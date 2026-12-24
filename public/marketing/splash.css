@@ -47,6 +47,11 @@ h2 { font-size: 1.15rem; line-height: 1.2; }
 .benefits { background: #fff; }
 .benefits ul { list-style: none; padding: 0; margin: .52rem 0 0; }
 .benefits li { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(0, 2.35fr); gap: .55rem; padding: .36rem 0; border-top: 1px solid var(--border); font-size: .88rem; }
+.resource-link { font-size: .88rem; margin-top: .65rem; }
+.resource-link a { display: inline-flex; min-height: 2.75rem; align-items: center; font-weight: 650; text-underline-offset: .18em; }
+.product-answers { margin: 1rem 0; border: 1px solid var(--border); border-radius: 1.35rem; padding: clamp(.9rem, 3vw, 2.2rem); background: #fff; }
+.product-answers h3 { font-size: 1rem; line-height: 1.3; margin: .9rem 0 .2rem; }
+.product-answers p { color: var(--subtle); max-width: 65ch; }
 .benefits li span, .plan p, .questions p, .footer { color: var(--subtle); }
 .plan { margin-top: .75rem; display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; justify-content: space-between; background: var(--lilac); }
 .plan p { margin-top: .3rem; max-width: 48ch; font-size: .93rem; }
