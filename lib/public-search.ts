@@ -5,6 +5,9 @@ export const publicSearchPaths = ["/", "/product", "/demo", "/demo/aba", "/resou
 const primaryHost = "www.rejoyceapp.com"
 const alternateMarketingHosts = new Set(["m.rejoyceapp.com", "rejoyceapp.com"])
 const publicMarketingPaths = new Set<string>(publicSearchPaths)
+// A single public brand image is also indexable so search engines can use the
+// logo referenced by Organization metadata. It is not an HTML sitemap entry.
+const publicSearchAssets = new Set(["/icon-512.png"])
 const legacyMarketingPaths: Record<string, string> = {
   "/marketing/index.html": "/",
   "/marketing/product.html": "/product",
@@ -18,7 +21,7 @@ export function getPublicSearchPolicy(host: string, path: string) {
   const redirectPath = official && legacy ? legacy : alternateMarketingHosts.has(hostname) && marketing ? path : undefined
   return {
     redirectPath,
-    allowIndex: hostname === primaryHost && marketing,
+    allowIndex: hostname === primaryHost && (marketing || publicSearchAssets.has(path)),
     serveSitemap: hostname === primaryHost,
   }
 }

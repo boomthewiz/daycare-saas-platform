@@ -2,15 +2,17 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { isDemoEnvironment } from "@/lib/demo-environment"
 import styles from "./page.module.css"
+import PrintChecklistButton from "./PrintChecklistButton"
 
 const canonical = "https://www.rejoyceapp.com/resources/daycare-shift-handoff-checklist"
-const title = "Daycare Shift Handoff Checklist | ReJoyce"
+const title = "Daycare Shift Handoff Checklist | ReJoyce App"
 const description = "A free, printable five-minute classroom handoff checklist for daycare teams. Pass on attendance, meal notes and unfinished work without another group chat."
 
 export const metadata: Metadata = {
   title, description,
   alternates: { canonical },
-  openGraph: { title, description, url: canonical, siteName: "ReJoyce", type: "article" },
+  openGraph: { title, description, url: canonical, siteName: "ReJoyce", type: "article", images: [{ url: "https://www.rejoyceapp.com/icon-512.png", width: 512, height: 512, alt: "ReJoyce sun logo" }] },
+  twitter: { card: "summary", title, description, images: ["https://www.rejoyceapp.com/icon-512.png"] },
   robots: isDemoEnvironment ? { index: false, follow: false } : undefined,
 }
 
@@ -40,7 +42,10 @@ export default function DaycareShiftHandoffChecklist() {
       </section>
       <section aria-labelledby="template-heading">
         <h2 id="template-heading">Printable classroom handoff</h2>
-        <p className={styles.screenOnly}>Use your browser’s Print command to print or save a PDF. No account is needed.</p>
+        <div className={styles.screenOnly}>
+          <PrintChecklistButton />
+          <p>Or use your browser’s Print command to print or save a PDF. No account is needed.</p>
+        </div>
         <dl className={styles.template}>
           <div><dt>Classroom / date / shift</dt><dd aria-hidden="true" /></div>
           <div><dt>Attendance and meals confirmed</dt><dd aria-hidden="true" /></div>
