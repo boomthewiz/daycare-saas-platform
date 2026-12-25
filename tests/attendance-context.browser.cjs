@@ -135,6 +135,36 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   assert.equal(await helpPanel.getAttribute('aria-hidden'),'false')
   await page.keyboard.press('Escape')
   assert.equal(await help.getAttribute('aria-expanded'),'false')
+  // The hover rail overlays the page without resizing it. Keep that rail
+  // painted above live page contents even while a slow route is loading.
+  const pin=workspaceHeader.getByRole('button',{name:'Keep sidebar expanded'})
+  await pin.click()
+  await page.mouse.move(420,100)
+  await page.waitForFunction(()=>document.querySelector('#desktop-navigation aside')?.offsetWidth===80)
+  const mainBounds=await page.locator('main[data-workspace-content]').boundingBox()
+  await sidebar.locator('aside').hover({position:{x:32,y:25}})
+  await page.waitForFunction(()=>document.querySelector('#desktop-navigation aside')?.offsetWidth===256)
+  assert.deepEqual(await page.locator('main[data-workspace-content]').boundingBox(),mainBounds,'hover preserves page width and position')
+  const railOnTop=()=>page.evaluate(()=>{
+   const rail=document.querySelector('#desktop-navigation aside'),main=document.querySelector('[data-workspace-content]')
+   const railRect=rail.getBoundingClientRect(),mainRect=main.getBoundingClientRect()
+   const x=(mainRect.left+railRect.right)/2,y=railRect.top+60
+   const marker=document.createElement('span')
+   marker.style.cssText=`position:fixed;left:${x-2}px;top:${y-2}px;width:4px;height:4px;z-index:2147483647;background:red`
+   main.append(marker)
+   const topmost=rail.contains(document.elementFromPoint(x,y))
+   marker.remove()
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
+   ctx.fillStyle=getComputedStyle(rail).backgroundColor;ctx.fillRect(0,0,1,1)
+   return {topmost,alpha:ctx.getImageData(0,0,1,1).data[3],viewTransitionName:getComputedStyle(main).viewTransitionName,isolation:getComputedStyle(main).isolation}
+  })
+  assert.deepEqual(await railOnTop(),{topmost:true,alpha:255,viewTransitionName:'none',isolation:'isolate'})
+  const motion=await page.evaluateHandle(()=>{
+   const main=document.querySelector('[data-workspace-content]'),seen=[]
+   const observer=new MutationObserver(()=>{if(main.hasAttribute('data-workspace-enter'))seen.push(getComputedStyle(main).animationName)})
+   observer.observe(main,{attributes:true,attributeFilter:['data-workspace-enter']})
+   return {seen,observer}
+  })
   let releaseTasks
   taskResponseGate=new Promise(resolve=>{releaseTasks=resolve})
   try{
@@ -142,6 +172,12 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    await page.waitForURL('**/tasks')
    assert.equal(await ready('/tasks').count(),0,'waits for primary task data')
    assert.equal(await page.locator('html').getAttribute('data-workspace-transition'),'')
+   assert.deepEqual(await railOnTop(),{topmost:true,alpha:255,viewTransitionName:'none',isolation:'isolate'},'slow navigation never promotes page text over the hover rail')
+   await page.mouse.move(420,100)
+   await page.waitForFunction(()=>document.querySelector('#desktop-navigation aside')?.offsetWidth===80)
+   await sidebar.locator('aside').hover({position:{x:32,y:25}})
+   await page.waitForFunction(()=>document.querySelector('#desktop-navigation aside')?.offsetWidth===256)
+   assert.equal((await railOnTop()).topmost,true,'hover still responds while data is pending')
   }finally{
    releaseTasks()
   }
@@ -153,6 +189,9 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
    return !document.documentElement.hasAttribute('data-workspace-transition') &&
     active?.getAttribute('href')==='/tasks' && Math.abs(active.getBoundingClientRect().top-indicator.getBoundingClientRect().top)<1
   })
+  assert.ok(await motion.evaluate(sample=>{sample.observer.disconnect();return sample.seen.includes('rj-workspace-enter')}),'destination animates in place after data becomes ready')
+  await motion.dispose()
+  await pin.click()
   await page.goBack()
   await ready('/attendance').waitFor()
   const organizationGroup=sidebar.locator('summary[aria-label="Organization"]')

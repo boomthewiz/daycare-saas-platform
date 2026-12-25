@@ -55,6 +55,10 @@ textarea:focus-visible {
 [data-workspace-focus-target] { scroll-margin-block-start: 6rem; }
 [data-workspace-focus-target]:focus { outline: 2px solid var(--rj-teal-700, #0f766e); outline-offset: 4px; border-radius: 0.25rem; }
 
+/* Contain page-local stacking so a calendar, table or loading layer cannot
+   paint above the desktop navigation while it expands. */
+[data-workspace-content] { isolation: isolate; }
+
 .rj-sidebar-highlight {
   position: absolute;
   inset: 0 .5rem auto;
@@ -78,16 +82,14 @@ textarea:focus-visible {
   .rj-sidebar-highlight { transition: transform 180ms ease-out, height 180ms ease-out; }
   .rj-sidebar-pending { animation: rj-pending-in 120ms 150ms both; }
 
-  html[data-workspace-transition] { view-transition-name: none; }
-  html[data-workspace-transition] [data-workspace-content] { view-transition-name: workspace-content; }
-  ::view-transition-group(workspace-content) { animation-duration: 160ms; }
-  ::view-transition-old(workspace-content) { animation: none; }
-  ::view-transition-new(workspace-content) { animation: rj-workspace-enter 160ms ease-out both; }
+  [data-workspace-content][data-workspace-enter] {
+    animation: rj-workspace-enter 160ms ease-out both;
+  }
 
   @keyframes rj-pending-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes rj-workspace-enter {
-    from { opacity: 0; translate: 0 4px; }
-    to { opacity: 1; translate: 0 0; }
+    from { opacity: .72; }
+    to { opacity: 1; }
   }
 
   @supports (transition-behavior: allow-discrete) and (overlay: auto) {

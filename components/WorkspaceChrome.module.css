@@ -63,7 +63,10 @@
 @media (min-width: 40rem) {
   :global(#desktop-navigation) .sidebar {
     overflow-x: hidden;
-    background: var(--workspace-glass);
+    /* The expanding rail overlays content; glass tint rests on an opaque
+       themed surface so text beneath it cannot bleed through. */
+    background: var(--rj-surface);
+    background: var(--workspace-glass), var(--rj-surface);
     backdrop-filter: var(--workspace-glass-filter);
   }
 
