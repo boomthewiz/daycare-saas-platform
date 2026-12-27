@@ -175,6 +175,42 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
   }
   results.push({route,width,state:'contextual tooltip real entry point',passed:true})
  }
+ // Standalone learning controls preserve native keyboard and direct article semantics.
+ await page.setViewportSize({width:320,height:850}); await page.goto(base+'/team-management')
+ await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+ const notNow=page.getByRole('button',{name:'Not now',exact:true});await notNow.waitFor()
+ const written=page.locator('summary').filter({hasText:'Written page help'})
+ const buttonLook=el=>{const style=getComputedStyle(el);return el.classList.contains('rj-button-action')&&style.textDecorationLine==='none'&&parseFloat(style.borderTopLeftRadius)>=20&&el.getBoundingClientRect().height>=40}
+ assert.ok(await notNow.evaluate(buttonLook));assert.ok(await written.evaluate(buttonLook))
+ await written.focus();await written.press('Enter')
+ assert.ok(await written.locator('..').evaluate(el=>el.open),'keyboard opens native disclosure')
+ const articleLink=page.getByRole('link',{name:'Read people guide (opens in a new tab)',exact:true})
+ await articleLink.waitFor();assert.equal(await articleLink.getAttribute('href'),'/resources/workspace-help#people')
+ const [articleTab]=await Promise.all([page.waitForEvent('popup'),articleLink.click()])
+ await articleTab.getByRole('heading',{name:'Find and manage people',exact:true}).waitFor()
+ assert.equal(new URL(articleTab.url()).hash,'#people')
+ await articleTab.close()
+ await page.screenshot({path:'work/form-field-evidence/written-help-mobile.png'})
+ await written.press('Enter');assert.equal(await written.locator('..').evaluate(el=>el.open),false)
+ await notNow.click();await page.getByText('Page help is available whenever you need it.',{exact:true}).waitFor()
+ assert.equal(await page.getByRole('button',{name:'Replay walkthrough',exact:true}).count(),1)
+ await page.setViewportSize({width:1280,height:900});await page.goto(base+'/setup/preferences')
+ const gettingStarted=page.locator('summary').filter({hasText:'Getting started:'})
+ await gettingStarted.waitFor();assert.ok(await gettingStarted.evaluate(buttonLook));await gettingStarted.click()
+ const fullGuide=page.getByRole('link',{name:'Read the full guide (opens in a new tab)',exact:true})
+ assert.equal(await fullGuide.getAttribute('href'),'/resources/workspace-help#business-preferences')
+ await fullGuide.scrollIntoViewIfNeeded();await page.screenshot({path:'work/form-field-evidence/written-help-desktop.png'})
+ await gettingStarted.click()
+ person.profile_appearance={theme:'midnight',accent:'default'}
+ await page.setViewportSize({width:390,height:850});await page.goto(base+'/team-management')
+ await page.locator('.rj-portal[data-portal-theme="midnight"]').waitFor()
+ await written.waitFor();assert.ok(await written.evaluate(buttonLook))
+ assert.ok(await written.evaluate(el=>{
+  const style=getComputedStyle(el);const lum=color=>color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
+  const a=lum(style.color),b=lum(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5
+ }),'dark palette action has readable contrast')
+ delete person.profile_appearance
+ results.push({route:'page help',state:'native disclosure, quiet action styling, direct article, mobile and desktop',passed:true})
  // Verify the real signed-in checklist and profile entry against persisted appearance.
  themedChecklist=true
  await page.emulateMedia({reducedMotion:'reduce'})

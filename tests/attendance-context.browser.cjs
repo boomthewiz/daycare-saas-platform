@@ -264,6 +264,12 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.setViewportSize({width:1280,height:900})
   await page.goto(base+'/attendance');await page.getByRole('heading',{name:'Attendance',exact:true}).waitFor({timeout:90000})
   await page.getByRole('region',{name:'Attendance activation checklist'}).getByText(/My recorder readiness — Ready/).waitFor()
+  const readiness=page.getByRole('region',{name:'Attendance activation checklist'})
+  for(const [name,href] of [['Configure timezone in Reports','/reports'],['Review account grants',null],['Review attendance branches','#attendance-branch-access']]){
+   const action=readiness.getByRole('link',{name,exact:true});await action.waitFor()
+   if(href)assert.equal(await action.getAttribute('href'),href)
+   assert.ok(await action.evaluate(el=>el.classList.contains('rj-button-action')&&getComputedStyle(el).textDecorationLine==='none'&&parseFloat(getComputedStyle(el).borderRadius)>0),'Visible action '+name)
+  }
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
   assert.equal(await page.getByRole('region',{name:'Attendance activation checklist'}).count(),0,'lock clears checklist')
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'unlocked'})))

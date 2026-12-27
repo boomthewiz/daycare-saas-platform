@@ -49,7 +49,7 @@ export default function ProfilePinSettings() {
       {saved && <p role="status" className="text-sm text-teal-800">Your PIN has been changed.</p>}
       <button disabled={busy || pin.length !== 4 || confirmation.length !== 4} className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Saving PIN…" : "Save new PIN"}</button>
     </form>
-    <a href="/login?next=/profile" target="_blank" rel="noopener noreferrer" className={`block mt-4 text-center text-teal-800 ${needsEmail ? "rounded-xl border border-teal-700 py-3 font-semibold" : "text-sm underline"}`}>Sign in again to change PIN</a>
+    <a href="/login?next=/profile" target="_blank" rel="noopener noreferrer" className={`rj-button rj-button-action mt-4 w-full ${needsEmail ? "rj-button-primary" : "rj-button-secondary"}`}>Sign in again to change PIN</a>
     <p className="mt-2 text-xs text-slate-500 text-center">Opens in a new tab.</p>
   </section>
 }

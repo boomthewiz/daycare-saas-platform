@@ -25,10 +25,10 @@ const steps = [
 
 export default function DaycareShiftHandoffChecklist() {
   const home = isDemoEnvironment ? "https://www.rejoyceapp.com/" : "/"
-  const demo = isDemoEnvironment ? "https://www.rejoyceapp.com/demo" : "/demo"
+  const demo = isDemoEnvironment ? "https://www.rejoyceapp.com/demo#classroom-handoff-walkthrough" : "/demo#classroom-handoff-walkthrough"
   return (
     <main className={styles.page}>
-      <nav aria-label="ReJoyce" className={styles.screenOnly}><Link href={home} className="underline">ReJoyce home</Link></nav>
+      <nav aria-label="ReJoyce" className={styles.screenOnly}><Link href={home} className="rj-button rj-button-secondary rj-button-action rounded-full">ReJoyce home</Link></nav>
       <header>
         <p className={styles.eyebrow}>Free classroom resource</p>
         <h1>Daycare shift handoff checklist</h1>

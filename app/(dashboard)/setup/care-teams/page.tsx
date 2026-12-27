@@ -84,12 +84,12 @@ export default function CareSetupPage() {
     finally { setSaving(false) }
   }
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
-    <Link href="/setup" className="underline">Back to Setup</Link>
+    <Link href="/setup" className="rj-button rj-button-secondary rj-button-action">Back to Setup</Link>
     <header className="rj-workspace-banner"><h1 className="rj-heading-1">Care-team setup</h1></header>
     <p>{t("Set staff branches first, then organize teams, classes, or groups. Groups are selection shortcuts; adding a member does not grant access to any client.")}</p>
     <PageGuide guide="care" />
     <div className="flex items-center gap-1 text-sm"><ContextTooltip label="About staff care groups">Staff selection shortcuts.</ContextTooltip><span>Child rosters: <Link className="underline" href="/classes">Classes</Link></span></div>
-    {error && <p role="alert" className="text-red-700">{error} <button type="button" disabled={saving} className="underline" onClick={() => {
+    {error && <p role="alert" className="text-red-700">{error} <button type="button" disabled={saving} className="rj-button rj-button-secondary rj-button-action mt-2" onClick={() => {
       if (window.confirm("Reload setup? Unsaved setup changes will be discarded.")) { setStaffId(""); setStaffBranches([]); edit(null); setAttempt(value => value + 1) }
     }}>Reload setup</button></p>}
     {branchError && <p role="alert" className="text-red-700">{branchError}</p>}

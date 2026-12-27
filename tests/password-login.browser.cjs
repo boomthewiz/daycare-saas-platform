@@ -80,6 +80,19 @@ const session = { access_token: token, refresh_token: 'synthetic', expires_at: e
     await page.getByRole('button', { name: 'Sign in with password', exact: true }).click()
     await page.waitForURL(base + '/profile')
     await page.getByRole('heading', { name: 'Set or change password', exact: true }).waitFor()
+    const passwordSignIn = page.getByRole('link', { name: 'Sign in again to change your password', exact: true })
+    const pinSignIn = page.getByRole('link', { name: 'Sign in again to change PIN', exact: true })
+    for (const action of [passwordSignIn, pinSignIn]) {
+      assert.equal(await action.getAttribute('href'), '/login?next=/profile')
+      const style = await action.evaluate(node => {
+        const css = getComputedStyle(node)
+        return { height: node.getBoundingClientRect().height, border: parseFloat(css.borderTopWidth), radius: parseFloat(css.borderTopLeftRadius), decoration: css.textDecorationLine, background: css.backgroundColor }
+      })
+      assert.ok(style.height >= 44 && style.border >= 1 && style.radius > 0 && style.decoration === 'none' && style.background !== 'rgba(0, 0, 0, 0)', JSON.stringify(style))
+    }
+    assert.equal(await pinSignIn.getAttribute('target'), '_blank')
+    assert.equal(await passwordSignIn.getAttribute('target'), null)
+
     await page.getByLabel('New password', { exact: true }).fill('synthetic new password')
     await page.getByLabel('Confirm password', { exact: true }).fill('synthetic mismatch')
     await page.getByRole('button', { name: 'Save password', exact: true }).click()

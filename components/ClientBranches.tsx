@@ -61,7 +61,7 @@ export default function ClientBranches({ clientId }: { clientId: string }) {
   return <section className="rj-card space-y-4 p-6">
     <h2 className="rj-heading-2">{t("Client branches")}</h2>
     {(error || branchError) && <div role="alert" className="text-sm text-red-700">
-      {error || branchError} <button type="button" className="underline" onClick={() => { setAttempt(value => value + 1); void reload() }}>Retry</button>
+      {error || branchError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => { setAttempt(value => value + 1); void reload() }}>Retry</button>
     </div>}
     {message && <p role="status" className="text-sm text-teal-800">{message}</p>}
     {loading || branchLoading ? <p>Loading branches…</p> : <>

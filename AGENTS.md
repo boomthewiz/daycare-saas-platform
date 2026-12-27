@@ -15,3 +15,7 @@ For new or edited forms, follow `docs/design-system/components.md`: keep text en
 # Contextual help convention
 
 For new or edited UI, follow the site-wide contextual help default in `docs/design-system/components.md`: concise nonessential explanatory copy appears through the shared `ContextTooltip` info trigger, and contextual metadata uses a dotted-underlined text trigger or appropriate symbol. Use the fewest useful words; time tooltips contain only the formatted date/time and timezone once. Hover, keyboard focus and mobile tap must all work; keep critical status, warnings, blocked-action reasons and instructions visible. Do not use hover-only or native title-only help. Apply during deliberate UI edits; preserve unrelated legacy behavior until tested.
+
+# Standalone action and help convention
+
+Follow `docs/design-system/components.md`: standalone actions should be rounded, theme-aware controls rather than underlined words; preserve button/link/native disclosure semantics, genuine prose navigation and dotted tooltip triggers. Help that leaves the current page links directly to the matching existing article or visual anchor outside the protected customer workspace, without record or session identifiers. Document missing guidance rather than disguising a generic landing or unbuilt article as contextual help.

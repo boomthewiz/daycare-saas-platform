@@ -25,7 +25,7 @@ function StartFreeLink() {
 export default function DemoPage() {
   return <main className={styles.page}>
     <div className={styles.content}>
-      <nav aria-label="Demo navigation" className="flex flex-wrap justify-between gap-4"><Link className="inline-flex min-h-11 items-center font-bold underline" href="/">{isDemoEnvironment ? "Demo welcome" : "ReJoyce home"}</Link><Link className="inline-flex min-h-11 items-center underline" href="/login">{isDemoEnvironment ? "Start a demo session" : "Sign in"}</Link></nav>
+      <nav aria-label="Demo navigation" className="flex flex-wrap justify-between gap-4"><Link className="rj-button rj-button-secondary rj-button-action rounded-full" href="/">{isDemoEnvironment ? "Demo welcome" : "ReJoyce home"}</Link><Link className="rj-button rj-button-secondary rj-button-action rounded-full" href="/login">{isDemoEnvironment ? "Start a demo session" : "Sign in"}</Link></nav>
       <header className={styles.hero}>
         <p className={styles.eyebrow}>See ReJoyce in action</p>
         <h1>More time for the children.<br /><span>Less time managing the details.</span></h1>
@@ -52,7 +52,7 @@ export default function DemoPage() {
         <p>See a fictional ABA session and its reviewed report. These read-only examples are separate from the hands-on daycare demo.</p>
         <Link href="/demo/aba" className={styles.secondary}>See ABA examples</Link>
       </section>
-      {!isDemoEnvironment && <p><Link className="underline" href="/product">Explore ReJoyce features and the free plan</Link></p>}
+      {!isDemoEnvironment && <p><Link className="rj-button rj-button-secondary rj-button-action rounded-full" href="/product">Explore ReJoyce features and the free plan</Link></p>}
       <p>Questions about your workflow? <a className="underline" href="mailto:support@rejoyceapp.com">Contact ReJoyce support</a>.</p>
     </div>
   </main>

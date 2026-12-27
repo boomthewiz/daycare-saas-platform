@@ -143,7 +143,7 @@ export default function PeopleImportPage() {
   }
   const template = kind === "clients" ? "external_id,first_name,last_name,preferred_name\r\nC-001,Sam,Example,Sam" : "full_name,email,role\r\nAlex Example,alex@example.invalid,teacher"
   return <div className="mx-auto max-w-5xl space-y-5">
-    <Link href="/team-management" className="underline">Back to People</Link><header className="rj-workspace-banner"><div className="flex items-center gap-1"><h1 className="rj-heading-1">Import people</h1><ContextTooltip label="About people imports">Map columns and preview before confirming.</ContextTooltip></div><p className="text-xs">Up to 100 people per file.</p></header><PlanLimitsNotice />
+    <Link href="/team-management" className="rj-button rj-button-secondary rj-button-action">Back to People</Link><header className="rj-workspace-banner"><div className="flex items-center gap-1"><h1 className="rj-heading-1">Import people</h1><ContextTooltip label="About people imports">Map columns and preview before confirming.</ContextTooltip></div><p className="text-xs">Up to 100 people per file.</p></header><PlanLimitsNotice />
     <fieldset disabled={busy} className="rj-card space-y-3 p-5"><legend className="font-semibold">Import method</legend>
       <label className="block">Method<select className="rj-input mt-1 w-full" value={method} onChange={event => { setMethod(event.target.value); reset(kind) }}><option value="file">CSV / spreadsheet</option><option value="api">API — not configured</option><option value="sftp">SFTP — not configured</option></select></label>
     </fieldset>

@@ -975,7 +975,7 @@ const focusFeedback = useRef(false)
         </section>
       )}
 
-      {recoveredSession&&<p role="status">Recovered the committed save. <Link className="underline" href={`/sessions/${recoveredSession}`}>Open recovered session</Link></p>}
+      {recoveredSession&&<p role="status">Recovered the committed save. <Link className="rj-button rj-button-secondary rj-button-action" href={`/sessions/${recoveredSession}`}>Open recovered session</Link></p>}
       {recoveryError&&<p role="alert">{recoveryError}</p>}
       {recoveryAttempt&&<section className="rj-card space-y-2 p-4" aria-label="Recover interrupted session save"><h2 className="rj-heading-2">Resolve an interrupted save</h2><p>Only an opaque operation ID is stored in this browser. Check the server receipt before creating another session.</p><button className="rj-button rj-button-secondary" disabled={creating} onClick={()=>void recoverAttempt()}>Check save outcome</button> <button className="rj-button rj-button-secondary" disabled={creating||!canWrite} onClick={()=>void recoverAttempt(true)}>Cancel unconfirmed attempt</button> {sessionOperation.current&&<button className="rj-button rj-button-secondary rj-button-action" disabled={creating} onClick={()=>void handleCreateSession()}>Retry unchanged save</button>}</section>}
       <SessionChoiceManager onChanged={()=>void contextChoices.refresh()} />

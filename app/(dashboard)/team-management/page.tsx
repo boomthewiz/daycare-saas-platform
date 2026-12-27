@@ -397,10 +397,10 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
         </div>
       </header>
       <PageTour family="people" blocked={showClientForm} />
-      {activeTab === "team" && <div role="status">{readiness.loading ? "Checking invitations and readiness…" : readiness.error ? <>{readiness.error} <button className="underline" onClick={() => void readiness.refresh()}>Retry readiness</button></> : "Account status, invitation acceptance and session readiness are shown separately. Email delivery and invitation expiry are not tracked. Use Manage to resend through the existing invitation flow."}</div>}
+      {activeTab === "team" && <div role="status">{readiness.loading ? "Checking invitations and readiness…" : readiness.error ? <>{readiness.error} <button className="rj-button rj-button-secondary rj-button-action" onClick={() => void readiness.refresh()}>Retry readiness</button></> : "Account status, invitation acceptance and session readiness are shown separately. Email delivery and invitation expiry are not tracked. Use Manage to resend through the existing invitation flow."}</div>}
 
       {branchContext.error && <div role="alert" className="rj-card p-4 text-red-700">
-        {branchContext.error} <button type="button" className="underline" onClick={() => void branchContext.reload()}>Retry</button>
+        {branchContext.error} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => void branchContext.reload()}>Retry</button>
       </div>}
 
       {pageError && (
@@ -490,8 +490,8 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
                   onChange={setClientBranchIds} disabled={saving || branchContext.loading || !!branchContext.error} />
               </div>
               <div className="space-y-3 md:col-span-2">
-                <Link href="/setup/care-teams" className="font-semibold underline">Set up staff branches and groups</Link>
-                {careError && <p role="alert" className="text-red-700">{careError} <button type="button" className="underline" onClick={() => setCareAttempt(value => value + 1)}>Retry</button></p>}
+                <Link href="/setup/care-teams" className="rj-button rj-button-secondary rj-button-action">Set up staff branches and groups</Link>
+                {careError && <p role="alert" className="text-red-700">{careError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => setCareAttempt(value => value + 1)}>Retry</button></p>}
                 {careLoading ? <p>Loading care-team setup…</p> : careContext && <CareTeamPicker context={careContext} locationIds={activeClientBranches}
                   selected={careMemberIds} primaryId={assignedProviderId} disabled={saving || !!careError}
                   onChange={(ids, primary) => { setCareMemberIds(ids); setAssignedProviderId(primary) }} />}

@@ -34,9 +34,9 @@ export default function SearchableChoice({label,value,options,onChange,onCreate,
    {matches.map(option=><button key={option.value} type="button" className="block min-h-11 w-full rounded p-2 text-left hover:bg-slate-100 focus-visible:outline-2" onClick={()=>{onChange(option.value);setOpen(false);setQuery("")}}>{option.label}{option.recent&&<span className="ml-2 text-xs text-teal-800">Recently selected</span>}</button>)}
    {searching&&<p role="status">Searching saved choices…</p>}
    {!matches.length&&!searching&&<p>No saved matches. Refine the search or use the create action if your access allows it.</p>}
-   {remote?.key===searchKey&&remote.more&&<button type="button" className="underline" disabled={searching} onClick={()=>setPage(previous=>previous+1)}>More saved matches</button>}
+   {remote?.key===searchKey&&remote.more&&<button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={searching} onClick={()=>setPage(previous=>previous+1)}>More saved matches</button>}
    {onCreate&&query.trim()&&!exact&&<button type="button" className="rj-button rj-button-secondary" disabled={saving} onClick={async()=>{setSaving(true);setError("");try{await onCreate(query.trim());setOpen(false);setQuery("")}catch(cause){setError(cause instanceof Error?cause.message:"Unable to save choice.")}finally{setSaving(false)}}}>{saving?"Saving…":`${createLabel||"Create and save"}: ${query.trim()}`}</button>}
-   <button type="button" className="block min-h-11 underline" onClick={()=>{setOpen(false);setQuery("")}}>Close suggestions</button>
+   <button type="button" className="rj-button rj-button-secondary rj-button-action w-full" onClick={()=>{setOpen(false);setQuery("")}}>Close suggestions</button>
   </div>}
   {selected&&<p className="text-sm">Selected: {selected.label}</p>}{error&&<p role="alert">{error}</p>}
  </div>

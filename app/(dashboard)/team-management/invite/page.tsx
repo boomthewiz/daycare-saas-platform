@@ -631,7 +631,7 @@ const handleInvite = async (
               )}
             </FormField>
 
-            <p className="rj-caption">The invitation lets them activate their account and create a PIN. <Link href="/setup/roles" className="underline">Role and access guide</Link></p>
+            <p className="rj-caption">The invitation lets them activate their account and create a PIN.</p><Link href="/resources/workspace-help#roles-permissions" target="_blank" rel="noopener noreferrer" className="rj-button rj-button-secondary rj-button-action">Role and access guide<span className="sr-only"> (opens in a new tab)</span></Link>
 
             <button
               type="submit"

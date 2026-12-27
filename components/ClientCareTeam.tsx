@@ -64,7 +64,7 @@ export default function ClientCareTeam({ clientId, onSaved }: { clientId: string
   }
   return <section className="rj-card space-y-4 p-6 sm:p-8">
     <h2 className="rj-heading-2">Care team</h2>
-    {error && <div role="alert" className="text-red-700">{error} Your draft is retained. <button type="button" className="underline" disabled={saving} onClick={() => {
+    {error && <div role="alert" className="text-red-700">{error} Your draft is retained. <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={saving} onClick={() => {
       if (!context || window.confirm("Reload the saved care team? Unsaved assignment changes will be discarded.")) setAttempt(value => value + 1)
     }}>Reload saved assignments</button></div>}
     {message && <p role="status" className="text-green-700">{message}</p>}

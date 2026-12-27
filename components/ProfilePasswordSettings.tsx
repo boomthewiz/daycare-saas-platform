@@ -42,6 +42,6 @@ export default function ProfilePasswordSettings() {
       {saved && <p role="status" className="text-teal-800">Password saved. You can now choose password login.</p>}
       <button disabled={busy} className="rj-button rj-button-primary w-full">{busy ? "Saving…" : "Save password"}</button>
     </form>
-    <Link href="/login?next=/profile" className="block text-teal-800 underline">Sign in again to change your password</Link>
+    <Link href="/login?next=/profile" className="rj-button rj-button-secondary rj-button-action w-full">Sign in again to change your password</Link>
   </section>
 }

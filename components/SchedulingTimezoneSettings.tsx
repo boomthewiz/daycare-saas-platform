@@ -30,7 +30,7 @@ function TimezoneForm(){
    </>}
    {!data.canManage&&<p>An owner or administrator with account-management authority must confirm this setting.</p>}
   </>}
-  <button type="button" className="underline" disabled={busy} onClick={()=>{setReview(null);void refresh()}}>Reload scheduling timezone</button>
+  <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>{setReview(null);void refresh()}}>Reload scheduling timezone</button>
   {message&&<p role="status">{message}</p>}
  </section>
 }

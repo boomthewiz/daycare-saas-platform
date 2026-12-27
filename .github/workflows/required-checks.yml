@@ -45,6 +45,7 @@ jobs:
           for attempt in $(seq 1 30); do curl --fail --silent http://localhost:3047/login > /dev/null && break; sleep 1; done
           node tests/public-search.http.cjs
           node tests/handoff-checklist.browser.cjs
+          node tests/workspace-help.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff-report.browser.cjs
           node --require ./tests/setup.cjs tests/task-workflow.browser.cjs

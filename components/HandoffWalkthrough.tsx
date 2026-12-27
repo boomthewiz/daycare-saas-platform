@@ -62,7 +62,7 @@ export default function HandoffWalkthrough() {
     go(0)
   }
 
-  return <section className={styles.walkthrough} aria-labelledby={titleId} data-handoff-walkthrough>
+  return <section id="classroom-handoff-walkthrough" className={styles.walkthrough} aria-labelledby={titleId} data-handoff-walkthrough>
     <header className={styles.storyHeader}>
       <div>
         <p className={styles.eyebrow}>A shift in Sunshine Classroom</p>

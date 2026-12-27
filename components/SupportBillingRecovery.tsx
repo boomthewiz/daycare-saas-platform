@@ -114,6 +114,6 @@ export default function SupportBillingRecovery({organizationId,ticket,workforceV
     </div>
    </section>}
   </>}
-  <button className="underline" disabled={busy||!!attempt} onClick={()=>{clearReview();void load()}}>Reload recovery state</button>
+  <button className="rj-button rj-button-secondary rj-button-action" disabled={busy||!!attempt} onClick={()=>{clearReview();void load()}}>Reload recovery state</button>
  </section>
 }

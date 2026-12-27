@@ -292,11 +292,11 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
           <ContextTooltip label="How does attendance branch access work?">Separate from classroom, schedule and care-team assignments. Staff also need attendance permissions.</ContextTooltip>
         </div>
         {context.branches.map(item=><label key={item.id} className="flex gap-2"><input type="checkbox" checked={scopes.includes(item.id)} onChange={event=>setScopes(previous=>event.target.checked?[...previous,item.id]:previous.filter(id=>id!==item.id))}/>{item.name}</label>)}
-        <button className="rj-button rj-button-secondary" disabled={busy||!staff||!context.canWrite} onClick={async()=>{
+        <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-secondary" disabled={busy||!staff||!context.canWrite} onClick={async()=>{
           const request=++generation.current;setBusy(true);setError("")
           try{const result=await supabase.rpc("set_attendance_scope",{p_user:staff,p_branches:scopes,p_expected:context.scopes.filter(item=>item.user_id===staff).map(item=>item.branch_id)});if(request!==generation.current)return;if(result.error)throw new Error(result.error.message);setNotice("Attendance branch access saved.");await loadContext()}
           catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Unable to save attendance branches.")}
-          finally{if(request===generation.current)setBusy(false)}}}>Save attendance branches</button>{staff&&<Link href={`/team-management/${staff}`} className="ml-3 underline">Review account grants</Link>}
+          finally{if(request===generation.current)setBusy(false)}}}>Save attendance branches</button>{staff&&<Link href={`/team-management/${staff}`} className="rj-button rj-button-secondary rj-button-action">Review account grants</Link>}</div>
       </details>}
     </>}
   </div>

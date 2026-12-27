@@ -97,8 +97,8 @@ export default function SetPinPage() {
       {screen === "reauth" && <><p className="mt-4 text-slate-600">For your security, sign in again with an email code or password before setting your PIN. After signing in, you will return here to finish setup.</p><a href="/login" className="block mt-6 rounded-xl bg-teal-700 py-3 text-center font-semibold text-white">Continue to sign in</a></>}
       {screen === "inactive" && <p className="mt-4 text-slate-600">Contact your administrator to restore access to your account.</p>}
       {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
-      {screen === "error" && <><button onClick={() => window.location.reload()} className="mt-5 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">Try again</button><a href="/login" className="block mt-4 text-center text-teal-800 underline">Return to sign in</a></>}
-      {screen !== "checking" && <button disabled={busy} onClick={() => void signOut()} className="block mx-auto mt-6 text-sm text-slate-600 underline disabled:opacity-50">Sign out of this device</button>}
+      {screen === "error" && <><button onClick={() => window.location.reload()} className="mt-5 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">Try again</button><a href="/login" className="flex mt-4 rj-button rj-button-secondary rj-button-action rounded-full">Return to sign in</a></>}
+      {screen !== "checking" && <button disabled={busy} onClick={() => void signOut()} className="mx-auto mt-6 rj-button rj-button-secondary rj-button-action rounded-full">Sign out of this device</button>}
     </section>
   </main>
 }

@@ -47,7 +47,7 @@ function ServiceModelForm() {
    <button type="button" className="rj-button rj-button-primary" disabled={!proposal||!review||review.organizationId!==data.organizationId||review.version!==data.version||!data.canManage||!data.canWrite||!allowed||busy} onClick={()=>void save()}>{busy?"Saving…":"Confirm service model"}</button>
    {!data.canManage&&<p>Owner or administrator with account-management authority required to confirm.</p>}
   </>}
-  <button type="button" className="underline" disabled={busy} onClick={()=>{setProposal("");setReview(null);void refresh()}}>Reload current setting</button>
+  <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>{setProposal("");setReview(null);void refresh()}}>Reload current setting</button>
   {message&&<p role="status">{message}</p>}
  </section>
 }

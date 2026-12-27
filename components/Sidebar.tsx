@@ -124,7 +124,7 @@ export default function Sidebar({ sticky = false, mobile = false, collapsed = fa
         mobile ? "" : collapsed ? "sm:w-20" : "sm:w-64"
       }`}
     >
-      {error && <button className="p-3 text-sm underline" onClick={() => void refresh()}>Retry access check</button>}
+      {error && <button className="rj-button rj-button-secondary rj-button-action rounded-full" onClick={() => void refresh()}>Retry access check</button>}
       {/* Navigation */}
       <nav
         ref={nav}

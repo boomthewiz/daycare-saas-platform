@@ -18,7 +18,7 @@ export default function ABAExamples() {
   return (
     <main className="mx-auto min-h-screen max-w-4xl space-y-8 px-4 py-8 sm:px-8">
       <nav aria-label="Demo navigation">
-        <Link href="/demo" className="inline-flex min-h-11 items-center underline">Back to the ReJoyce walkthrough</Link>
+        <Link href="/demo" className="rj-button rj-button-secondary rj-button-action rounded-full">Back to the ReJoyce walkthrough</Link>
       </nav>
       <header className="space-y-3">
         <p className="font-semibold">Separate ABA add-on preview</p>
