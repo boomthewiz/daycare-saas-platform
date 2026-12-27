@@ -6,6 +6,8 @@ const ts = require("typescript")
 
 function loadTs(file, mocks = {}) {
   mocks['@/components/PortalProvider'] = { usePortal: () => ({ t: text => text }) }
+  // Contextual help is separately browser-tested; this harness checks workflow and permissions.
+  mocks['@/components/ContextHelp'] = { ContextTooltip: () => null }
   const source = fs.readFileSync(path.join(__dirname, "..", file), "utf8")
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }

@@ -41,6 +41,8 @@ function harness(role, delegates = false, self = false, memberRole = 'staff') {
   const mocks = { react, '@/lib/permissions': permissions, '@/lib/supabase': { supabase }, 'next/navigation': { useParams: () => ({ userId: memberId }) } }
   mocks['@/components/SubscriptionWriteControls'] = { default: ({ children }) => children }
   mocks['@/components/PortalProvider'] = { usePortal: () => ({ t: text => text }) }
+  // Contextual help is separately browser-tested; this harness checks workflow and permissions.
+  mocks['@/components/ContextHelp'] = { ContextTooltip: () => null }
   new Function('require', 'module', 'exports', output)(name => Object.hasOwn(mocks, name) ? mocks[name] : require(name), mod, mod.exports)
   function render() { index = 0; return mod.exports.default() }
   function all(node, predicate, found = []) {
