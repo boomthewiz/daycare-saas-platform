@@ -1,6 +1,6 @@
 "use client"
 import { useSearchParams } from "next/navigation"
-import { deepFocusRepeatEvent, deepFocusTarget, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
+import { deepFocusRepeatEvent, deepFocusTarget, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useQueueMotion } from "@/lib/use-queue-motion"
@@ -19,14 +19,15 @@ export default function TasksWorkspace(){
  const initialDate=parseTaskDate(params.get("date"))
  const focus=params.get("focus")
  const requestedTask=focus?.startsWith("task-") ? taskFocusToken(focus.slice(5)) : null
+ const initialPage=workspacePage(params.get("page"))
  const initialQueue=params.get("queue")==="attention" ? "pending" : "all"
- return <TaskList key={JSON.stringify([initialDate,focus,revision,initialQueue])} initialDate={initialDate} requestedTask={requestedTask} initialQueue={initialQueue} />
+ return <TaskList key={JSON.stringify([initialDate,focus,revision,initialQueue,initialPage])} initialDate={initialDate} requestedTask={requestedTask} initialQueue={initialQueue} initialPage={initialPage} />
 }
-function TaskList({initialDate,requestedTask,initialQueue}:{initialDate:string;requestedTask:string|null;initialQueue:"pending"|"all"}){
+function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialDate:string;requestedTask:string|null;initialQueue:"pending"|"all";initialPage:number}){
  const [queue,setQueue]=useState<"all"|"pending"|"complete">(initialQueue)
  const progress=useRef<HTMLParagraphElement>(null)
  const {data:caps}=useEffectiveCapabilities()
- const [date,setDate]=useState(initialDate),[page,setPage]=useState(0),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
+ const [date,setDate]=useState(initialDate),[page,setPage]=useState(initialPage),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
  const [assigning,setAssigning]=useState<string|null>(null),[assignee,setAssignee]=useState("")
  const generation=useRef(0),scope=caps?`${caps.organizationId}:${caps.userId}`:""
  const queueRef=useQueueMotion<HTMLDivElement>(`${scope}:${date}:${data?.date||""}:${page}:${queue}`)
@@ -57,7 +58,7 @@ function TaskList({initialDate,requestedTask,initialQueue}:{initialDate:string;r
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
   {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
   {data&&data.organizationId===caps?.organizationId&&data.userId===caps?.userId&&<><h2 {...deepFocusTarget("task-list")} className="rj-heading-2">{data.manager ? "Organization tasks" : "My assigned tasks"}</h2><p>{data.date} · {data.timezone} · {data.manager?"Organization tasks":"My assigned tasks"} · Page {page+1}</p>
-   {requestedTask && date===initialDate && page===0 && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
+   {requestedTask && date===initialDate && page===initialPage && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
    {!data.rows.length&&<p>No matching recorded tasks on this page. This does not establish that all care work is complete.</p>}
    <fieldset className="rj-card space-y-2 p-3"><legend className="font-semibold">Task queue (loaded page)</legend>
     <div className="flex flex-wrap gap-2">{([{id:"all",label:"All tasks",count:data.rows.length},{id:"pending",label:"Pending tasks",count:data.rows.filter(task=>!task.completed).length},{id:"complete",label:"Recorded complete",count:data.rows.filter(task=>task.completed).length}] as const).map(item=><button type="button" className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} aria-pressed={queue===item.id} key={item.id} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}</div>

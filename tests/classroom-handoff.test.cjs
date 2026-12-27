@@ -144,6 +144,7 @@ test('existing isolated demo retention reaps a handoff-bearing tenant without to
   await db.exec(demo('guest-roles.sql'))
   // Real upgrade order: a running demo has the old exact cleanup definition.
   await db.exec(read(migration))
+  await db.exec(read('20261227050658_handoff_source_snapshots.sql'))
   const before=(await db.query('SELECT id FROM public.organizations ORDER BY id')).rows
   await db.exec('BEGIN')
   // This repository preflight is explicitly rollback-only, so deferred

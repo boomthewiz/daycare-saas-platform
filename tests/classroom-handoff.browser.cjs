@@ -3,11 +3,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),assert=req
 const {randomUUID}=require('node:crypto')
 const {createClinicalDatabase,ids,actor}=require('./helpers/clinical-access-db.cjs')
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
-const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql']
-const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_owner:['p_task','p_user','p_expected'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],classroom_handoff_workspace:['p_org','p_user','p_options'],publish_classroom_handoff:['p_org','p_user','p_id','p_class','p_recipient','p_cues'],acknowledge_classroom_handoff:['p_org','p_user','p_id','p_published_at']}
+const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20261227050658_handoff_source_snapshots.sql']
+const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_owner:['p_task','p_user','p_expected'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],classroom_handoff_workspace:['p_org','p_user','p_options'],publish_classroom_handoff:['p_org','p_user','p_id','p_class','p_recipient','p_cues'],preview_classroom_handoff_sources:['p_org','p_user','p_class','p_recipient','p_cues'],publish_classroom_handoff_with_sources:['p_org','p_user','p_id','p_class','p_recipient','p_cues','p_token'],meal_context:[],meal_workspace:['p_class','p_day','p_page'],acknowledge_classroom_handoff:['p_org','p_user','p_id','p_published_at']}
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
- const receiver=randomUUID(),receiverDevice=randomUUID(),task=randomUUID()
+ const receiver=randomUUID(),receiverDevice=randomUUID(),task=randomUUID(),meal=randomUUID()
  const errors=[],calls=[],contexts=[]
  let queue=Promise.resolve(),gate=null,gateReached=null,failNextRead=false
  const serial=action=>{const work=queue.then(action);queue=work.catch(()=>{});return work}
@@ -22,6 +22,24 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await db.query("INSERT INTO public.tasks(id,organization_id,title,teacher_id,completed,generated_date) VALUES($1,$2,$3,NULL,false,(now() AT TIME ZONE 'America/Chicago')::date)",[task,ids.org,'Confirm lunch participation'])
   await actor(db)
   const classroom=(await db.query("SELECT public.save_activity_class(NULL,NULL,'Sunshine Classroom',$1,$2,$3,true) value",[ids.north,[ids.client],[ids.staff,receiver]])).rows[0].value.id
+  await db.exec('RESET ROLE')
+  // Model production's explicit class task link and authorization helper
+  // without reconstructing its separately maintained recurrence schema.
+  await db.exec(`ALTER TABLE public.tasks ADD COLUMN task_group_id uuid,ADD COLUMN task_version integer,ADD COLUMN batch_id uuid;
+   ALTER TABLE public.tasks ADD FOREIGN KEY(task_group_id,organization_id) REFERENCES rejoyce_security.activity_classes(id,organization_id);
+   CREATE TABLE rejoyce_security.task_controls(task_id uuid PRIMARY KEY,organization_id uuid NOT NULL,assignment_kind text NOT NULL,closed_outcome text);
+   CREATE FUNCTION rejoyce_security.task_staff_eligible(p_task uuid,p_user uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+    SELECT EXISTS(SELECT 1 FROM public.tasks t JOIN public.users u ON u.id=p_user AND u.organization_id=t.organization_id AND u.status='active'
+     WHERE t.id=p_task AND t.organization_id=public.current_organization_id() AND t.teacher_id=p_user)
+   $$;
+   CREATE FUNCTION rejoyce_security.task_notification_target(p_task uuid) RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+    SELECT jsonb_build_object('date',t.generated_date,'page',0) FROM public.tasks t WHERE t.id=p_task AND t.organization_id=public.current_organization_id()
+   $$;`)
+  await db.query('UPDATE public.tasks SET task_group_id=$1,task_version=1 WHERE id=$2',[classroom,task])
+  await db.query("INSERT INTO rejoyce_security.task_controls VALUES($1,$2,'individual',NULL)",[task,ids.org])
+  for(const id of [ids.staff,receiver])await db.query('INSERT INTO rejoyce_security.meal_scopes(organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version) VALUES($1,$2,$3,false,true,false,1)',[ids.org,id,ids.north])
+  await db.query("INSERT INTO rejoyce_security.meal_plans(id,organization_id,class_id,branch_id,day,timezone,revision,version) VALUES($1,$2,$3,$4,(now() AT TIME ZONE 'America/Chicago')::date,'America/Chicago',1,1)",[meal,ids.org,classroom,ids.north])
+  await db.query("INSERT INTO rejoyce_security.meal_plan_revisions(plan_id,organization_id,revision,title,kind,menu,planned_time,timezone,saved_by) VALUES($1,$2,1,'Sample snack','snack','Sample food','00:00','America/Chicago',$3)",[meal,ids.org,ids.owner])
   async function contextFor(id,device,width){
    const ctx=await browser.newContext({viewport:{width,height:850}});contexts.push(ctx)
    const identity={id,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{}}
@@ -79,6 +97,15 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
    await panel.getByLabel('Classroom',{exact:true}).selectOption(classroom)
    await panel.getByLabel('Incoming staff').selectOption(recipient)
    await panel.getByLabel('Review outstanding tasks').check()
+   await panel.getByLabel('Review food service or participation').check()
+   await panel.getByText('Snack service',{exact:true}).waitFor()
+   if(page===owner){
+    await panel.getByText('Confirm lunch participation',{exact:true}).waitFor()
+    await inspect('UPDATE public.tasks SET task_version=2 WHERE id=$1',[task])
+    await panel.getByRole('button',{name:'Send handoff'}).click()
+    await panel.getByText('Shared source items changed. Review the refreshed preview before sending.').waitFor()
+    await panel.getByText('Confirm lunch participation',{exact:true}).waitFor()
+   }
    await panel.getByRole('button',{name:'Send handoff'}).click()
    await panel.getByText('Handoff sent. The recipient still needs to acknowledge it.').waitFor()
    await panel.getByText('Awaiting acknowledgment',{exact:true}).first().waitFor()
@@ -92,6 +119,21 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await teacher.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await teacher.getByRole('button',{name:'Classroom handoffs: 1 awaiting acknowledgment'}).waitFor()
   let panel=await open(teacher)
+  await panel.getByText('Specific source items at publication').waitFor()
+  await panel.getByText('Snack service',{exact:true}).waitFor()
+  await panel.getByText('Confirm lunch participation',{exact:true}).waitFor()
+  await panel.getByRole('link',{name:'Open linked task'}).click()
+  await teacher.waitForURL(/\/tasks\?/)
+  await teacher.locator('[data-workspace-focus-target="task-'+task+'"]').waitFor()
+  assert.equal(new URL(teacher.url()).searchParams.get('focus'),'task-'+task)
+  panel=await open(teacher)
+  await panel.getByRole('link',{name:'Open linked meal service'}).click()
+  await teacher.waitForURL(/\/meals\?/)
+  await teacher.getByText('Sample snack',{exact:true}).waitFor()
+  assert.equal(new URL(teacher.url()).searchParams.get('class'),classroom)
+  assert.equal(new URL(teacher.url()).searchParams.get('focus'),'meal-'+meal)
+  assert.equal(await teacher.locator('[data-workspace-focus-target="meal-'+meal+'"]').count(),1)
+  panel=await open(teacher)
   await panel.getByRole('button',{name:'Acknowledge receipt'}).click()
   await panel.getByText('Handoff acknowledged. The underlying work still needs to be reviewed or completed.').waitFor()
   await panel.getByText('0 awaiting your acknowledgment').waitFor()
@@ -110,6 +152,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   panel=await open(next)
   assert.equal(await panel.evaluate(el=>getComputedStyle(el).animationName),'none')
   assert.equal(await panel.getByRole('heading',{name:'Sunshine Classroom · North',exact:true}).isVisible(),true)
+  assert.ok(await panel.getByRole('button',{name:'Acknowledge receipt'}).evaluate(el=>!!(el.compareDocumentPosition(el.closest('dialog').querySelector('summary'))&Node.DOCUMENT_POSITION_FOLLOWING)),'incoming acknowledgment precedes composer in mobile DOM order')
   await panel.getByRole('link',{name:'Open tasks'}).click()
   await next.waitForURL(/\/tasks\?queue=attention/)
   await next.evaluate(()=>window.dispatchEvent(new Event('focus')))
@@ -152,7 +195,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   assert.deepEqual((await inspect('SELECT completed,teacher_id,completed_by FROM public.tasks WHERE id=$1',[task])).rows[0],{completed:true,teacher_id:ids.staff,completed_by:ids.staff})
   assert.equal((await inspect('SELECT count(*)::int n FROM rejoyce_security.attendance_events')).rows[0].n,0)
   assert.equal((await inspect('SELECT count(*)::int n FROM rejoyce_security.meal_participation')).rows[0].n,0)
-  assert.equal(calls.filter(call=>call.name==='publish_classroom_handoff').length,2)
+  assert.equal(calls.filter(call=>call.name==='publish_classroom_handoff_with_sources').length,3)
   assert.equal(calls.filter(call=>call.name==='acknowledge_classroom_handoff').length,2)
   assert.deepEqual(errors,[])
   console.log('Classroom handoffs passed: actual task assignment/completion, sender/receiver publication and independent acknowledgments; 320/390/1280px, reduced motion, dismiss/navigation, revoked scope, offline read, stale locked response.')

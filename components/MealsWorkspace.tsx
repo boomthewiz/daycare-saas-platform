@@ -1,5 +1,5 @@
 "use client"
-import { deepFocusTarget } from "@/lib/deep-focus"
+import { deepFocusTarget, mealFocusToken, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
 import { useQueueMotion } from "@/lib/use-queue-motion"
 import { mealPlanState, mealPlanNeedsAttention, outcomeNeedsAttention, type ServiceQueue } from "@/lib/work-queues"
 import { useSearchParams } from "next/navigation"
@@ -45,6 +45,11 @@ function mealCommand(type: string, id: string | null, version: number, action: s
 
 export default function MealsWorkspace() {
   const params = useSearchParams()
+  const requestedClass = taskFocusToken(params.get("class"))?.slice(5) ?? ""
+  const requestedDay = parseTaskDate(params.get("date"))
+  const requestedPage = workspacePage(params.get("page"))
+  const focus = params.get("focus")
+  const requestedMeal = focus?.startsWith("meal-") ? mealFocusToken(focus.slice(5)) : null
   const { data: caps, loading, error, refresh } = useEffectiveCapabilities()
   const { access: subscription } = useSubscriptionAccess()
   const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
@@ -53,13 +58,13 @@ export default function MealsWorkspace() {
     {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
-      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue")])}
-        organizationId={caps.organizationId} userId={caps.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} /> :
+      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal])}
+        organizationId={caps.organizationId} userId={caps.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} requestedClass={requestedClass} requestedDay={requestedDay} requestedPage={requestedPage} requestedMeal={requestedMeal} /> :
       <p>Ask your organization owner for access to record or review meals.</p>}
   </div></PaidMeals.Provider>
 }
 
-function MealWorkspace({ organizationId, userId, initialQueue }: Scope & { initialQueue: ServiceQueue }) {
+function MealWorkspace({ organizationId, userId, initialQueue, requestedClass, requestedDay, requestedPage, requestedMeal }: Scope & { initialQueue: ServiceQueue; requestedClass: string; requestedDay: string; requestedPage: number; requestedMeal: string | null }) {
   const [context, setContext] = useState<MealContext | null>(null)
   const [classId, setClassId] = useState("")
   const [day, setDay] = useState("")
@@ -71,19 +76,20 @@ function MealWorkspace({ organizationId, userId, initialQueue }: Scope & { initi
     void scopedRequest<MealContext>({ organizationId, userId }, "meal_context").then(value => {
       if (!live) return
       setContext(value)
-      setDay(current => current || value.today || "")
+      setDay(current => current || (requestedDay && value.today && requestedDay <= value.today ? requestedDay : value.today) || "")
       setClassId(current => value.classes.some(group => group.id === current) ? current :
-        value.classes.find(group => group.active)?.id ?? value.classes[0]?.id ?? "")
+        value.classes.find(group => group.id === requestedClass)?.id ?? value.classes.find(group => group.active)?.id ?? value.classes[0]?.id ?? "")
       setError("")
     }).catch(error => { if (live) { setContext(null); setError(message(error)) } })
     return () => { live = false }
-  }, [organizationId, userId, reload])
+  }, [organizationId, userId, reload, requestedDay, requestedClass])
 
   if (error) return <div role="alert">{error} <button className={button} onClick={() => setReload(value => value + 1)}>Retry meals</button></div>
   if (!context) return <p role="status">Loading meal workspace…</p>
   if (!context.timezone || !context.today) return <p>Set the organization reporting timezone before recording or reviewing meals.</p>
   const group = context.classes.find(item => item.id === classId)
   const scope = { organizationId, userId }
+  const linkedContext = !!requestedMeal && classId === requestedClass && day === requestedDay
 
   return <>
     <section className="rj-card grid gap-3 p-4 sm:grid-cols-2">
@@ -99,16 +105,18 @@ function MealWorkspace({ organizationId, userId, initialQueue }: Scope & { initi
         <input className="rj-input" type="date" value={day} max={context.today} onChange={event => setDay(event.currentTarget.value)} />
       </label>
     </section>
+    {requestedMeal && (!context.classes.some(item => item.id === requestedClass) || !requestedDay || requestedDay > context.today) &&
+      <p {...deepFocusTarget(requestedMeal)} role="status">The linked service is not available in this meal workspace.</p>}
     {!context.classes.length && <p>Set up a class and assign meal access to record attendance.</p>}
     {group && day && <MealsForDay key={JSON.stringify([classId, day])} scope={scope} classId={group.id}
-      day={day} timezone={context.timezone} initialQueue={initialQueue} />}
+      day={day} timezone={context.timezone} initialQueue={initialQueue} initialPage={linkedContext ? requestedPage : 0} requestedMeal={linkedContext ? requestedMeal : null} />}
     {context.owner && <MealPermissions context={context} refresh={() => setReload(value => value + 1)} />}
     {(context.owner || !!context.canReviewBranches?.length) &&
       <TexasExport scope={scope} context={context} today={context.today} />}
   </>
 }
 
-function MealsForDay({ scope, classId, day, timezone, initialQueue }: { scope: Scope; classId: string; day: string; timezone: string; initialQueue: ServiceQueue }) {
+function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage, requestedMeal }: { scope: Scope; classId: string; day: string; timezone: string; initialQueue: ServiceQueue; initialPage: number; requestedMeal: string | null }) {
   const paid = useContext(PaidMeals)
   const [queue, setQueue] = useState<ServiceQueue>(initialQueue)
   const [now, setNow] = useState(() => new Date().toISOString())
@@ -116,7 +124,7 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue }: { scope: S
     const timer = window.setInterval(() => setNow(new Date().toISOString()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState(initialPage)
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<{ page: number; data: MealDay } | null>(null)
   const [error, setError] = useState("")
@@ -159,6 +167,8 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue }: { scope: S
         <h2 {...deepFocusTarget("meal-services")} className="rj-heading-2">Meal services</h2>
         {canStart && <button className={primary} onClick={() => { setStart({}); setRecordId("") }}>Start meal attendance</button>}
       </div>
+      {requestedMeal && page === initialPage && !data.plans.some(plan => mealFocusToken(plan.id) === requestedMeal) &&
+        <p {...deepFocusTarget(requestedMeal)} role="status">The linked service is not on this page. You can review the services below.</p>}
       {!data.plans.length && <p>No meal services recorded or planned for this class and date.</p>}
       <fieldset className="space-y-2">
         <legend className="font-semibold">Service queue (loaded page)</legend>
@@ -169,7 +179,7 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue }: { scope: S
       </fieldset>
       {data.plans.length>0 && displayedPlans.length===0 && <p>No services match this queue on this page.</p>}
       <ul className="grid gap-3 lg:grid-cols-2">
-        {displayedPlans.map(plan => <li key={plan.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+        {displayedPlans.map(plan => <li key={plan.id} {...(mealFocusToken(plan.id) ? deepFocusTarget(mealFocusToken(plan.id)!) : {})} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
           <div className="min-w-0 break-words"><p className="font-semibold">{plan.title}</p>
             <p className="text-sm text-[var(--rj-text-secondary)]">{stateLabel(plan)}</p></div>
           {plan.meal_id && (data.canReview || data.canRecord) ? <button className={button}
