@@ -1,0 +1,206 @@
+"use client"
+
+import { Bell, X } from "lucide-react"
+import Link from "next/link"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
+import { supabase } from "@/lib/supabase"
+import styles from "./AdminDailyChecklist.module.css"
+import handoffStyles from "./HandoffCenter.module.css"
+
+const cues = {
+  tasks: { caption: "Review outstanding tasks", explanation: "Review your assigned work with the outgoing staff member. The original assignments and completion records have not changed.", href: "/tasks?queue=attention&focus=task-list" },
+  attendance: { caption: "Review attendance or missing checkout", explanation: "Check the actual attendance record in the center’s attendance system. A missing checkout does not establish presence or absence; nothing has been filed or corrected.", href: "/attendance?queue=attention&focus=attendance-filters" },
+  meals: { caption: "Review food service or participation", explanation: "Review the existing meal records. No meal outcome or reimbursement claim was recorded by this handoff.", href: "/meals?queue=attention&focus=meal-services" },
+} as const
+type Cue = keyof typeof cues
+type Row = {
+  id: string; class_id: string; branch_id: string; class_name: string; branch_name: string; sender_name: string; recipient_name: string
+  cues: Cue[]; published_at: string; acknowledged_at: string | null; local_date: string; timezone: string; incoming: boolean; outgoing: boolean; incoming_pending: boolean
+}
+type Choice = { id: string; name: string; branch_name: string; recipients: { id: string; name: string; cues: Cue[] }[] }
+type Workspace = { organizationId: string; userId: string; canWrite: boolean; timezone: string | null; pending: number; rows: Row[]; choices: Choice[] }
+
+export default function HandoffCenter() {
+  const { data } = useEffectiveCapabilities()
+  // Older deployments do not have the migrations or RPCs; do not call them.
+  return data?.handoffs === true ? <HandoffControl key={JSON.stringify([data.organizationId, data.userId])}
+    organization={data.organizationId} user={data.userId} /> : null
+}
+
+function HandoffControl({ organization, user }: { organization: string; user: string }) {
+  const id = useId(), title = useId(), classroomInput = useId(), recipientInput = useId()
+  const panel = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null), bell = useRef<HTMLButtonElement>(null)
+  const generation = useRef(0), active = useRef(true), mutating = useRef(false), navigating = useRef(false)
+  const known = useRef(new Set<string>())
+  const publishOperation = useRef<string | null>(null), uncertainOperation = useRef(false)
+  const [data, setData] = useState<Workspace | null>(null), [failed, setFailed] = useState(false)
+  const [toast, setToast] = useState(false), [busy, setBusy] = useState(false), [notice, setNotice] = useState(""), [uncertain, setUncertain] = useState(false)
+  const [classId, setClassId] = useState(""), [recipientId, setRecipientId] = useState(""), [selected, setSelected] = useState<Cue[]>([])
+  const chosenClass = data?.choices.find(c => c.id === classId)
+  const chosenRecipient = chosenClass?.recipients.find(staff => staff.id === recipientId)
+
+  const load = useCallback(async (options = false) => {
+    if (!active.current || mutating.current || document.hidden) return
+    const request = ++generation.current
+    try {
+      const result = await supabase.rpc("classroom_handoff_workspace", { p_org: organization, p_user: user, p_options: options })
+      if (!active.current || request !== generation.current) return
+      const incoming = result.data as Workspace | null
+      if (result.error || !incoming || incoming.organizationId !== organization || incoming.userId !== user
+        || !Number.isSafeInteger(incoming.pending) || incoming.pending < 0 || !Array.isArray(incoming.rows) || !Array.isArray(incoming.choices)) throw new Error("Unable to verify handoffs")
+      // No popup contains child or staff record details. Fresh unread receipts
+      // surface a nonmodal notification, leaving keyboard focus unchanged.
+      const pending = incoming.rows.filter(row => row.incoming_pending)
+      const newReceipt = pending.some(row => !known.current.has(row.id))
+      known.current = new Set(pending.map(row => row.id))
+      setData(previous => ({ ...incoming, choices: options ? incoming.choices : previous?.choices ?? [] }))
+      setFailed(false)
+      if (uncertainOperation.current && incoming.rows.some(row => row.outgoing && row.id === publishOperation.current)) {
+        uncertainOperation.current = false; publishOperation.current = null; setUncertain(false); setSelected([]); setRecipientId(""); setNotice("Handoff receipt confirmed in recent history.")
+      }
+      if (!incoming.pending || panel.current?.open) setToast(false)
+      else if (newReceipt) setToast(true)
+    } catch {
+      if (active.current && request === generation.current) {
+        setData(null); setFailed(true); setToast(false)
+      }
+    }
+  }, [organization, user])
+
+  useEffect(() => {
+    active.current = true
+    const refresh = () => { if (!document.hidden) void load(panel.current?.open === true) }
+    const timer = window.setInterval(refresh, 15000)
+    // A lock, signout, or scope change invalidates all previously-read details.
+    const device = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === "unlocked") { active.current = true; refresh() }
+      else { active.current = false; generation.current++; setData(null); setToast(false); panel.current?.close() }
+    }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session || session.user.id !== user) {
+        active.current = false; generation.current++; setData(null); setToast(false); panel.current?.close()
+      }
+    })
+    const initial = window.setTimeout(refresh, 0)
+    window.addEventListener("focus", refresh)
+    window.addEventListener("rejoyce:capabilities-changed", refresh)
+    window.addEventListener("rejoyce:device-state", device)
+    document.addEventListener("visibilitychange", refresh)
+    const dialog = panel.current, counter = generation
+    return () => {
+      active.current = false; counter.current++; dialog?.close(); window.clearTimeout(initial); window.clearInterval(timer)
+      subscription.unsubscribe(); window.removeEventListener("focus", refresh); window.removeEventListener("rejoyce:capabilities-changed", refresh)
+      window.removeEventListener("rejoyce:device-state", device); document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [load, user])
+
+  // Closing the dialog or dismissing a toast never acknowledges a receipt.
+  function open() {
+    const dialog = panel.current
+    if (!dialog || dialog.open) return
+    setToast(false); setNotice(""); setData(null)
+    dialog.showModal(); heading.current?.focus({ preventScroll: true }); void load(true)
+  }
+
+  function resetSelection() { publishOperation.current = null; setNotice(""); setSelected([]) }
+  async function publish() {
+    if (mutating.current || !data?.canWrite || !chosenRecipient || !chosenClass || !selected.length || selected.some(cue => !chosenRecipient.cues.includes(cue))) return
+    const operation = publishOperation.current ?? crypto.randomUUID()
+    publishOperation.current = operation
+    mutating.current = true; const request = ++generation.current; setBusy(true); setNotice("")
+    try {
+      const result = await supabase.rpc("publish_classroom_handoff", {
+        p_org: organization, p_user: user, p_id: operation, p_class: classId, p_recipient: recipientId, p_cues: selected,
+      })
+      if (!active.current || request !== generation.current) return
+      if (result.error || result.data?.id !== operation) throw new Error("Unconfirmed publish")
+      setNotice("Handoff sent. The recipient still needs to acknowledge it.")
+      setSelected([]); setRecipientId(""); publishOperation.current = null; uncertainOperation.current = false; setUncertain(false)
+    } catch { if (active.current && request === generation.current) { uncertainOperation.current = true; setUncertain(true); setNotice("Handoff not confirmed. Retry the same selection to check for a receipt. Do not send another copy before checking recent handoffs.") } }
+    finally { mutating.current = false; if (active.current) { setBusy(false); void load(true) } }
+  }
+  async function acknowledge(row: Row) {
+    if (mutating.current || !data?.canWrite || !row.incoming_pending) return
+    mutating.current = true; const request = ++generation.current; setBusy(true); setNotice("")
+    try {
+      const result = await supabase.rpc("acknowledge_classroom_handoff", {
+        p_org: organization, p_user: user, p_id: row.id, p_published_at: row.published_at,
+      })
+      if (!active.current || request !== generation.current) return
+      if (result.error || result.data?.id !== row.id || !result.data?.acknowledged_at) throw new Error("Unconfirmed receipt")
+      setNotice("Handoff acknowledged. The underlying work still needs to be reviewed or completed.")
+    } catch { if (active.current && request === generation.current) setNotice("Acknowledgment was not confirmed. Reload the handoff and try again.") }
+    finally { mutating.current = false; if (active.current) { setBusy(false); void load(true) } }
+  }
+  function closeForNavigation() { navigating.current = true; panel.current?.close() }
+
+  return <>
+    <button ref={bell} type="button" title="Classroom handoffs" aria-label={data?.pending ? `Classroom handoffs: ${data.pending} awaiting acknowledgment` : "Classroom handoffs"}
+      aria-haspopup="dialog" aria-controls={id} className={`${styles.entry} ${handoffStyles.bell} relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2`} onClick={open}>
+      <Bell aria-hidden="true" size={19} />
+      {!!data?.pending && <span aria-hidden="true" className={handoffStyles.badge}>{data.pending > 99 ? "99+" : data.pending}</span>}
+    </button>
+    {toast && !!data?.pending && <div className={`${styles.menu} ${handoffStyles.toast}`}>
+      <div className="flex items-start justify-between gap-2">
+        <p role="status" className="font-semibold">A classroom handoff is waiting for you.</p>
+        <button type="button" aria-label="Dismiss handoff notification" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full`} onClick={() => setToast(false)}><X aria-hidden="true" size={18} /></button>
+      </div>
+      <p className="text-sm">Review it now or reopen Classroom handoffs from the bell.</p>
+      <button type="button" className="rj-button rj-button-primary mt-2" onClick={open}>Review handoffs</button>
+    </div>}
+    <dialog ref={panel} id={id} aria-labelledby={title} className={`${styles.panel} ${handoffStyles.panel}`} data-workspace-popup
+      onClose={() => { if (!navigating.current) bell.current?.focus({ preventScroll: true }); navigating.current = false }}>
+      <header className={`${styles.banner} rj-workspace-wash`}>
+        <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wider text-[var(--rj-text-secondary)]">Updates</p>
+          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2">Classroom handoffs</h2>
+          <p className="text-sm">Share operational follow-ups; acknowledge receipt separately from completing work.</p>
+        </div>
+        <button type="button" aria-label="Close handoffs" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2`} onClick={() => panel.current?.close()}><X aria-hidden="true" size={19} /></button>
+      </header>
+      <div className={`${styles.body} space-y-4`}>
+        {!data && !failed && <p role="status">Checking handoffs…</p>}
+        {failed && <div role="alert" className="space-y-2"><p>Handoff access or connection could not be verified.</p><button className="rj-button rj-button-secondary" onClick={() => void load(true)}>Try again</button></div>}
+        <p aria-live="polite" className="text-sm">{notice}</p>
+        {data && <>
+          <p className="font-semibold">{data.pending} awaiting your acknowledgment</p>
+          {!data.canWrite && <p>Editing is currently unavailable. You can review authorized receipts but cannot send or acknowledge them.</p>}
+          {data.choices.length > 0 && <details className="rj-card p-3 space-y-2">
+            <summary className="font-semibold cursor-pointer min-h-11 flex items-center">Send a classroom handoff</summary>
+            <fieldset className="space-y-3" disabled={busy || !data.canWrite || !data.timezone}>
+              <div><label htmlFor={classroomInput} className="block">Classroom</label><select id={classroomInput} className="rj-input" disabled={uncertain} value={classId} onChange={e => { setClassId(e.target.value); setRecipientId(""); resetSelection() }}>
+                <option value="">Choose a classroom</option>{data.choices.map(c => <option key={c.id} value={c.id}>{c.name} · {c.branch_name}</option>)}
+              </select></div>
+              <div><label htmlFor={recipientInput} className="block">Incoming staff</label><select id={recipientInput} className="rj-input" disabled={!chosenClass || uncertain} value={recipientId} onChange={e => { setRecipientId(e.target.value); resetSelection() }}>
+                <option value="">Choose incoming staff</option>{chosenClass?.recipients.map(staff => <option key={staff.id} value={staff.id}>{staff.name}</option>)}
+              </select></div>
+              <fieldset className="space-y-2" disabled={!chosenRecipient || uncertain}><legend className="font-medium">Follow-ups to review</legend>
+                {chosenRecipient?.cues.map(cue => <label key={cue} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={selected.includes(cue)} onChange={e => { publishOperation.current = null; setSelected(current => e.target.checked ? [...current, cue] : current.filter(value => value !== cue)) }} />{cues[cue].caption}</label>)}
+              </fieldset>
+              <p className="text-xs">Only shared review cues are sent. Do not enter duplicate source records. This handoff does not reassign or complete tasks, change attendance or meals, or submit a report.</p>
+              <button type="button" className="rj-button rj-button-primary" disabled={!chosenRecipient || !selected.length} onClick={() => void publish()}>{uncertain ? "Retry same handoff" : "Send handoff"}</button>
+              {uncertain && <button type="button" className="rj-button rj-button-secondary" onClick={() => { uncertainOperation.current = false; setUncertain(false); resetSelection(); setRecipientId(""); setNotice("Draft cleared. If the earlier send was received, it remains in recent history.") }}>Clear draft after checking history</button>}
+            </fieldset>
+            {!data.timezone && <p>Set the organization reporting timezone before sending.</p>}
+          </details>}
+          <h3 className="rj-heading-3">Recent handoffs</h3>
+          {!data.rows.length && <p>No handoffs are available in your current classroom access.</p>}
+          {data.rows.length === 100 && <p className="text-xs">Showing up to 100 authorized receipts, with your unacknowledged receipts first.</p>}
+          <ul className="space-y-3">{data.rows.map(row => <li key={row.id} className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
+            <h4 className="font-semibold break-words">{row.class_name} · {row.branch_name}</h4>
+            <p className="text-sm break-words">{row.sender_name} → {row.recipient_name}</p>
+            <p className="text-xs">Sent {new Date(row.published_at).toLocaleString(undefined, { timeZone: row.timezone })} · {row.timezone}</p>
+            <p className="font-semibold text-sm">{row.acknowledged_at ? `Acknowledged ${new Date(row.acknowledged_at).toLocaleString(undefined, { timeZone: row.timezone })}` : "Awaiting acknowledgment"}</p>
+            <ul className="space-y-2">{row.cues.filter(cue => Object.hasOwn(cues, cue)).map(cue => <li key={cue}>
+              <p className="font-medium text-sm">{cues[cue].caption}</p><p className="text-xs">{cues[cue].explanation}</p>
+              <Link className="rj-button rj-button-secondary mt-1" href={cues[cue].href} onNavigate={closeForNavigation}>Open {cue === "tasks" ? "tasks" : cue === "attendance" ? "attendance" : "meals"}</Link>
+            </li>)}</ul>
+            {row.incoming_pending && <button type="button" className="rj-button rj-button-primary" disabled={busy || !data.canWrite} onClick={() => void acknowledge(row)}>Acknowledge receipt</button>}
+            <p className="text-xs">Acknowledgment records receipt only, not completion.</p>
+          </li>)}</ul>
+        </>}
+      </div>
+      <footer className={styles.footer}><p className="text-xs">Dismissed alerts stay available here.</p><button type="button" className="rj-button rj-button-secondary" onClick={() => panel.current?.close()}>Close</button></footer>
+    </dialog>
+  </>
+}

@@ -160,6 +160,7 @@ DECLARE
     'rejoyce_security.activity_class_staff'::regclass,
     'rejoyce_security.activity_roster_history'::regclass,
     'rejoyce_security.admin_daily_checklist'::regclass,
+    'rejoyce_security.classroom_handoffs'::regclass,
     'rejoyce_security.attendance_events'::regclass,
     'rejoyce_security.attendance_operations'::regclass,
     'rejoyce_security.attendance_scope_history'::regclass,

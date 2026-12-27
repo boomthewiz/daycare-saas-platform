@@ -4,7 +4,7 @@ CREATE TABLE rejoyce_security.demo_cleanup_test_external (id uuid primary key de
 DO $test$
 DECLARE rid uuid; uid uuid:=gen_random_uuid(); sid uuid:=gen_random_uuid();
         rid_b uuid; uid_b uuid:=gen_random_uuid(); sid_b uuid:=gen_random_uuid();
-        org uuid; org_b uuid; branch uuid; child uuid; cls uuid; visit uuid; staff uuid;
+        org uuid; org_b uuid; branch uuid; child uuid; cls uuid; visit uuid; staff uuid; handoff uuid:=gen_random_uuid();
         pin text:='$2b$10$'||repeat('a',53);
         observed boolean; outcome text;
 BEGIN
@@ -27,13 +27,15 @@ BEGIN
   SET LOCAL ROLE authenticated;
   PERFORM public.attendance_mutate('check_in',child,branch,p_operation:=gen_random_uuid());
   PERFORM public.create_group_activity(cls,1,'Demo retention test',ARRAY[child],ARRAY[staff],now()+interval '1 day',now()+interval '1 day 1 hour','play',NULL,gen_random_uuid());
+  PERFORM public.publish_classroom_handoff(org,uid,handoff,cls,staff,ARRAY['tasks']);
   IF has_function_privilege(current_user,'rejoyce_security.cleanup_demo_guest_workspace(uuid)','execute') THEN RAISE EXCEPTION 'Browser may invoke cleanup'; END IF;
   RESET ROLE;
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   SELECT id INTO visit FROM rejoyce_security.attendance_visits WHERE organization_id=org;
   IF visit IS NULL OR NOT EXISTS(SELECT 1 FROM rejoyce_security.group_activities WHERE organization_id=org)
-     OR NOT EXISTS(SELECT 1 FROM rejoyce_security.attendance_events WHERE organization_id=org) THEN RAISE EXCEPTION 'Missing fixture history'; END IF;
+     OR NOT EXISTS(SELECT 1 FROM rejoyce_security.attendance_events WHERE organization_id=org)
+     OR NOT EXISTS(SELECT 1 FROM rejoyce_security.classroom_handoffs WHERE organization_id=org AND id=handoff) THEN RAISE EXCEPTION 'Missing fixture history'; END IF;
   IF rejoyce_security.cleanup_demo_guest_workspace(rid) THEN RAISE EXCEPTION 'Active guest was purged'; END IF;
   observed:=false;
   BEGIN
@@ -64,6 +66,7 @@ BEGIN
      OR EXISTS(SELECT 1 FROM auth.sessions WHERE id=sid)
      OR EXISTS(SELECT 1 FROM rejoyce_security.attendance_events WHERE organization_id=org)
      OR EXISTS(SELECT 1 FROM rejoyce_security.group_activities WHERE organization_id=org)
+     OR EXISTS(SELECT 1 FROM rejoyce_security.classroom_handoffs WHERE organization_id=org)
      OR EXISTS(SELECT 1 FROM rejoyce_security.demo_guest_cleanup_permits)
      OR EXISTS(SELECT 1 FROM rejoyce_security.demo_guest_workspaces WHERE id=rid)
      THEN RAISE EXCEPTION 'Expired fixture retained records or a permit'; END IF;

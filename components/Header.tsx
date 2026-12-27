@@ -3,6 +3,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import BranchSelector from "@/components/BranchSelector"
+import HandoffCenter from "@/components/HandoffCenter"
 import AdminDailyChecklist from "@/components/AdminDailyChecklist"
 import { useWorkspaceName } from "@/components/WorkspaceIdentity"
 import WorkspaceWordmark from "@/components/WorkspaceWordmark"
@@ -19,6 +20,7 @@ export default function Header({ navigation }: { navigation: ReactNode }) {
     </div>
     <BranchSelector />
     <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-3">
+      <HandoffCenter />
       <AdminDailyChecklist fullName={fullName} />
     </div>
   </header>

@@ -1,0 +1,156 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Synthetic isolated PostgreSQL fixture. */
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+const {randomUUID}=require('node:crypto')
+const {createFoundationsDatabase,actor,ids}=require('./helpers/daycare-foundations-db.cjs')
+const migration='20261227041418_classroom_handoff_mvp.sql'
+const read=name=>fs.readFileSync(path.join(__dirname,'../supabase/migrations',name),'utf8').replace(/\r\n/g,'\n')
+test('classroom handoff receipts preserve exact publish and acknowledgment, independent task/attendance/meal data, and current scope',async()=>{
+ const db=await createFoundationsDatabase()
+ const receiver=randomUUID(), receiverDevice=randomUUID(), outsider=randomUUID(), outsiderDevice=randomUUID(), other=randomUUID(),otherDevice=randomUUID()
+ const get=async(sql,args=[]) => (await db.query(sql,args)).rows[0].value
+ const workspace=(user=ids.owner,org=ids.org,opts=true)=>get('SELECT public.classroom_handoff_workspace($1,$2,$3) value',[org,user,opts])
+ const publish=(user,classId,target,cues,id=randomUUID(),org=ids.org)=>get('SELECT public.publish_classroom_handoff($1,$2,$3,$4,$5,$6) value',[org,user,id,classId,target,cues])
+ const ack=(user,receipt,org=ids.org)=>get('SELECT public.acknowledge_classroom_handoff($1,$2,$3,$4) value',[org,user,receipt.id,receipt.published_at])
+ try {
+  await db.exec('RESET ROLE')
+  for(const name of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql'])await db.exec(read(name))
+  // Load the exact previously deployed demo cleanup definition (only its body,
+  // not the installer). The migration must preserve every other byte.
+  const retention=fs.readFileSync(path.join(__dirname,'../supabase/demo/guest-retention.sql'),'utf8').replace(/\r\n/g,'\n')
+  const definition=retention.match(/CREATE FUNCTION rejoyce_security\.cleanup_demo_guest_workspace\(p_reservation uuid\)[\s\S]+?\$cleanup\$;/)[0]
+  const cleanupMarker="    'rejoyce_security.classroom_handoffs'::regclass,\n"
+  await db.exec(definition.replace(cleanupMarker,''))
+  const previousCleanup=await get("SELECT md5(prosrc) value FROM pg_proc WHERE oid='rejoyce_security.cleanup_demo_guest_workspace(uuid)'::regprocedure")
+  assert.equal(previousCleanup,'b4ddae36ac8df7784de254ec0bbe198b')
+  // Keep original capability contents and exercise the migration availability bit.
+  await actor(db)
+  const caps=await get('SELECT public.effective_capabilities() value')
+  await db.exec('RESET ROLE')
+  for(const [id,device,org,label] of [[receiver,receiverDevice,ids.org,'Receiver'],[outsider,outsiderDevice,ids.org,'Other classroom'],[other,otherDevice,ids.foreignOrg,'Foreign']]){
+   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[id,`${id}@example.invalid`])
+   await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,$3,$4,'teacher','active','synthetic',false)",[id,org,`${id}@example.invalid`,label])
+   await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[device,id])
+   await db.query("INSERT INTO public.device_sessions(session_id,user_id,full_auth_at,last_pin_at,unlocked_until) VALUES($1,$2,now(),now(),now()+interval '1 day')",[device,id])
+  }
+  await db.exec(read(migration))
+  const updatedCleanup=await get("SELECT prosrc value FROM pg_proc WHERE oid='rejoyce_security.cleanup_demo_guest_workspace(uuid)'::regprocedure")
+  assert.equal(updatedCleanup,definition.split('$cleanup$')[1], 'only the intended explicit allowlist entry changes')
+  await actor(db)
+  assert.deepEqual(await get('SELECT public.effective_capabilities() value'),{...caps,handoffs:true})
+  const cls=(await get("SELECT public.save_activity_class(NULL,NULL,'Sunshine',$1,$2,$3,true) value",[ids.north,[ids.client],[ids.staff,receiver]])).id
+  const otherClass=(await get("SELECT public.save_activity_class(NULL,NULL,'Other class',$1,$2,$3,true) value",[ids.south,[],[outsider]])).id
+  await db.exec('RESET ROLE')
+  await db.query('INSERT INTO public.tasks(organization_id,title,teacher_id,completed,generated_date) VALUES($1,$2,$3,false,current_date)',[ids.org,'Confirm lunch participation',ids.staff])
+  // Both teachers have attendance scope, but only receiver has meal scope.
+  for(const id of [ids.staff,receiver]){
+   await db.query('INSERT INTO public.user_permissions(user_id,organization_id,can_view_attendance) VALUES($1,$2,true)',[id,ids.org])
+   await db.query('INSERT INTO rejoyce_security.attendance_scopes VALUES($1,$2,$3)',[ids.org,id,ids.north])
+  }
+  await db.query('INSERT INTO rejoyce_security.meal_scopes(organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version) VALUES($1,$2,$3,false,true,false,1)',[ids.org,receiver,ids.north])
+  const facts=()=>get("SELECT jsonb_build_object('tasks',(SELECT jsonb_agg(to_jsonb(t)) FROM public.tasks t),'attendance',(SELECT count(*) FROM rejoyce_security.attendance_events),'meals',(SELECT count(*) FROM rejoyce_security.meal_participation)) value")
+  const before=await facts()
+  await actor(db)
+  const adminNotice=await publish(ids.owner,cls,ids.staff,['tasks'])
+  await actor(db,ids.staff,ids.staffDevice)
+  let current=await workspace(ids.staff)
+  assert.equal(current.pending,1)
+  assert.equal(current.rows[0].id,adminNotice.id)
+  assert.equal(current.rows[0].incoming_pending,true)
+  assert.deepEqual(current.choices.map(c=>c.id),[cls])
+  assert.deepEqual(current.choices[0].recipients[0].cues,['tasks','attendance'])
+  assert.equal((await workspace(ids.staff)).pending,1,'read/open/dismiss never acknowledges')
+  assert.ok((await ack(ids.staff,adminNotice)).acknowledged_at)
+  await assert.rejects(publish(ids.staff,cls,receiver,['meals']),{code:'42501'})
+  await assert.rejects(publish(ids.staff,cls,outsider,['tasks']),{code:'42501'})
+  await assert.rejects(publish(ids.staff,otherClass,outsider,['tasks']),{code:'42501'})
+  await assert.rejects(publish(ids.staff,cls,other,['tasks']),{code:'42501'})
+  await assert.rejects(publish(ids.staff,cls,receiver,['clinical']),{code:'22023'})
+  const operation=randomUUID()
+  const first=await publish(ids.staff,cls,receiver,['attendance','tasks'],operation)
+  assert.deepEqual(await publish(ids.staff,cls,receiver,['tasks','attendance'],operation),first,'retry returns exact publication')
+  await assert.rejects(publish(ids.staff,cls,receiver,['tasks'],operation),{code:'40001'})
+  await assert.rejects(ack(ids.staff,first),{code:'42501'})
+  await assert.rejects(workspace(ids.owner),{code:'42501'})
+  await assert.rejects(db.query('SELECT * FROM rejoyce_security.classroom_handoffs'),{code:'42501'})
+  await actor(db,outsider,outsiderDevice)
+  assert.equal((await workspace(outsider)).rows.length,0)
+  await assert.rejects(ack(outsider,first),{code:'42501'})
+  await actor(db,other,otherDevice)
+  await assert.rejects(workspace(other,ids.org),{code:'42501'})
+  assert.equal((await workspace(other,ids.foreignOrg)).pending,0)
+  await actor(db,receiver,receiverDevice)
+  current=await workspace(receiver)
+  assert.equal(current.pending,1)
+  assert.deepEqual(current.rows[0].cues,['attendance','tasks'])
+  assert.equal(current.rows[0].recipient_name,'Receiver')
+  await assert.rejects(ack(receiver,{...first,published_at:'2000-01-01T00:00:00Z'}),{code:'40001'})
+  // Revoking any needed independent scope hides the entire receipt and blocks ack.
+  await db.exec("RESET ROLE; DELETE FROM rejoyce_security.attendance_scopes WHERE user_id='"+receiver+"'")
+  await actor(db,receiver,receiverDevice)
+  assert.equal((await workspace(receiver)).pending,0)
+  assert.equal((await workspace(receiver)).rows.length,0)
+  await assert.rejects(ack(receiver,first),{code:'42501'})
+  await db.exec('RESET ROLE')
+  await db.query('INSERT INTO rejoyce_security.attendance_scopes VALUES($1,$2,$3)',[ids.org,receiver,ids.north])
+  await db.query('DELETE FROM rejoyce_security.activity_class_staff WHERE class_id=$1 AND user_id=$2',[cls,receiver])
+  await actor(db,receiver,receiverDevice)
+  assert.equal((await workspace(receiver)).rows.length,0)
+  await assert.rejects(ack(receiver,first),{code:'42501'})
+  await db.exec('RESET ROLE')
+  await db.query('INSERT INTO rejoyce_security.activity_class_staff VALUES($1,$2,$3)',[ids.org,cls,receiver])
+  await db.query("UPDATE public.users SET role='admin' WHERE id=$1",[receiver])
+  await actor(db,receiver,receiverDevice)
+  assert.equal((await workspace(receiver)).pending,0)
+  await assert.rejects(ack(receiver,first),{code:'42501'})
+  await db.exec('RESET ROLE')
+  await db.query("UPDATE public.users SET role='teacher' WHERE id=$1",[receiver])
+  await db.query('UPDATE rejoyce_security.activity_classes SET branch_id=$1 WHERE id=$2',[ids.south,cls])
+  await actor(db,receiver,receiverDevice)
+  assert.equal((await workspace(receiver)).rows.length,0)
+  await assert.rejects(ack(receiver,first),{code:'42501'})
+  await db.exec('RESET ROLE')
+  await db.query('UPDATE rejoyce_security.activity_classes SET branch_id=$1 WHERE id=$2',[ids.north,cls])
+  await actor(db,receiver,receiverDevice)
+  assert.equal((await workspace(receiver)).pending,1)
+  const receipt=await ack(receiver,first)
+  assert.ok(receipt.acknowledged_at)
+  assert.deepEqual(await ack(receiver,first),receipt,'recipient retry returns same server receipt')
+  assert.equal((await workspace(receiver)).pending,0)
+  await actor(db)
+  const audit=await workspace()
+  assert.equal(audit.rows.length,2)
+  assert.equal(audit.rows.find(row=>row.id===first.id).acknowledged_at,receipt.acknowledged_at)
+  await db.exec('RESET ROLE')
+  assert.deepEqual(await facts(),before,'publication and acknowledgment leave every underlying source record unchanged')
+  await db.query("UPDATE public.device_sessions SET unlocked_until=now()-interval '1 second' WHERE session_id=$1",[receiverDevice])
+  await actor(db,receiver,receiverDevice)
+  await assert.rejects(workspace(receiver),{code:'42501'})
+  await assert.rejects(ack(receiver,first),{code:'42501'})
+ } finally{await db.close()}
+})
+
+test('existing isolated demo retention reaps a handoff-bearing tenant without touching other guest or non-guest records',async()=>{
+ const {createClinicalDatabase}=require('./helpers/clinical-access-db.cjs')
+ const db=await createClinicalDatabase()
+ const demo=name=>fs.readFileSync(path.join(__dirname,'../supabase/demo',name),'utf8').replace(/\r\n/g,'\n')
+ try{
+  await db.exec('RESET ROLE')
+  for(const name of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261130043000_free_classroom_plan.sql','20261209052700_branches_are_groups.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql'])await db.exec(read(name))
+  // The schema-only app baseline intentionally mocks Auth; model the native
+  // Supabase user->session cascade that demo retention relies on. No production data.
+  await db.exec("ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_app_meta_data jsonb,ADD COLUMN IF NOT EXISTS aud text,ADD COLUMN IF NOT EXISTS role text; ALTER TABLE auth.sessions ADD COLUMN IF NOT EXISTS updated_at timestamptz; ALTER TABLE auth.sessions ADD CONSTRAINT fixture_auth_session_user FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;")
+  await db.exec(demo('guest-workspaces.sql'))
+  await db.exec(demo('guest-retention.sql').replace("    'rejoyce_security.classroom_handoffs'::regclass,\n",""))
+  await db.exec(demo('guest-roles.sql'))
+  // Real upgrade order: a running demo has the old exact cleanup definition.
+  await db.exec(read(migration))
+  const before=(await db.query('SELECT id FROM public.organizations ORDER BY id')).rows
+  await db.exec('BEGIN')
+  // This repository preflight is explicitly rollback-only, so deferred
+  // scheduling constraint triggers are not committed after purging fixtures.
+  await db.exec(demo('tests/guest-retention-preflight.sql'))
+  const after=(await db.query('SELECT id FROM public.organizations ORDER BY id')).rows
+  assert.ok(before.every(row=>after.some(other=>other.id===row.id)),'existing non-guest organizations survive cleanup')
+  await db.exec('ROLLBACK')
+ }finally{await db.close()}
+})
