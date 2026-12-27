@@ -3,25 +3,28 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),assert=req
 const {randomUUID}=require('node:crypto')
 const {createClinicalDatabase,ids,actor}=require('./helpers/clinical-access-db.cjs')
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
-const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20261227061208_classroom_handoff_report.sql','20261227070336_coverage_observation_foundation.sql']
-const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_save:['p_org','p_user','p_op','p_kind','p_id','p_expected','p_payload'],classroom_handoff_report:['p_org','p_user','p_from','p_to','p_branch','p_class','p_page'],effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_owner:['p_task','p_user','p_expected'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],classroom_handoff_workspace:['p_org','p_user','p_options'],publish_classroom_handoff:['p_org','p_user','p_id','p_class','p_recipient','p_cues'],acknowledge_classroom_handoff:['p_org','p_user','p_id','p_published_at']}
+const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20261227061208_classroom_handoff_report.sql','20261227070336_coverage_observation_foundation.sql','20261227131537_coverage_assigned_roster_read.sql']
+const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_version','p_site_version','p_class','p_kind'],coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_save:['p_org','p_user','p_op','p_kind','p_id','p_expected','p_payload'],classroom_handoff_report:['p_org','p_user','p_from','p_to','p_branch','p_class','p_page'],effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_owner:['p_task','p_user','p_expected'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],classroom_handoff_workspace:['p_org','p_user','p_options'],publish_classroom_handoff:['p_org','p_user','p_id','p_class','p_recipient','p_cues'],acknowledge_classroom_handoff:['p_org','p_user','p_id','p_published_at']}
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const receiver=randomUUID(),receiverDevice=randomUUID(),task=randomUUID()
  const errors=[],calls=[],contexts=[]
- let queue=Promise.resolve()
+ let queue=Promise.resolve(),rosterGate=null,rosterArrived=null
  const serial=action=>{const work=queue.then(action);queue=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
  try{
   await db.exec('RESET ROLE')
   for(const migration of migrations)await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',migration),'utf8').replace(/\r\n/g,'\n'))
   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[receiver,'incoming@example.invalid'])
-  await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,'incoming@example.invalid','Incoming teacher','teacher','active','synthetic',false)",[receiver,ids.org])
+  await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,'incoming@example.invalid','Morgan Sample','teacher','active','synthetic',false)",[receiver,ids.org])
   await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[receiverDevice,receiver])
   await db.query("INSERT INTO public.device_sessions(session_id,user_id,full_auth_at,last_pin_at,unlocked_until) VALUES($1,$2,now(),now(),now()+interval '1 day')",[receiverDevice,receiver])
   await db.query("INSERT INTO public.tasks(id,organization_id,title,teacher_id,completed,generated_date) VALUES($1,$2,$3,NULL,false,(now() AT TIME ZONE 'America/Chicago')::date)",[task,ids.org,'Confirm lunch participation'])
+  await db.query("UPDATE public.clients SET preferred_name='Avery Sample' WHERE id=$1",[ids.client])
+  await db.query("UPDATE public.users SET full_name='Taylor Sample' WHERE id=$1",[ids.staff])
   await actor(db)
   const classroom=(await db.query("SELECT public.save_activity_class(NULL,NULL,'Sunshine Classroom',$1,$2,$3,true) value",[ids.north,[ids.client],[ids.staff,receiver]])).rows[0].value.id
+  const emptyClass=(await db.query("SELECT public.save_activity_class(NULL,NULL,'Quiet Classroom',$1,$2,$3,true) value",[ids.north,[],[]])).rows[0].value.id
   async function contextFor(id,device,width){
    const ctx=await browser.newContext({viewport:{width,height:850},acceptDownloads:true});contexts.push(ctx)
    const identity={id,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{}}
@@ -51,6 +54,7 @@ const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_
       for(const [key,value] of url.searchParams)if(value.startsWith('eq.'))rows=rows.filter(row=>String(row[key])===value.slice(3))
       return (request.headers().accept||'').includes('vnd.pgrst.object')?rows[0]||null:rows
      })
+     if(name==='coverage_assigned_roster'&&rosterGate){const held=rosterGate;rosterGate=null;rosterArrived?.();await held}
      await route.fulfill({json:data})
     }catch(cause){if(!cause.code)errors.push(cause.message);await route.fulfill({status:400,json:{message:cause.message,code:cause.code||'FIXTURE'}})}
    })
@@ -99,6 +103,21 @@ const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow at '+width)
   }
   await page.setViewportSize({width:320,height:850})
+  const studentTile=card.getByRole('button',{name:'View assigned students for Sunshine physical room',exact:true})
+  const staffTile=card.getByRole('button',{name:'View assigned staff for Sunshine physical room',exact:true})
+  await studentTile.click()
+  let rosterDialog=page.getByRole('dialog',{name:'Assigned students',exact:true})
+  await rosterDialog.getByText('Avery Sample',{exact:true}).waitFor()
+  await rosterDialog.getByText('Not recorded',{exact:true}).waitFor()
+  await rosterDialog.getByText(/Assignment does not confirm attendance/).waitFor()
+  assert.equal(await rosterDialog.getByRole('listitem').count(),1)
+  assert.equal(await rosterDialog.getByText('Taylor Sample',{exact:true}).count(),0)
+  await page.waitForFunction(()=>document.activeElement?.id==='coverage-roster-title')
+  const mobileRosterBox=await rosterDialog.boundingBox()
+  assert.ok(mobileRosterBox&&mobileRosterBox.x>=0&&mobileRosterBox.x+mobileRosterBox.width<=321,'Roster fits 320px viewport')
+  await page.keyboard.press('Escape')
+  await rosterDialog.waitFor({state:'hidden'})
+  await studentTile.evaluate(el=>el===document.activeElement||new Promise(resolve=>requestAnimationFrame(()=>resolve(el===document.activeElement)))).then(focused=>assert.ok(focused,'Escape restores count tile focus'))
   await card.getByRole('button',{name:'Record count'}).click()
   await page.getByRole('heading',{name:/Record count · Sunshine/}).waitFor()
   await page.waitForFunction(()=>document.activeElement?.textContent?.includes('Record count · Sunshine'))
@@ -113,6 +132,19 @@ const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_
   assert.ok(await card.locator('time').getAttribute('datetime'),'Original server capture timestamp is visible')
   assert.equal(await card.locator('dd').nth(0).innerText(),'0')
   assert.equal(await card.locator('dd').nth(1).innerText(),'Unknown')
+  await page.setViewportSize({width:390,height:850})
+  await staffTile.click()
+  rosterDialog=page.getByRole('dialog',{name:'Assigned staff',exact:true})
+  await rosterDialog.getByText('Taylor Sample',{exact:true}).waitFor()
+  await rosterDialog.getByText('Morgan Sample',{exact:true}).waitFor()
+  await rosterDialog.getByText('Unknown',{exact:true}).waitFor()
+  await rosterDialog.getByText(/Assignment does not confirm direct supervision or eligibility/).waitFor()
+  assert.equal(await rosterDialog.getByRole('listitem').count(),2)
+  assert.equal(await rosterDialog.getByText('Avery Sample',{exact:true}).count(),0)
+  assert.ok(!(await rosterDialog.innerText()).includes('@'))
+  await rosterDialog.getByRole('button',{name:'Close',exact:true}).click()
+  await rosterDialog.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='View assigned staff for Sunshine physical room')
   await card.getByRole('button',{name:'History'}).click()
   const history=page.getByRole('region',{name:'Room observation history'})
   await history.getByText('Original',{exact:true}).waitFor()
@@ -165,15 +197,62 @@ const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_
   await meadow.getByText(/Earlier day/).waitFor()
   assert.equal(await meadow.locator('dd').nth(0).innerText(),'7')
   assert.equal(await meadow.locator('dd').nth(1).innerText(),'Unknown')
+  await meadow.getByRole('button',{name:'View assigned staff for Meadow room',exact:true}).click()
+  rosterDialog=page.getByRole('dialog',{name:'Assigned staff',exact:true})
+  await rosterDialog.getByText(/Roster unavailable: no class linked/).waitFor()
+  assert.equal(await rosterDialog.getByRole('listitem').count(),0)
+  await rosterDialog.getByRole('button',{name:'Close',exact:true}).click()
+  await rosterDialog.waitFor({state:'hidden'})
+  await page.getByRole('button',{name:'Add physical room',exact:true}).click()
+  form=page.getByRole('form',{name:'Coverage entry'})
+  await form.getByLabel('Name',{exact:true}).fill('Quiet room')
+  await form.getByRole('combobox',{name:/Physical site/}).selectOption({label:'Sunshine site'})
+  await form.getByRole('combobox',{name:/Organizational branch/}).selectOption({label:'North'})
+  await form.getByRole('combobox',{name:/Optional linked class/}).selectOption(emptyClass)
+  await form.getByRole('button',{name:'Save record'}).click()
+  const quiet=page.locator('article').filter({has:page.getByRole('heading',{name:'Quiet room',exact:true})})
+  await quiet.getByRole('button',{name:'View assigned students for Quiet room',exact:true}).click()
+  rosterDialog=page.getByRole('dialog',{name:'Assigned students',exact:true})
+  await rosterDialog.getByText('No active students assigned to this class.',{exact:true}).waitFor()
+  assert.equal(await rosterDialog.getByRole('listitem').count(),0)
+  await rosterDialog.getByRole('button',{name:'Close',exact:true}).click()
+  await rosterDialog.waitFor({state:'hidden'})
   await manage.click()
   for(const width of [320,390,1280]){
    await page.setViewportSize({width,height:850});await page.waitForTimeout(100)
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow at '+width)
   }
+  // Desktop activation after the correction still shows one assignment, not
+  // four fabricated attendee identities; the correct room/class is requested.
+  await studentTile.click()
+  rosterDialog=page.getByRole('dialog',{name:'Assigned students',exact:true})
+  await rosterDialog.getByText('Avery Sample',{exact:true}).waitFor()
+  await rosterDialog.getByText('4',{exact:true}).waitFor()
+  assert.equal(await rosterDialog.getByRole('listitem').count(),1)
+  const lastRosterCall=calls.filter(c=>c.name==='coverage_assigned_roster').at(-1)
+  assert.equal(lastRosterCall.body.p_class,classroom);assert.equal(lastRosterCall.body.p_kind,'children')
+  const desktopRosterBox=await rosterDialog.boundingBox()
+  assert.ok(desktopRosterBox&&desktopRosterBox.x>=0&&desktopRosterBox.x+desktopRosterBox.width<=1281)
+  await rosterDialog.getByRole('button',{name:'Close',exact:true}).click()
+  await rosterDialog.waitFor({state:'hidden'})
   const rows=(await inspect(`SELECT o.* FROM rejoyce_security.coverage_observation_versions o JOIN rejoyce_security.coverage_room_versions r ON (r.organization_id,r.id,r.version)=(o.organization_id,o.room_id,o.room_version) WHERE r.label='Sunshine physical room' ORDER BY o.version`)).rows
   assert.equal(rows.length,2);assert.equal(String(rows[0].observed_at),String(rows[1].observed_at))
   assert.equal(rows[0].children_count,0);assert.equal(rows[0].supervising_count,null);assert.equal(rows[1].children_count,4)
   assert.equal((await inspect('SELECT count(*)::int n FROM rejoyce_security.attendance_visits')).rows[0].n,0)
+  // Delayed successful roster response must not restore names after the
+  // workspace is locked; the real server's locked-device denial is unit tested.
+  let releaseRoster,arrivedResolve
+  rosterGate=new Promise(resolve=>{releaseRoster=resolve})
+  const arrived=new Promise(resolve=>{arrivedResolve=resolve});rosterArrived=arrivedResolve
+  await staffTile.click()
+  rosterDialog=page.getByRole('dialog',{name:'Assigned staff',exact:true})
+  await rosterDialog.waitFor()
+  await arrived
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
+  await rosterDialog.waitFor({state:'hidden'})
+  releaseRoster();await page.waitForTimeout(150)
+  assert.equal(await page.getByRole('dialog',{name:'Assigned staff',exact:true}).count(),0)
+  rosterArrived=null
   const staffPage=await contextFor(ids.staff,ids.staffDevice,390)
   await staffPage.goto(base+'/room-coverage')
   await staffPage.getByText('An authorized center owner is required for this initial pilot.').waitFor()
@@ -181,7 +260,7 @@ const rpcArgs={coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_
   assert.equal(calls.filter(c=>c.id===ids.staff&&c.name.startsWith('coverage_')).length,0)
   assert.ok(calls.some(c=>c.name==='coverage_save'&&c.body.p_kind==='correction'))
   assert.deepEqual(errors,[])
-  console.log('Coverage browser passed guided setup, visible first-screen room metrics and primary action, accessible disclosures/focus, explicit no observation/unknown/zero, original correction and earlier mapping, staff denial, and 320/390/1280 layouts.')
+  console.log('Coverage browser passed guided setup, count tile student/staff assigned lists, exact room/role and unavailable/empty/unknown distinctions, keyboard close/focus, original correction and earlier mapping, staff denial, and 320/390/1280 layouts.')
  }finally{
   for(const context of contexts)await context.close()
   await browser.close();await db.close()

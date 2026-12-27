@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ChevronDown, ChevronUp, Clock3, History as HistoryIcon, Pencil, Plus, RefreshCw, Settings2, UserRound, Users } from "lucide-react"
+import { ChevronDown, ChevronRight, ChevronUp, Clock3, History as HistoryIcon, Pencil, Plus, RefreshCw, Settings2, UserRound, Users } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { supabase } from "@/lib/supabase"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -14,6 +14,9 @@ type Room = Site & { site_id: string; site_version: number; site_label: string; 
 type Choice = { id: string; name: string; branch_id?: string }
 type History = Observation & { room_label: string; site_label: string; room_capacity: number | null; site_capacity: number | null; branch_name: string; class_name: string | null }
 type Workspace = { organizationId: string; userId: string; asOf: string; timezone: string | null; canWrite: boolean; sites: Site[]; rooms: Room[]; branches: Choice[]; classes: Choice[]; history: History[]; historyHasMore: boolean; room: string | null; page: number }
+type RosterKind = "children" | "staff"
+type RosterSelection = { room: Room; kind: RosterKind }
+type RosterResult = { status: "available" | "unlinked" | "inactive_mapping"; className: string | null; members: { id: string; name: string; role?: string }[]; truncated: boolean; asOf: string }
 type Kind = "site" | "room" | "observation" | "correction"
 type Form = { kind: Kind; id: string; version: number; label: string; capacity: string; active: boolean; site: string; siteVersion: number; branch: string; classroom: string; room: string; roomVersion: number; children: string; supervising: string; reason: string; confirmed: boolean; observedAt?: string; observedTimezone?: string }
 const empty = (kind: Kind): Form => ({ kind, id: crypto.randomUUID(), version: 0, label: "", capacity: "", active: true, site: "", siteVersion: 0, branch: "", classroom: "", room: "", roomVersion: 0, children: "", supervising: "", reason: "", confirmed: false })
@@ -32,11 +35,75 @@ const earlierDay = (observedAt: string, asOf: string, timezone: string) => {
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded border p-2"
 const compactButton = "rj-button rj-button-action"
 const tile = "min-w-0 rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] bg-[var(--workspace-glass)] px-3 py-2 shadow-[inset_0_1px_var(--rj-glass-edge)]"
-function observationFacts(observation: Observation | null, compact = false) {
-  return <dl className="grid grid-cols-2 gap-2">
-    <div className={tile}><dt className="flex items-center gap-1 text-xs font-semibold text-[var(--rj-text-secondary)]"><Users size={15} aria-hidden="true" className="shrink-0" />Children</dt><dd className={`${compact || observation?.children_count === null ? "text-xl" : "text-3xl"} font-bold tabular-nums leading-tight`}>{observation ? display(observation.children_count) : "—"}</dd></div>
-    <div className={tile}><dt className="flex items-center gap-1 text-xs font-semibold text-[var(--rj-text-secondary)]"><UserRound size={15} aria-hidden="true" className="shrink-0" />Supervising staff</dt><dd className={`${compact || observation?.supervising_count === null ? "text-xl" : "text-3xl"} font-bold tabular-nums leading-tight`}>{observation ? display(observation.supervising_count) : "—"}</dd></div>
-  </dl>
+function ObservationFacts({observation,compact=false,select,roomLabel}: {observation: Observation | null; compact?: boolean; select?: (kind: RosterKind,trigger: HTMLButtonElement) => void; roomLabel?: string}) {
+  const facts = [
+    { kind: "children" as const, value: observation?.children_count, label: "Children", list: "assigned students", Icon: Users },
+    { kind: "staff" as const, value: observation?.supervising_count, label: "Supervising staff", list: "assigned staff", Icon: UserRound },
+  ]
+  return <dl className="grid grid-cols-2 gap-2">{facts.map(({ kind,value,label,list,Icon }) =>
+    <div key={kind} className={`${tile} relative ${select ? "transition-colors motion-reduce:transition-none hover:border-[var(--rj-teal-700)]" : ""}`}>
+      <dt className={`flex items-center gap-1 text-xs font-semibold text-[var(--rj-text-secondary)] ${select ? "pr-3" : ""}`}><Icon size={15} aria-hidden="true" className="shrink-0" />{label}</dt>
+      <dd className={`${compact || value === null ? "text-xl" : "text-3xl"} font-bold tabular-nums leading-tight`}>{observation ? display(value ?? null) : "—"}
+        {select && <button type="button" className="absolute inset-0 rounded-[var(--rj-radius-md)] text-[var(--rj-text-primary)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[var(--rj-teal-700)]" aria-label={`View ${list} for ${roomLabel}`} aria-haspopup="dialog" onClick={event => select(kind,event.currentTarget)}><ChevronRight size={15} className="absolute right-2 top-2.5" aria-hidden="true" /></button>}
+      </dd>
+    </div>
+  )}</dl>
+}
+function CoverageRosterDialog({ selection, caps, close }: { selection: RosterSelection; caps: EffectiveCapabilities; close: () => void }) {
+  const { room, kind } = selection
+  const dialog = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null)
+  const [result, setResult] = useState<RosterResult | null>(null), [error,setError] = useState("")
+  const [retry,setRetry] = useState(0)
+  const students = kind === "children", label = students ? "Assigned students" : "Assigned staff"
+  const observed = room.latest ? (students ? room.latest.children_count : room.latest.supervising_count) : null
+  useEffect(() => {
+    const node = dialog.current
+    if (node && !node.open) { node.showModal(); heading.current?.focus({ preventScroll: true }) }
+    return () => { if (node?.open) node.close() }
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    async function read() {
+      try {
+        const { data, error } = await supabase.rpc("coverage_assigned_roster", { p_org: caps.organizationId, p_user: caps.userId, p_room: room.id, p_room_version: room.version, p_site_version: room.site_version, p_class: room.class_id, p_kind: kind })
+        if (cancelled) return
+        const exact = data?.organizationId === caps.organizationId && data?.userId === caps.userId && data?.roomId === room.id && data?.roomVersion === room.version &&
+          data?.siteVersion === room.site_version && data?.classId === room.class_id && data?.kind === kind &&
+          ["available","unlinked","inactive_mapping"].includes(data?.status) && typeof data?.asOf === "string" &&
+          Array.isArray(data?.members) && data.members.length <= (students ? 200 : 30) &&
+          data.members.every((member: Record<string, unknown>) => typeof member.id === "string" && typeof member.name === "string" &&
+            (students ? Object.keys(member).every(key => ["id","name"].includes(key)) : typeof member.role === "string" && ["teacher","educator","therapist","assistant","aide","caregiver","staff"].includes(member.role) && Object.keys(member).every(key => ["id","name","role"].includes(key)))) &&
+          typeof data?.truncated === "boolean" && (data.status === "available" ? typeof data.className === "string" : data.members.length === 0 && data.className === null)
+        if (error || !exact) { setResult(null); setError(error?.code === "40001" ? "Room mapping changed. Close this list and refresh the board." : "Assigned roster unavailable. Access may have changed.") }
+        else setResult({ status: data.status, className: data.className, members: data.members, truncated: data.truncated, asOf: data.asOf })
+      } catch {
+        if (!cancelled) { setResult(null); setError("Unable to load assigned roster. Retry or refresh the board.") }
+      }
+    }
+    void read()
+    return () => { cancelled = true }
+  }, [caps.organizationId,caps.userId,room.id,room.version,room.site_version,room.class_id,kind,students,retry])
+  return <dialog ref={dialog} aria-labelledby="coverage-roster-title" aria-describedby="coverage-roster-note" className="fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-w-lg max-h-[85dvh] overflow-y-auto rounded-[var(--rj-radius-lg)] border border-[var(--rj-border)] bg-[var(--rj-surface)] p-0 text-[var(--rj-text-primary)] shadow-lg backdrop:bg-black/40" onCancel={event => { event.preventDefault(); close() }}>
+    <div className="space-y-3 p-4 sm:p-5">
+      <header className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h2 id="coverage-roster-title" className="rj-heading-2 break-words" ref={heading} tabIndex={-1}>{label}</h2><p className="text-sm break-words">{room.label}</p></div><button type="button" className={`${compactButton} rj-button-secondary`} onClick={close}>Close</button></header>
+      <div className="rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] bg-[var(--workspace-glass)] p-3">
+        <p className="text-xs font-semibold text-[var(--rj-text-secondary)]">Last observed {students ? "children" : "supervising staff"} count</p>
+        <p className="text-2xl font-bold">{room.latest ? display(observed) : "Not recorded"}</p>
+        {room.latest && <p className="text-xs"><time dateTime={room.latest.observed_at}>{instant(room.latest.observed_at,room.latest.timezone)}</time></p>}
+      </div>
+      <p id="coverage-roster-note" className="text-sm">These are active members of the linked class, not the identities of people in the recorded count. {students ? "Assignment does not confirm attendance." : "Assignment does not confirm direct supervision or eligibility."} The numbers may differ.</p>
+      {!result && !error && <p role="status" className="text-sm">Loading assigned roster…</p>}
+      {error && <div role="alert" className="space-y-2"><p>{error}</p><button type="button" className={`${compactButton} rj-button-secondary`} onClick={() => { setError(""); setResult(null); setRetry(n=>n+1) }}>Retry roster</button></div>}
+      {result?.status === "unlinked" && <p className="text-sm font-semibold">Roster unavailable: no class linked to this room. Edit the room to link a class.</p>}
+      {result?.status === "inactive_mapping" && <p className="text-sm font-semibold">Roster unavailable: the room, site, branch or class mapping needs review.</p>}
+      {result?.status === "available" && <section aria-label={label} className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="rj-heading-3 break-words">{result.className}</h3><span className="rounded-full border border-[var(--rj-border)] px-2 py-1 text-xs font-semibold">{result.members.length}{result.truncated ? "+" : ""} assigned</span></div>
+        {result.members.length === 0 ? <p className="text-sm">No active {students ? "students" : "staff"} assigned to this class.</p> : <ul className="divide-y divide-[var(--rj-border)] rounded-[var(--rj-radius-md)] border border-[var(--rj-border)]">{result.members.map(member => <li key={member.id} className="flex items-center gap-2 px-3 py-2.5 break-words"><span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--rj-surface-muted)]"><UserRound size={17}/></span><div className="min-w-0"><p className="font-semibold">{member.name}</p>{member.role && <p className="text-xs capitalize text-[var(--rj-text-secondary)]">{member.role}</p>}</div></li>)}</ul>}
+        {result.truncated && <p className="text-xs">Only the first {result.members.length} active assignments are shown.</p>}
+        <p className="text-xs text-[var(--rj-text-secondary)]">Roster checked <time dateTime={result.asOf}>{instant(result.asOf,caps.reportingTimezone)}</time>.</p>
+      </section>}
+    </div>
+  </dialog>
 }
 function revealHeading(heading: HTMLElement | null) {
   heading?.focus({ preventScroll: true })
@@ -56,6 +123,8 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
   const [form, setForm] = useState<Form | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
+  const [roster, setRoster] = useState<RosterSelection | null>(null)
+  const rosterReturn = useRef<HTMLElement | null>(null)
   const generation = useRef(0), attempt = useRef<{ key: string; op: string } | null>(null)
   const data = loaded?.room === roomId && loaded.page === page ? loaded : null
   const formHeading = useRef<HTMLHeadingElement>(null), historyHeading = useRef<HTMLHeadingElement>(null)
@@ -75,7 +144,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
     const timer = window.setTimeout(() => void load(), 0)
     const lock = (event: Event) => {
       if ((event as CustomEvent<string>).detail === "unlocked") void load()
-      else { counter.current++; setData(null); setForm(null); attempt.current = null; formReturnFocus.current = null; nextHistoryFocus.current = false; returnHistoryFocus.current = null; setBusy(false); setNotice(""); setError(""); setManageOpen(false) }
+      else { counter.current++; setData(null); setForm(null); attempt.current = null; formReturnFocus.current = null; nextHistoryFocus.current = false; returnHistoryFocus.current = null; setBusy(false); setNotice(""); setError(""); setManageOpen(false); setRoster(null); rosterReturn.current = null }
     }
     window.addEventListener("rejoyce:device-state", lock)
     return () => { clearTimeout(timer); counter.current++; window.removeEventListener("rejoyce:device-state", lock) }
@@ -129,6 +198,16 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
     setForm(null); attempt.current = null; setNotice("Saved. History preserved.")
     await load()
   }
+  const openRoster = (selectedRoom: Room, kind: RosterKind, trigger: HTMLButtonElement) => {
+    rosterReturn.current = trigger
+    setRoster({ room: selectedRoom, kind })
+  }
+  const closeRoster = () => {
+    const prior = rosterReturn.current
+    rosterReturn.current = null
+    setRoster(null)
+    window.requestAnimationFrame(() => { if (prior?.isConnected) prior.focus({ preventScroll: true }) })
+  }
   const room = data?.rooms.find(item => item.id === roomId)
   const hasActiveSite = data?.sites.some(site => site.active)
   const orderedRooms = data ? [...data.rooms].sort((a,b) => Number(b.active && b.site_active && b.mapping_active) - Number(a.active && a.site_active && a.mapping_active) || a.label.localeCompare(b.label)) : []
@@ -143,6 +222,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {!data && busy && <p role="status" className="text-sm p-2">Loading recorded counts…</p>}
     {!data && !busy && !error && <p role="status">No coverage snapshot loaded.</p>}
+    {roster && data && <CoverageRosterDialog key={`${roster.room.id}:${roster.kind}`} selection={roster} caps={caps} close={closeRoster} />}
     {data && <>
       {!writable && <p role="status" className="text-sm">Read-only access. Previous observations remain available.</p>}
       {form && <form aria-label="Coverage entry" className="rj-card p-4 space-y-3" onSubmit={event => { event.preventDefault(); void save() }}>
@@ -185,7 +265,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
             const previousDay = !!item.latest && earlierDay(item.latest.observed_at, data.asOf, item.latest.timezone)
             return <article className="rj-card min-w-0 space-y-2 p-3 sm:p-4" key={item.id}>
               <div className="min-w-0"><h2 className="rj-heading-3 break-words">{item.label}</h2><p className="text-xs text-[var(--rj-text-secondary)] break-words">{item.site_label} · {item.branch_name}{item.class_name ? ` · ${item.class_name}` : ""}</p></div>
-              {observationFacts(item.latest)}
+              <ObservationFacts observation={item.latest} select={(kind,trigger) => openRoster(item,kind,trigger)} roomLabel={item.label} />
               {item.latest ? <div className="flex items-start gap-1.5 text-sm min-w-0"><Clock3 size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><div className="min-w-0"><span className="font-semibold">Last recorded </span><time dateTime={item.latest.observed_at} className="break-words">{instant(item.latest.observed_at, item.latest.timezone)}</time><p className="text-xs text-[var(--rj-text-secondary)] break-words">{item.latest.timezone}{previousDay && <strong> · Earlier day</strong>}{earlier && <strong> · Earlier configuration</strong>}</p></div></div> : <p className="text-xs font-semibold">No observation recorded</p>}
               {!available && <p className="text-xs font-semibold">Retired or mapping needs review. No new counts.</p>}
               {!data.timezone && <p className="text-xs">Configure the reporting timezone before recording.</p>}
@@ -206,7 +286,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
         {data.history.map(item => <article key={`${item.id}-${item.version}`} className="rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] p-2.5 space-y-2">
           <div className="flex flex-wrap justify-between items-baseline gap-1"><p className="text-sm font-semibold">{item.version === 1 ? "Original" : `Correction: ${item.reason?.replaceAll("_", " ")}`}</p><span className="text-xs">Revision {item.version}</span></div>
           <p className="text-xs">Observed <time dateTime={item.observed_at}>{instant(item.observed_at, item.timezone)}</time> · {item.timezone}</p>
-          {observationFacts(item,true)}
+          <ObservationFacts observation={item} compact />
           <details className="text-xs"><summary className="cursor-pointer py-2 font-semibold">Record details</summary><div className="space-y-1 break-words"><p>{item.room_label} · {item.site_label} · {item.branch_name}{item.class_name ? ` · ${item.class_name}` : ""}</p><p>Captured room capacity: {display(item.room_capacity)} · site capacity: {display(item.site_capacity)}</p><p>Recorded <time dateTime={item.recorded_at}>{instant(item.recorded_at, item.timezone)}</time> by {item.actor_name}</p></div></details>
         </article>)}
         <div className="flex flex-wrap gap-2"><button className={`${compactButton} rj-button-secondary`} disabled={busy || page === 0} onClick={() => { nextHistoryFocus.current = true; setPage(n => n - 1) }}>Previous page</button><button className={`${compactButton} rj-button-secondary`} disabled={busy || !data.historyHasMore} onClick={() => { nextHistoryFocus.current = true; setPage(n => n + 1) }}>Next page</button></div>
@@ -230,7 +310,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
         <p>Physically count children and directly supervising staff in the room. Do not copy rosters, staff schedules or attendance totals. Unknown is not zero; no observation means nothing was recorded.</p>
         <p>Staff eligibility is not verified. Counts are not combined across rooms. No ratio is calculated and no licensing or subsidy report is submitted.</p>
         <p>Capacity is owner-reported, not a verified permit limit. A branch is a grouping, not a licensed site. Retiring or remapping a site or room is not evidence of departure.</p>
-        <p>Records loaded {instant(data.asOf, data.timezone)} · {data.timezone || "UTC display; reporting timezone not configured"}. Every observation is historical at its captured instant. Earlier day means the capture was on a different civil date in its original timezone. Earlier configuration means a site or room was revised later.</p>
+        <p>Records loaded {instant(data.asOf, data.timezone)} · {data.timezone || "UTC display; reporting timezone not configured"}. Every observation is historical at its captured instant. Select a count tile to view the linked class’s active assignments, not who was observed. Earlier day means the capture was on a different civil date in its original timezone. Earlier configuration means a site or room was revised later.</p>
       </div></details>
     </>}
   </div>

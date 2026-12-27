@@ -113,3 +113,79 @@ test('owner-only manual coverage: immutable site/room revisions, explicit zero a
   await assert.rejects(board(room),{code:'42501'})
  }finally{await db.close()}
 })
+
+test('selected room roster reads current active linked assignments only; count identities are never inferred',async()=>{
+ const db=await createFoundationsDatabase(),site=randomUUID(),room=randomUUID(),emptyRoom=randomUUID(),unlinkedRoom=randomUUID(),otherRoom=randomUUID(),foreignSite=randomUUID(),foreignRoom=randomUUID()
+ const value=async(sql,args=[]) => (await db.query(sql,args)).rows[0].value
+ const save=(kind,id,expected,payload)=>value('SELECT public.coverage_save($1,$2,$3,$4,$5,$6,$7::jsonb) value',[ids.org,ids.owner,randomUUID(),kind,id,expected,JSON.stringify(payload)])
+ const roster=(roomId,roomVersion,siteVersion,classId,kind='children',user=ids.owner,org=ids.org)=>value('SELECT public.coverage_assigned_roster($1,$2,$3,$4,$5,$6,$7) value',[org,user,roomId,roomVersion,siteVersion,classId,kind])
+ try{
+  await db.exec('RESET ROLE');await db.exec(read())
+  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261227131537_coverage_assigned_roster_read.sql'),'utf8'))
+  const archivedChild=randomUUID(),offBranch=randomUUID(),otherStaff=randomUUID(),disabledStaff=randomUUID(),unnamedStaff=randomUUID()
+  await db.query("UPDATE public.clients SET first_name='Fictional Sunny',preferred_name='Sunny' WHERE id=$1",[ids.client])
+  await db.query("UPDATE public.users SET full_name='Taylor Sample' WHERE id=$1",[ids.staff])
+  await db.query("INSERT INTO public.clients(id,organization_id,first_name,status) VALUES($1,$2,'Inactive child','active'),($3,$2,'Moved child','active')",[archivedChild,ids.org,offBranch])
+  await db.query("INSERT INTO public.client_locations(organization_id,client_id,location_id) VALUES($1,$2,$3),($1,$4,$3)",[ids.org,archivedChild,ids.north,offBranch])
+  for(const [id,name,email] of [[otherStaff,'Other class staff','other@example.invalid'],[disabledStaff,'Inactive staff','inactive@example.invalid'],[unnamedStaff,null,'must-not-leak@example.invalid']]){
+   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[id,email])
+   await db.query("INSERT INTO public.users(id,organization_id,role,status,full_name,email) VALUES($1,$2,'teacher','active',$3,$4)",[id,ids.org,name,email])
+  }
+  await db.query("INSERT INTO public.client_locations(organization_id,client_id,location_id) VALUES($1,$2,$3)",[ids.org,ids.sourceClient,ids.south])
+  await actor(db)
+  const linked=(await value("SELECT public.save_activity_class(NULL,NULL,'Sunshine',$1,$2,$3,true) value",[ids.north,[ids.client,archivedChild,offBranch],[ids.staff,disabledStaff,unnamedStaff]])).id
+  const other=(await value("SELECT public.save_activity_class(NULL,NULL,'Other class',$1,$2,$3,true) value",[ids.south,[ids.sourceClient],[otherStaff]])).id
+  const emptyClass=(await value("SELECT public.save_activity_class(NULL,NULL,'Empty class',$1,$2,$3,true) value",[ids.north,[],[]])).id
+  const sitePayload={label:'Site',capacity:20,active:true}
+  await save('site',site,0,sitePayload)
+  const payload={label:'Sunshine room',capacity:null,active:true,site,siteVersion:1,branch:ids.north,class:linked}
+  await save('room',room,0,payload)
+  await save('room',emptyRoom,0,{...payload,label:'Empty room',class:emptyClass})
+  await save('room',unlinkedRoom,0,{...payload,label:'Unlinked room',class:null})
+  await save('room',otherRoom,0,{...payload,label:'Other room',branch:ids.south,class:other})
+  await db.exec('RESET ROLE')
+  await db.query("UPDATE public.clients SET status='inactive' WHERE id=$1",[archivedChild])
+  await db.query("DELETE FROM public.client_locations WHERE client_id=$1 AND location_id=$2",[offBranch,ids.north])
+  await db.query("UPDATE public.users SET status='inactive' WHERE id=$1",[disabledStaff])
+  // Cross-tenant coverage fixture with real foreign composite keys; never through caller RPC.
+  await db.query("INSERT INTO rejoyce_security.coverage_site_versions VALUES($1,$2,1,'Foreign site',NULL,true,now(),$3,'Synthetic foreign actor')",[ids.foreignOrg,foreignSite,ids.owner])
+  await db.query("INSERT INTO rejoyce_security.coverage_room_versions VALUES($1,$2,1,$3,1,$4,NULL,'Foreign',NULL,'Foreign room',NULL,true,now(),$5,'Synthetic foreign actor')",[ids.foreignOrg,foreignRoom,foreignSite,ids.foreignBranch,ids.owner])
+  await actor(db)
+  const students=await roster(room,1,1,linked);assert.equal(students.status,'available');assert.deepEqual(students.members,[{id:ids.client,name:'Sunny'}])
+  assert.equal(students.className,'Sunshine');assert.equal(students.kind,'children');assert.ok(students.asOf)
+  const staff=await roster(room,1,1,linked,'staff')
+  assert.deepEqual(staff.members,[{id:ids.staff,name:'Taylor Sample',role:'teacher'},{id:unnamedStaff,name:'Unnamed staff',role:'teacher'}])
+  assert.ok(!JSON.stringify(staff).includes('@'));assert.ok(!JSON.stringify(staff).includes('Inactive'))
+  assert.deepEqual(Object.keys(students.members[0]).sort(),['id','name'])
+  assert.equal((await roster(otherRoom,1,1,other,'staff')).members[0].id,otherStaff)
+  const empty=await roster(emptyRoom,1,1,emptyClass);assert.equal(empty.status,'available');assert.deepEqual(empty.members,[])
+  assert.equal((await roster(unlinkedRoom,1,1,null)).status,'unlinked')
+  await assert.rejects(roster(room,1,1,other),{code:'40001'})
+  await assert.rejects(roster(room,2,1,linked),{code:'40001'})
+  await assert.rejects(roster(room,1,2,linked),{code:'40001'})
+  await assert.rejects(roster(foreignRoom,1,1,null),{code:'42501'})
+  await assert.rejects(roster(foreignRoom,1,1,null,'children',ids.owner,ids.foreignOrg),{code:'42501'})
+  await assert.rejects(roster(room,1,1,linked,'staff',ids.staff),{code:'42501'})
+  await assert.rejects(roster(room,1,1,linked,'invented'),{code:'22023'})
+  // Save an explicit zero/unknown observation; names are still assignments, not identities of count.
+  await save('observation',randomUUID(),0,{room,roomVersion:1,siteVersion:1,children:0,supervising:null,confirmed:true})
+  assert.deepEqual((await roster(room,1,1,linked)).members,students.members)
+  await db.exec('RESET ROLE')
+  await db.query("UPDATE rejoyce_security.activity_classes SET branch_id=$1 WHERE id=$2",[ids.south,linked])
+  await actor(db);const moved=await roster(room,1,1,linked,'staff');assert.equal(moved.status,'inactive_mapping');assert.deepEqual(moved.members,[]);assert.equal(moved.className,null)
+  await db.exec('RESET ROLE')
+  await db.query("UPDATE public.users SET role='admin' WHERE id=$1",[ids.staff])
+  await db.query("INSERT INTO public.user_permissions(user_id,organization_id,can_manage_clients,can_manage_sessions,can_view_reports) VALUES($1,$2,true,true,true) ON CONFLICT(user_id) DO UPDATE SET can_manage_clients=true,can_manage_sessions=true,can_view_reports=true",[ids.staff,ids.org])
+  await actor(db,ids.staff,ids.staffDevice);await assert.rejects(roster(room,1,1,linked,'staff',ids.staff),{code:'42501'})
+  await db.exec('RESET ROLE')
+  assert.equal(await value("SELECT has_function_privilege('anon','public.coverage_assigned_roster(uuid,uuid,uuid,integer,integer,uuid,text)','EXECUTE') value"),false)
+  assert.equal(await value("SELECT has_function_privilege('service_role','public.coverage_assigned_roster(uuid,uuid,uuid,integer,integer,uuid,text)','EXECUTE') value"),false)
+  assert.equal(await value('SELECT count(*)::int value FROM rejoyce_security.coverage_observation_versions'),1)
+  assert.equal(await value('SELECT count(*)::int value FROM rejoyce_security.attendance_visits'),0)
+  await db.query("CREATE TABLE rejoyce_security.demo_guest_workspaces(id uuid)")
+  await actor(db);await assert.rejects(roster(room,1,1,linked),{code:'42501'})
+  await db.exec('RESET ROLE');await db.query('DROP TABLE rejoyce_security.demo_guest_workspaces')
+  await db.query("UPDATE public.device_sessions SET unlocked_until=now()-interval '1 second' WHERE session_id=$1",[ids.device]);await actor(db)
+  await assert.rejects(roster(room,1,1,linked),{code:'42501'})
+ } finally{await db.close()}
+})
