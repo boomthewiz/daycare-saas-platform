@@ -109,7 +109,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await next.getByRole('button',{name:'Dismiss handoff notification'}).click()
   panel=await open(next)
   assert.equal(await panel.evaluate(el=>getComputedStyle(el).animationName),'none')
-  assert.equal(await panel.getByText('Sunshine Classroom · North',{exact:true}).isVisible(),true)
+  assert.equal(await panel.getByRole('heading',{name:'Sunshine Classroom · North',exact:true}).isVisible(),true)
   await panel.getByRole('link',{name:'Open tasks'}).click()
   await next.waitForURL(/\/tasks\?queue=attention/)
   await next.evaluate(()=>window.dispatchEvent(new Event('focus')))

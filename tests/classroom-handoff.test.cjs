@@ -128,3 +128,29 @@ test('classroom handoff receipts preserve exact publish and acknowledgment, inde
   await assert.rejects(ack(receiver,first),{code:'42501'})
  } finally{await db.close()}
 })
+
+test('existing isolated demo retention reaps a handoff-bearing tenant without touching other guest or non-guest records',async()=>{
+ const {createClinicalDatabase}=require('./helpers/clinical-access-db.cjs')
+ const db=await createClinicalDatabase()
+ const demo=name=>fs.readFileSync(path.join(__dirname,'../supabase/demo',name),'utf8').replace(/\r\n/g,'\n')
+ try{
+  await db.exec('RESET ROLE')
+  for(const name of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261130043000_free_classroom_plan.sql','20261209052700_branches_are_groups.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql'])await db.exec(read(name))
+  // The schema-only app baseline intentionally mocks Auth; model the native
+  // Supabase user->session cascade that demo retention relies on. No production data.
+  await db.exec("ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_app_meta_data jsonb,ADD COLUMN IF NOT EXISTS aud text,ADD COLUMN IF NOT EXISTS role text; ALTER TABLE auth.sessions ADD COLUMN IF NOT EXISTS updated_at timestamptz; ALTER TABLE auth.sessions ADD CONSTRAINT fixture_auth_session_user FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;")
+  await db.exec(demo('guest-workspaces.sql'))
+  await db.exec(demo('guest-retention.sql').replace("    'rejoyce_security.classroom_handoffs'::regclass,\n",""))
+  await db.exec(demo('guest-roles.sql'))
+  // Real upgrade order: a running demo has the old exact cleanup definition.
+  await db.exec(read(migration))
+  const before=(await db.query('SELECT id FROM public.organizations ORDER BY id')).rows
+  await db.exec('BEGIN')
+  // This repository preflight is explicitly rollback-only, so deferred
+  // scheduling constraint triggers are not committed after purging fixtures.
+  await db.exec(demo('tests/guest-retention-preflight.sql'))
+  const after=(await db.query('SELECT id FROM public.organizations ORDER BY id')).rows
+  assert.ok(before.every(row=>after.some(other=>other.id===row.id)),'existing non-guest organizations survive cleanup')
+  await db.exec('ROLLBACK')
+ }finally{await db.close()}
+})
