@@ -57,6 +57,33 @@ test('owner-only manual coverage: immutable site/room revisions, explicit zero a
   await assert.rejects(db.query('UPDATE rejoyce_security.coverage_observation_versions SET children_count=99'),{code:'42501'})
   await assert.rejects(db.query('DELETE FROM rejoyce_security.coverage_room_versions'),{code:'42501'})
   assert.equal(await value('SELECT count(*)::int value FROM rejoyce_security.attendance_visits'),0)
+  // Existing ordinary management paths are unchanged after room linkage.
+  await actor(db)
+  const inactiveClass=await value("SELECT public.save_activity_class($1,1,'Sunshine',$2,$3,$4,false) value",[classId,ids.north,[ids.client],[ids.staff]])
+  assert.equal(inactiveClass.version,2)
+  b=await board(room);assert.equal(b.rooms[0].mapping_active,false)
+  await assert.rejects(save('observation',randomUUID(),0,{...capture,roomVersion:2,siteVersion:2}),{code:'40001'})
+  const reactivatedClass=await value("SELECT public.save_activity_class($1,2,'Sunshine renamed',$2,$3,$4,true) value",[classId,ids.north,[ids.client],[ids.staff]])
+  assert.equal(reactivatedClass.version,3)
+  await db.query('UPDATE public.organization_locations SET active=false WHERE id=$1',[ids.north])
+  assert.equal((await board(room)).rooms[0].mapping_active,false)
+  await assert.rejects(save('observation',randomUUID(),0,{...capture,roomVersion:2,siteVersion:2}),{code:'40001'})
+  await db.query('UPDATE public.organization_locations SET active=true WHERE id=$1',[ids.north])
+  assert.equal((await board(room)).rooms[0].mapping_active,true)
+  const unreferenced=randomUUID()
+  await db.query('INSERT INTO public.organization_locations(id,organization_id,name) VALUES($1,$2,$3)',[unreferenced,ids.org,'Unreferenced branch'])
+  assert.equal((await db.query('DELETE FROM public.organization_locations WHERE id=$1 RETURNING id',[unreferenced])).rows[0].id,unreferenced)
+  await db.exec('RESET ROLE')
+  // Isolate coverage's own FK using a fresh branch without pre-existing class,
+  // roster or attendance relationships. Unreferenced deletion above still works.
+  const coverageOnlyBranch=randomUUID(),unlinkedRoom=randomUUID()
+  await db.query('INSERT INTO public.organization_locations(id,organization_id,name) VALUES($1,$2,$3)',[coverageOnlyBranch,ids.org,'Coverage-only branch'])
+  await actor(db)
+  await save('room',unlinkedRoom,0,{...mapping,label:'Unlinked room',siteVersion:2,branch:coverageOnlyBranch,class:null})
+  await assert.rejects(db.query('DELETE FROM public.organization_locations WHERE id=$1',[coverageOnlyBranch]),{code:'23503'})
+  await db.query('UPDATE public.organization_locations SET active=false WHERE id=$1',[coverageOnlyBranch])
+  assert.equal((await board()).rooms.find(r=>r.id===unlinkedRoom).mapping_active,false)
+  await db.exec('RESET ROLE')
   // Distinct UTC instants during the repeated fall-back hour remain separate
   // in history, and the organization timezone change cannot recast them.
   const fallA=randomUUID(),fallB=randomUUID()
