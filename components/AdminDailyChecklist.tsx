@@ -66,6 +66,7 @@ function canAutoOpen() {
 function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }: EntryProps & {
   organizationId: string; userId: string; owner: boolean; dashboard: boolean
 }) {
+  const { data: caps } = useEffectiveCapabilities()
   const title = useId()
   const panelId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -175,7 +176,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
   return <>
     {dashboard && available && <button ref={shortcut} type="button" aria-haspopup="dialog" aria-controls={panelId}
       aria-label="Today’s checklist" title="Today’s checklist"
-      className={`${styles.entry} inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 min-[440px]:w-auto min-[440px]:px-3`}
+      className={`${styles.entry} ${caps?.handoffs ? "hidden min-[440px]:inline-flex" : "inline-flex"} size-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 min-[440px]:w-auto min-[440px]:px-3`}
       onClick={() => openFrom("shortcut")}>
       <ClipboardCheck size={18} aria-hidden="true" />
       <span className="hidden min-[440px]:inline sm:hidden">Checklist</span>

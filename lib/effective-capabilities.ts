@@ -3,6 +3,7 @@ export type EffectiveCapabilities = Record<CapabilityKey, boolean> & {
   userId: string; organizationId: string; canWrite: boolean; owner: boolean; clinical: boolean
   reportingTimezone: string | null; reportingToday: string | null
   adminDailySummary?: boolean
+  handoffs?: boolean
 }
 /** Reject incomplete/legacy payloads; never infer grants from a role or vocabulary. */
 export function normalizeCapabilities(value: unknown): EffectiveCapabilities | null {
@@ -19,6 +20,7 @@ export function normalizeCapabilities(value: unknown): EffectiveCapabilities | n
     clinical: source.clinical === true,
     meals: source.meals === true,
     adminDailySummary: source.adminDailySummary === true,
+    handoffs: source.handoffs === true,
     people: source.clients === true || source.users === true || source.sessions === true,
     attendance: Object.hasOwn(source, "attendance") && source.attendance === true } as EffectiveCapabilities
 }
