@@ -79,7 +79,7 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   let panel=await open(owner)
   await panel.getByRole('button',{name:'Run handoff report'}).click()
   await panel.getByText(/Page 1 · 100 receipts/).waitFor()
-  await panel.getByText('Acknowledged receipt',{exact:true}).waitFor()
+  await panel.getByRole('table').getByText('Acknowledged receipt',{exact:true}).waitFor()
   const downloaded=owner.waitForEvent('download')
   await panel.getByRole('button',{name:'Export this page as CSV'}).click()
   const csv=fs.readFileSync(await (await downloaded).path(),'utf8')
@@ -91,10 +91,13 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   await panel.getByLabel('Original classroom').selectOption(classroom)
   await panel.getByRole('button',{name:'Run handoff report'}).click()
   await panel.getByText(/Page 1 · 100 receipts/).waitFor()
+  await owner.emulateMedia({reducedMotion:'reduce'})
   for(const width of [320,390,1280]){
    await owner.setViewportSize({width,height:850})
    assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'report fits '+width)
+   if(width<768){const cards=panel.getByRole('list',{name:'Mobile handoff receipt cards'});assert.ok(await cards.isVisible());assert.ok(await cards.getByText('Acknowledged receipt',{exact:true}).isVisible(),'mobile receipt status is visible without horizontal scroll');assert.ok(await cards.getByText('Acknowledged',{exact:true}).isVisible());assert.ok(await cards.getByText('Published',{exact:true}).first().isVisible())} 
   }
+  await panel.getByRole('button',{name:'Run handoff report'}).focus();await owner.keyboard.press('Tab');assert.equal(await panel.getByRole('button',{name:'Export this page as CSV'}).evaluate(el=>document.activeElement===el),true,'export is keyboard reachable')
   panel=await open(admin)
   await panel.getByRole('button',{name:'Run handoff report'}).click()
   await panel.getByText(/Page 1 · 100 receipts/).waitFor()
