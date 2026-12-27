@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 
 import { usePortal } from "@/components/PortalProvider"
@@ -349,11 +351,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
               Organization Management
             </p>
 
-            <h1 className="rj-heading-1 mt-1">
-              People
-            </h1><PlanLimitsNotice />
-
-            <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">{t("Manage clients and the team members who deliver their services.")}</p>
+            <div className="mt-1 flex items-center gap-1"><h1 className="rj-heading-1">People</h1><ContextTooltip label="About People">Child profiles and staff accounts.</ContextTooltip></div><PlanLimitsNotice />
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -448,7 +446,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
           <section className="rj-card p-6">
             <h2 className="rj-heading-2">{t("Create Client")}</h2>
 
-            <p className="rj-caption mt-2">{t("Targets and behavior definitions can be configured after the profile is created.")}</p>
+            <ContextTooltip label="About profile setup">Goals and behavior definitions are added after profile creation.</ContextTooltip>
 
             <SubscriptionWriteControls><form
               onSubmit={createClient}
@@ -710,7 +708,7 @@ function TabButton({
       <Icon size={20} />
       {label}
       <span className="flex basis-full items-center justify-center gap-2 text-xs sm:basis-auto">
-        <span className="rounded-full bg-white px-2 py-0.5" title="Total matching this view">{count} total</span>
+        <span className="rounded-full bg-white px-2 py-0.5">{count} total</span>
         <span className="font-normal">{activeCount} active</span>
       </span>
     </button>

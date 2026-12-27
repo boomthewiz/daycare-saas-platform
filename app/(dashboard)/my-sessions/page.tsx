@@ -1,5 +1,7 @@
 "use client"
 
+import { ContextTooltip } from "@/components/ContextHelp"
+
 import { useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { civilDate, zonedLabel } from "@/lib/scheduling-timezone"
@@ -347,12 +349,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
                     Care Workspace
                   </span>
 
-                  <h1 className="rj-heading-1 mt-4">{t("My Sessions")}</h1>
-
-                  <p className="rj-body mt-2 text-[var(--rj-text-secondary)]">
-                    See what is next and continue active
-                    documentation.
-                  </p>
+                  <div className="mt-4 flex items-center gap-1"><h1 className="rj-heading-1">{t("My Sessions")}</h1><ContextTooltip label="About My Sessions">Upcoming work and active documentation.</ContextTooltip></div>
                 </div>
 
                 <button
@@ -616,13 +613,7 @@ function SessionSection({
   return (
     <section>
       <div className="mb-3">
-        <p className="rj-label">
-          {description}
-        </p>
-
-        <h2 className="rj-heading-2 mt-1">
-          {title}
-        </h2>
+        <div className="flex items-center gap-1"><h2 className="rj-heading-2">{title}</h2><ContextTooltip label={`About ${title}`}>{description}</ContextTooltip></div>
       </div>
 
       {sessions.length === 0 ? (
@@ -761,13 +752,7 @@ function MobileStatCard({
         {value}
       </p>
 
-      <p className="mt-1 font-bold">
-        {label}
-      </p>
-
-      <p className="rj-caption mt-1">
-        {description}
-      </p>
+      <div className="mt-1 flex items-center gap-1"><p className="font-bold">{label}</p><ContextTooltip label={`About ${label}`}>{description}</ContextTooltip></div>
     </article>
   )
 }

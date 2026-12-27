@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -56,7 +58,7 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
     {activity && <><h2 className="rj-heading-2">{activity.child_name}</h2><p>{activity.group_activity ? "Assigned staff" : "Assigned team member"}: {activity.provider_name || "Assigned staff"}</p><p>Activity scheduled · {activity.session_type.replaceAll("_", " ")} · {activity.status.replaceAll("_", " ")}</p>
       <p>{zonedLabel(activity.scheduled_start,scheduleClock.timezone)} – {zonedLabel(activity.scheduled_end,scheduleClock.timezone)} · {activity.location || "No location"}</p>
       <p>No treatment targets, clinical execution or clinical note required. This schedule does not record attendance or workforce hours.</p>
-      {activity.group_activity && <section className="space-y-3"><p>Class: {activity.class_name} · {activity.children?.length} children</p><h3 className="font-semibold">Activity roster</h3><ul>{activity.children?.map(child=><li key={child.id}>{child.name}</li>)}</ul><p className="text-sm">This roster was reviewed when scheduled. Later class edits do not change it.</p>{caps?.clients && <Link className="underline" href="/classes">View classes</Link>}</section>}
+      {activity.group_activity && <section className="space-y-3"><p>Class: {activity.class_name} · {activity.children?.length} children</p><div className="flex items-center gap-1"><h3 className="font-semibold">Activity roster</h3><ContextTooltip label="About the activity roster">Reviewed at scheduling; later class edits do not change it.</ContextTooltip></div><p className="text-sm">Saved roster · not current class membership</p><ul>{activity.children?.map(child=><li key={child.id}>{child.name}</li>)}</ul>{caps?.clients && <Link className="underline" href="/classes">View classes</Link>}</section>}
       {caps?.sessions && !activity.group_activity && <SessionTags sessionId={sessionId} />}
       {!editing && caps?.sessions && <Link className="rj-button rj-button-secondary" href={activity.group_activity ? `/activity/${sessionId}?edit=1` : `/sessions/${sessionId}/edit`}>Edit activity schedule</Link>}
       {editing && caps?.sessions && <form className="space-y-3" onSubmit={async event => {

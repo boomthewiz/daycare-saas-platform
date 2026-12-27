@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useState, type ChangeEvent } from "react"
 import { useWorkspaceIdentity } from "@/components/WorkspaceIdentity"
@@ -106,13 +107,13 @@ function PhotoEditor({ userId, name, photo }: { userId: string; name: string; ph
       <div className="grid size-20 shrink-0 place-items-center rounded-full bg-[var(--rj-teal-100)] text-xl font-bold" aria-label={draft ? "Photo preview" : undefined}>
         <WorkspaceAvatar fullName={name} photo={draft || photo} />
       </div>
-      <p className="rj-caption">{draft ? "Preview of the photo before you save." : "Your photo appears in the profile button at the top right."}</p>
+      <div className="flex items-center gap-1 rj-caption"><span>{draft ? "Unsaved preview" : "Current photo"}</span><ContextTooltip label="About your profile photo">Appears on the profile button.</ContextTooltip></div>
     </div>
     <label className="block space-y-1 font-semibold">
       <span>{photo ? "Choose a replacement photo" : "Choose a photo"}</span>
       <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif" className="rj-input block file:me-2 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--rj-teal-100)] file:px-2.5 file:py-1.5 file:text-sm file:font-semibold" aria-describedby="profile-photo-help" onChange={event => void choose(event)} disabled={busy !== null} />
     </label>
-    <p id="profile-photo-help" className="rj-caption">Up to 10 MB. ReJoyce crops the photo to a square for the profile circle.</p>
+    <div className="flex items-center gap-1"><p id="profile-photo-help" className="rj-caption">Up to 10 MB.</p><ContextTooltip label="About cropping">Square crop for the profile circle.</ContextTooltip></div>
     <div className="flex flex-wrap gap-2">
       {draft && <button type="button" className="rj-button rj-button-primary rj-button-action" onClick={() => void commit(draft)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save photo"}</button>}
       {draft && <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => { setDraft(""); setError("") }} disabled={busy !== null}>Cancel</button>}

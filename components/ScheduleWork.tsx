@@ -1,5 +1,7 @@
 "use client"
 
+import { ContextTooltip } from "@/components/ContextHelp"
+
 import { deepFocusRepeatEvent, deepFocusTarget } from "@/lib/deep-focus"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { usePortal } from "@/components/PortalProvider"
@@ -893,10 +895,10 @@ const focusFeedback = useRef(false)
               Admin Workspace
             </div>
 
-            <h1 className="rj-heading-1 mt-4">{isABA ? "ABA sessions" : isActivities ? "Classes & activities" : "Schedule"}</h1>
+            <div className="mt-4 flex items-center gap-1"><h1 className="rj-heading-1">{isABA ? "ABA sessions" : isActivities ? "Classes & activities" : "Schedule"}</h1><ContextTooltip label="About scheduling">Uses types, durations and locations from Setup.</ContextTooltip></div>
             {!isActivities && caps?.reviews && caps.clinical && <Link href="/reviews" className="rj-button rj-button-secondary mt-3">Session reviews</Link>}
 
-            <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">{t("Schedule services using the session types, durations, and locations configured in Setup.")}</p>
+
           </div>
 
           <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
@@ -1047,17 +1049,17 @@ const focusFeedback = useRef(false)
   </div>
 )}
           {permissionError && <p role="alert" className="mt-3 text-sm text-red-700">{permissionError}</p>}
-          {!canSchedule && !permissionError && <p className="mt-3 text-sm text-gray-500" title="Ask your account's primary administrator to review your scheduling permissions.">Scheduling requires permission from your primary administrator.</p>}
+          {!canSchedule && !permissionError && <p className="mt-3 text-sm text-[var(--rj-text-secondary)]">Scheduling requires permission from your primary administrator.</p>}
           <fieldset disabled={!canSchedule||!recoveryReady||!!recoveryAttempt} className="contents"><SubscriptionWriteControls><form
             onSubmit={handleCreateSession}
             className="mt-4 space-y-4"
           >
             {accountError && <p role="alert">{accountError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>void refreshAccount()}>Retry business defaults</button></p>}
             <section aria-labelledby="schedule-who-title" className={styles.formGroup}>
-              <h3 id="schedule-who-title" className="text-sm font-bold text-[var(--rj-text-primary)]">Who &amp; what</h3>
+              <div className="flex items-center gap-1"><h3 id="schedule-who-title" className="text-sm font-bold text-[var(--rj-text-primary)]">Who &amp; what</h3><ContextTooltip label="About scheduling choices">Recent choices are suggestions. Add new people in People.</ContextTooltip></div>
             {!isABA && <label className="block">Scheduling workflow<select className="rj-input" disabled={!account || creating} value={!workflowChosen?"":intent==="clinical"?"clinical":groupMode?"group":"individual"} onChange={event=>{setWorkflowChosen(true);setIntent(event.target.value==="clinical"?"clinical":"activity");setGroupMode(event.target.value==="group")}}><option value="" disabled>Choose scheduling type</option><option value="individual">Individual Activity</option><option value="group">Group Activity</option>{!isActivities && caps?.clinical && <option value="clinical">ABA session with preparation</option>}</select></label>}
             {contextChoices.error && <p role="alert">Saved choices unavailable: {contextChoices.error} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>void contextChoices.refresh()}>Retry choices</button></p>}
-            <p className="rj-caption">Search existing people and activity types. Create new children or staff in People; recent choices are suggestions only.</p>
+
 
             {intent==="activity" && groupMode ? <ActivityGroupFields value={group} onChange={setGroup} disabled={creating || !canWrite} initialClass={searchParams.get("class") || ""} /> : <>
             <SearchableChoice label={t("Client")} value={clientId} required options={clients.map(client=>({value:client.id,label:getClientName(client),recent:!!contextChoices.data?.recent.some(recent=>recent.child_id===client.id)}))} onChange={id=>{setClientId(id);const assigned=clients.find(client=>client.id===id)?.assigned_provider_id;if(assigned&&providers.some(provider=>provider.id===assigned))setProviderId(assigned)}} />
@@ -1119,7 +1121,7 @@ const focusFeedback = useRef(false)
             <section aria-labelledby="schedule-where-title" className={styles.formGroup}>
               <h3 id="schedule-where-title" className="text-sm font-bold text-[var(--rj-text-primary)]">Location &amp; details</h3>
             <SearchableChoice savedKind="location" label="Location" value={selectedLocation==="custom"?customLocation:selectedLocation} options={[...new Set([...(selectedLocation==="custom"&&customLocation?[customLocation]:[]),...locationOptions.map(location=>location.name),...sectionSessions.map(session=>session.location).filter((value):value is string=>!!value),...(contextChoices.data?.choices.filter(choice=>choice.kind==="location"&&choice.active!==false).map(choice=>choice.label)||[]),...(contextChoices.data?.recent.map(recent=>recent.location).filter((value):value is string=>!!value)||[])])].map(value=>({value,label:value,recent:!!contextChoices.data?.recent.some(recent=>recent.location===value)}))} onChange={value=>{if(locationOptions.some(location=>location.name===value)){setSelectedLocation(value);setCustomLocation("")}else{setSelectedLocation(value?"custom":"");setCustomLocation(value)}}} createLabel="Create and save location choice" onCreate={async label=>{const result=await supabase.rpc("save_session_choice",{p_kind:"location",p_label:label,p_domain:"shared"});if(result.error)throw new Error(result.error.message);const latest=await contextChoices.refresh([result.data as string]);const saved=latest?.choices.find(choice=>choice.id===result.data);if(!saved)throw new Error("Location saved; reload choices before selecting it.");setSelectedLocation("custom");setCustomLocation(saved.label)}} />
-            <p className="rj-caption">A location is a scheduling label, not an attendance branch or classroom. Times use the organization timezone shown above.</p>
+            <div className="flex items-center gap-1"><p className="rj-caption">Scheduling location · not an attendance branch or classroom</p><ContextTooltip label="About scheduling locations">Times use the organization timezone.</ContextTooltip></div>
             {!(intent==="activity" && groupMode) && <SessionContextChoices context={contextChoices.data} selected={selectedTags} onChange={setSelectedTags} onSaved={contextChoices.refresh} disabled={creating||!canWrite||!canSchedule} />}
 
             </section>
@@ -1309,17 +1311,13 @@ function SessionSummaryCard({
     <article className="rj-card min-w-0 p-2.5 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className={`${styles.summaryLabel} rj-label`}>
-            {label}
-          </p>
+          <div className="flex items-center gap-1"><p className={`${styles.summaryLabel} rj-label`}>{label}</p><ContextTooltip label={`About ${label}`}>{description}</ContextTooltip></div>
 
           <p className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
             {value}
           </p>
 
-          <p className="rj-caption mt-1 sr-only sm:not-sr-only">
-            {description}
-          </p>
+
         </div>
 
         <div

@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -33,8 +35,8 @@ export default function ActivityGroupFields({ value, onChange, disabled, initial
  }, [load])
  const selected = context?.classes.find(item => item.id === value.classId)
  return <section className="space-y-3 rounded-xl border p-4" aria-label="Group activity roster">
-  <h3 className="font-semibold">Class / reusable activity group</h3>
-  <p className="text-sm">Choose a class, then review this activity’s children and staff. Later class changes will not update a saved activity.</p>
+  <div className="flex items-center gap-1"><h3 className="font-semibold">Class / reusable activity group</h3><ContextTooltip label="About group activity rosters">Suggested staff and children come from the selected class.</ContextTooltip></div>
+  <p className="text-sm">Review children and staff before saving. Saved rosters do not follow later class edits.</p>
   {error && <p role="alert">{error}</p>}
   <div className="flex flex-wrap gap-2"><button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={disabled} onClick={() => void load()}>Reload classes</button><Link href="/classes" className="rj-button rj-button-secondary rj-button-action">Manage classes</Link></div>
   {!context && !error && <p role="status">Loading classes…</p>}

@@ -1,6 +1,6 @@
 "use client"
 
-import ContextHelp from "@/components/ContextHelp"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { Check, ChevronDown, MapPin, Pencil, Plus } from "lucide-react"
 import { usePathname } from "next/navigation"
 import { useEffect, useRef } from "react"
@@ -68,7 +68,7 @@ export default function BranchSelector() {
     <div className="absolute inset-x-2 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-lg sm:right-auto sm:left-0 sm:w-72">
       <div className="flex flex-wrap items-center">
         <p className="px-3 text-xs font-semibold text-slate-600">Client branches</p>
-        <ContextHelp label="What does switching branches do?">This filters views that use branches. It doesn’t move anyone, grant access, or change billing.</ContextHelp>
+        <ContextTooltip label="What does switching branches do?">Filters views only; no moves, access or billing changes.</ContextTooltip>
       </div>
       {checkingAccess || loading ? <p role="status" className="px-3 py-2 text-sm">Checking branches…</p> : !caps || error ?
         <button type="button" className={optionClass} onClick={() => { void refreshAccess(); void reload() }}>Retry loading branches</button> :

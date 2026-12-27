@@ -104,7 +104,10 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await card(teacher,f.shared).getByText('Recorded complete',{exact:true}).waitFor()
   await refresh(owner)
   await personalOwner.getByRole('button',{name:'Verify completion'}).click()
-  await personalOwner.getByText(/^Verified:/).waitFor()
+  const verifiedTime=personalOwner.getByRole('button',{name:'Verified · verification time',exact:true})
+  await verifiedTime.focus();const verificationTip=owner.getByRole('tooltip');await verificationTip.waitFor()
+  assert.match(await verificationTip.innerText(),/\d{1,2}:\d{2}:\d{2}/)
+  await owner.keyboard.press('Escape');await verificationTip.waitFor({state:'hidden'})
   await personalOwner.getByRole('button',{name:'Mark pending'}).click()
   await personalOwner.getByText('Pending',{exact:true}).waitFor()
   // Manager sees a real stale-version rejection and must review fresh data.

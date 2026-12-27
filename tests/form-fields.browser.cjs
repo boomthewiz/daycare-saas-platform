@@ -10,7 +10,7 @@ const caps={userId:id,organizationId:org,clinical:true,clients:true,users:true,s
 assert.ok(['127.0.0.1','localhost'].includes(new URL(base).hostname),'Visual fixture must use a local server')
 const results=[],errors=[],blocked=[],unknown=[]
 fs.mkdirSync('work/form-field-evidence',{recursive:true})
-;(async()=>{const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),headless:true});try{
+;(async()=>{const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true});try{
  let themedChecklist=false;let denyCapabilities=false;let refreshGate=null,releaseRefresh,markWaiting,scheduled=false;const waitingNames=new Set()
  const ctx=await browser.newContext();await ctx.addInitScript(({user,token})=>window.top===window&&localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+36000,token_type:'bearer',user})),{user,token})
  await ctx.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),name=u.pathname.split('/').pop(),single=(req.headers().accept||'').includes('vnd.pgrst.object');
@@ -113,41 +113,68 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
   assert.equal(await dates.first().inputValue(),'2026-10-21T10:00','repeat route focus reopens draft')
  }
  await page.emulateMedia({reducedMotion:'no-preference'})
- // Contextual hints are disclosures, not form actions. Exercise all four at the phone breakpoint.
+ // Contextual hints are non-interactive tooltips, not form actions.
+ // Exercise the header picker and both authenticated routes at 320px.
  await page.setViewportSize({width:320,height:700})
  const help=async (name,copy,openWithKeyboard=false)=>{
   const button=page.getByRole('button',{name,exact:true});await button.waitFor()
-  const id=await button.getAttribute('aria-controls')
-  const panel=page.locator('[id='+JSON.stringify(id)+']')
-  assert.equal(await panel.isVisible(),false)
-  if(openWithKeyboard)await button.press('Enter');else await button.click()
-  await panel.getByText(copy,{exact:false}).waitFor()
-  assert.equal(await button.getAttribute('aria-expanded'),'true')
-  assert.ok(await panel.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth),'help fits a 320px viewport')
+  const id=await button.getAttribute('aria-describedby')
+  assert.ok(id,'help trigger references accessible description')
+  const panel=page.getByRole('tooltip')
+  assert.equal(await panel.count(),0,'help is not visible by default')
+  if(openWithKeyboard)await button.focus();else await button.hover()
+  await panel.waitFor()
+  assert.ok((await panel.innerText()).includes(copy),name+' shows concise intended hint')
+  assert.equal(await panel.getAttribute('id'),id)
+  assert.ok(await panel.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&el.getBoundingClientRect().top>=0&&el.getBoundingClientRect().bottom<=innerHeight),'help fits a 320px viewport')
   await button.press('Escape');await panel.waitFor({state:'hidden'})
   assert.ok(await button.evaluate(el=>el===document.activeElement),'Escape preserves trigger focus')
+  await page.mouse.move(1,1)
  }
  await page.goto(base+'/dashboard')
  const branchPicker=page.locator('summary[aria-label^="Switch branch:"]')
  await page.locator('summary[aria-label="Switch branch: All branches"]').waitFor()
  await branchPicker.click()
- await help('What does switching branches do?','It doesn’t move anyone',true)
+ await help('What does switching branches do?','Filters views only; no moves, access or billing changes.',true)
  assert.ok(await branchPicker.evaluate(el=>el.parentElement.open),'Escape closes help before closing the picker')
  await page.getByRole('button',{name:'Synthetic branch',exact:true}).click()
  assert.equal(await branchPicker.getAttribute('aria-label'),'Switch branch: Synthetic branch')
  await page.goto(base+'/attendance')
- await help('What do attendance statuses mean?','Checkout hasn’t been entered yet.')
+ await help('What do attendance statuses mean?','Open: no checkout.')
  assert.equal(await page.getByRole('checkbox',{name:'All open visits, including older dates'}).isChecked(),true,'help does not change the filter')
  await page.getByText('Administer attendance branch access',{exact:true}).click()
- await help('How does attendance branch access work?','Staff also need attendance permissions')
+ await help('How does attendance branch access work?','Staff also need attendance permissions.')
  await page.goto(base+'/reports')
- await help('What does the CSV export include?','up to 100 rows.')
+ await help('What does the CSV export include?','This filtered page only, up to 100 rows.')
  await page.getByText('Scheduled activity, not attendance',{exact:true}).waitFor()
  const csvHelp=page.getByRole('button',{name:'What does the CSV export include?',exact:true})
  await csvHelp.click()
+ await page.getByRole('tooltip').waitFor()
  await page.getByRole('heading',{level:1,name:'Reports',exact:true}).click()
- assert.equal(await csvHelp.getAttribute('aria-expanded'),'false','clicking outside dismisses help')
- results.push({route:'contextual help',width:320,state:'verified keyboard, dismissal, narrow fit and no form action',passed:true})
+ await page.getByRole('tooltip').waitFor({state:'hidden'})
+ results.push({route:'contextual help',width:320,state:'verified hover, keyboard, dismissal, narrow fit and no form action',passed:true})
+ // Test actual page-specific tooltip triggers across navigation and responsive sizes.
+ for(const [route,name,copy,width] of [
+  ['/setup/preferences','About business preferences','Reusable options for clients, goals and sessions.',1280],
+  ['/setup/appearance','About portal appearance','Personal colors and shared vocabulary.',390],
+  ['/team-management','About People','Child profiles and staff accounts.',390],
+  ['/team-management/import','About people imports','Map columns and preview before confirming.',1280],
+  ['/team-management/invite','About invitations','Secure invitation to finish login setup.',390],
+  ['/setup/care-teams','About staff care groups','Staff selection shortcuts.',1280],
+  ['/setup/roles','About care-team accounts','Frontline care and assigned session documentation.',390],
+  ['/profile','About password sign-in','Backup when email codes are unavailable.',1280]
+ ]){
+  await page.setViewportSize({width,height:800}); await page.goto(base+route)
+  await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+  await help(name,copy,width===1280)
+  if(route==='/setup/preferences'||route==='/team-management'){
+   await page.getByRole('button',{name,exact:true}).hover()
+   await page.getByRole('tooltip').waitFor()
+   await page.screenshot({path:'work/form-field-evidence/tooltip-'+(width===1280?'desktop':'mobile')+'.png'})
+   await page.keyboard.press('Escape')
+  }
+  results.push({route,width,state:'contextual tooltip real entry point',passed:true})
+ }
  // Verify the real signed-in checklist and profile entry against persisted appearance.
  themedChecklist=true
  await page.emulateMedia({reducedMotion:'reduce'})
@@ -186,6 +213,14 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
    const readable=endpoints.every(bg=>contrast(primary,bg)>=4.5&&contrast(secondaryText,bg)>=4.5)
    return body.backgroundColor==='rgba(0, 0, 0, 0)'&&body.backgroundImage.includes(read('backgroundImage','--workspace-glass'))&&body.backdropFilter===read('backdropFilter','--workspace-glass-filter')&&readable&&body.color===read('color','--rj-text-primary')&&getComputedStyle(header).backgroundImage===gradient&&getComputedStyle(card).backgroundColor===read('backgroundColor','--rj-surface-muted')&&getComputedStyle(footer).borderTopColor===read('borderTopColor','--rj-border')&&getComputedStyle(secondary).backgroundColor===read('backgroundColor','--rj-teal-50')&&getComputedStyle(close).backgroundColor===read('backgroundColor','--rj-surface')&&el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&body.animationName==='none'
   }),theme+' checklist uses portal glass, readable text, viewport fit and reduced motion')
+  if(theme==='midnight'||theme==='rejoyce-dark'){
+   const trigger=panel.getByRole('button',{name:'About today’s checklist',exact:true})
+   await trigger.focus();const tip=page.getByRole('tooltip');await tip.waitFor()
+   assert.equal(await tip.innerText(),'Reopen from Profile.')
+   assert.ok(await tip.evaluate(el=>{const style=getComputedStyle(el);const read=color=>color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);const a=read(style.color),b=read(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5}))
+   await page.keyboard.press('Escape');await tip.waitFor({state:'hidden'})
+   assert.ok(await panel.isVisible(),'First Escape dismisses tooltip only')
+  }
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'})
   await page.waitForFunction(()=>document.activeElement===document.querySelector('summary[aria-label="Profile"]'))
   assert.ok(await summary.evaluate(el=>document.activeElement===el),'Profile focus restored')

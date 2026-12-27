@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import SupportAddons from "@/components/SupportAddons"
 import SupportBillingRecovery from "@/components/SupportBillingRecovery"
@@ -47,7 +48,7 @@ export default function SupportPage() {
   <p role="status">{message}</p>
   {organizations.map(org=><article className="rj-card space-y-2 p-5" key={org.id}>
    <h2 className="rj-heading-2">{org.name}</h2><p>{org.id}</p>
-   <dl><dt>Service model</dt><dd>{org.model} (version {org.modelVersion})</dd><dt>ABA configuration</dt><dd>{org.abaEnabled ? "Enabled" : "Disabled"} (version {org.moduleVersion})</dd></dl>
+   <dl><dt>Service model</dt><dd><ContextTooltip label={`${org.model} – service model version`} text={org.model}>{`Version ${org.modelVersion}`}</ContextTooltip></dd><dt>ABA configuration</dt><dd><ContextTooltip label={`${org.abaEnabled ? "Enabled" : "Disabled"} – ABA configuration version`} text={org.abaEnabled ? "Enabled" : "Disabled"}>{`Version ${org.moduleVersion}`}</ContextTooltip></dd></dl>
    <button className="rj-button rj-button-secondary" onClick={()=>{sequence.current++;setQuery(org.id);setOrganizations([]);setAddonOrg("");setMessage("Submit the exact ID to refresh this organization detail.")}}>Select organization detail</button>
    {canManageAddons&&<button className="rj-button rj-button-secondary" onClick={()=>setAddonOrg(org.id)}>Manage ABA add-on for {org.name}</button>}
    {canRecover&&<button className="rj-button rj-button-secondary" onClick={()=>setSelected(org.id)}>Review billing recovery</button>}

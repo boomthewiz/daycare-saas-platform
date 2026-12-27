@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 
 import { usePortal } from "@/components/PortalProvider"
@@ -429,9 +431,7 @@ const handleInvite = async (
             Account Setup
           </span>
 
-          <h1 className="rj-heading-1 mt-4">{t("Invite Team Member")}</h1><PlanLimitsNotice />
-
-          <p className="rj-body mt-3 max-w-2xl text-[var(--rj-text-secondary)]">{t("Create an organization account and send the new team member a secure invitation to finish their login setup.")}</p>
+          <div className="mt-4 flex items-center gap-1"><h1 className="rj-heading-1">{t("Invite Team Member")}</h1><ContextTooltip label="About invitations">Secure invitation to finish login setup.</ContextTooltip></div><PlanLimitsNotice />
         </div>
       </header>
 

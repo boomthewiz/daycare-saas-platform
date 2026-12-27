@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -55,12 +56,11 @@ export default function AttendanceActivation({ revision }: { revision: number })
     return () => { counter.current++; subscription.unsubscribe(); window.removeEventListener("rejoyce:device-state", device) }
   }, [caps?.userId, load, revision])
   return <section id="attendance-activation" aria-label="Attendance activation checklist" className="rj-card space-y-3 p-5" aria-busy={busy}>
-    <h2 className="rj-heading-2">Attendance activation checklist</h2>
-    <p>Configuration for recording a new branch visit. Viewing this checklist changes no settings, grants or visits.</p>
+    <div className="flex flex-wrap items-center gap-1"><h2 className="rj-heading-2">Attendance activation checklist</h2><ContextTooltip label="About attendance activation">Read-only readiness check; changes nothing.</ContextTooltip></div>
     <button className="rj-button rj-button-secondary" disabled={busy} onClick={() => void load(true)}>Refresh readiness</button>
     {busy && <p role="status">Verifying configuration…</p>}{error && <p role="alert">Readiness unverified: {error} Retry after unlocking or reviewing access.</p>}
     {data && data.organizationId === caps?.organizationId && data.actorId === caps?.userId && <>
-      {data.admin && <><p>Owner configuration: {data.ownerReady ? "Ready for an active owner to record visits" : "Not ready for new visits"}. An owner-only organization does not need additional staff.</p><p>Organization-wide rollout is not certified here. Review each intended recorder and each operating branch separately; a ready owner does not establish staff readiness.</p>
+      {data.admin && <><p>Owner configuration: {data.ownerReady ? "Ready for an active owner to record visits" : "Not ready for new visits"}.</p><div className="flex items-center gap-1"><p>Review readiness per recorder and branch; not a rollout certification.</p><ContextTooltip label="About owner readiness">Owner-only organizations need no additional staff.</ContextTooltip></div>
         <label className="block">Recorder to check<select className="rj-input" value={selected} onChange={event => { generation.current++; verified.current = null; setData(null); setSelected(event.target.value) }}><option value="">My account</option>{data.staff.map(user => <option key={user.id} value={user.id}>{user.name || user.id}</option>)}</select></label></>}
       <p role="status"><strong>{data.userId === data.actorId ? "My recorder readiness" : `Selected recorder: ${data.name}`} — {data.ready ? "Ready for new visits in at least one eligible branch" : "Not ready for new visits"}</strong></p>
       <ul className="list-disc space-y-2 pl-5">
@@ -72,7 +72,7 @@ export default function AttendanceActivation({ revision }: { revision: number })
       </ul>
       {!data.branches.length && <p>No dedicated attendance branches available for this recorder.</p>}
       <ul className="space-y-1">{data.branches.map(branch => <li key={branch.id}>{branch.name}: {branch.active ? "active" : "inactive"}; {branch.assigned ? "authorized branch" : "attendance assignment missing"}; {branch.hasChild ? "active child membership available" : "active child membership missing"}.</li>)}</ul>
-      <p className="text-sm">Readiness is configuration, not proof of an unlocked staff device or a recorded visit. The server rechecks current authority, device lock, subscription, branch and child when recording.</p>
+      <p className="text-sm">Readiness ≠ unlocked device or recorded visit. Access is rechecked on save.</p>
     </>}
   </section>
 }

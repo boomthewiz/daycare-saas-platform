@@ -79,6 +79,12 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   let panel=await open(owner)
   await panel.getByRole('button',{name:'Run handoff report'}).click()
   await panel.getByText(/Page 1 · 100 receipts/).waitFor()
+  const generated=panel.getByRole('button',{name:'Generated: receipt report generation time',exact:true})
+  const generatedTip=owner.getByRole('tooltip')
+  await generated.hover();await generatedTip.waitFor();assert.match(await generatedTip.innerText(),/UTC$/)
+  assert.ok(await generated.evaluate(el=>getComputedStyle(el).textDecorationStyle==='dotted'),'generated metadata uses dotted text')
+  await generated.press('Escape');await generatedTip.waitFor({state:'hidden'})
+
   await panel.getByRole('table').getByText('Acknowledged receipt',{exact:true}).waitFor()
   const downloaded=owner.waitForEvent('download')
   await panel.getByRole('button',{name:'Export this page as CSV'}).click()

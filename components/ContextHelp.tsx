@@ -52,7 +52,7 @@ export function ContextTooltip({ label, children, text, symbol }: { label: strin
   const dismiss = useCallback(() => { clearTimer(); pinned.current = false; hoverTip.current = false; setOpen(false) }, [clearTimer])
   const reveal = (button: HTMLButtonElement) => {
     clearTimer()
-    setTarget(button.closest<HTMLElement>("dialog") || button.closest<HTMLElement>(".rj-portal") || document.body)
+    setTarget(button.closest<HTMLElement>("dialog") || button.closest<HTMLElement>("details") || button.closest<HTMLElement>(".rj-portal") || document.body)
     // A focused trigger and a different hovered trigger should not stack tips.
     document.dispatchEvent(new CustomEvent("rejoyce:context-tooltip-open", { detail: id }))
     setOpen(true)

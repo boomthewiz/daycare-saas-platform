@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useState } from "react"
 import Link from "next/link"
@@ -32,7 +33,7 @@ export default function ProfilePasswordSettings() {
   }
   return <section className="rj-card space-y-4 p-4 sm:p-6" aria-labelledby="password-heading">
     <h2 id="password-heading" className="text-2xl font-bold">Set or change password</h2>
-    <p className="text-slate-600">Add a backup for signing in when email codes are unavailable. Your password is separate from your four-digit device PIN.</p>
+    <div className="flex items-center gap-1"><p className="text-sm">Password is separate from your device PIN.</p><ContextTooltip label="About password sign-in">Backup when email codes are unavailable.</ContextTooltip></div>
     <p className="text-sm text-slate-500">Requires a sign-in within the last 10 minutes. Use a unique password of at least 12 characters; a password manager can help.</p>
     <form onSubmit={save} className="space-y-4">
       <div><label htmlFor="account-password" className="rj-label">New password</label><input id="account-password" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={e => { setPassword(e.target.value); setSaved(false) }} disabled={busy} className="mt-2 w-full rounded-xl border p-3" /></div>

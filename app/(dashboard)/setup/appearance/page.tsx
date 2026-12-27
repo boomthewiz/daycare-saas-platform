@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -48,8 +49,7 @@ export default function AppearancePage() {
   if (loading) return <p role="status">Loading portal presets…</p>
   return <div className="mx-auto max-w-5xl space-y-6">
     <Link href="/setup" className="underline">Back to Setup</Link>
-    <header className="rj-workspace-banner"><h1 className="rj-heading-1">Portal appearance and vocabulary</h1></header>
-    <p>Customize your workspace colors, or manage shared business vocabulary.</p>
+    <header className="rj-workspace-banner"><div className="flex items-center gap-1"><h1 className="rj-heading-1">Portal appearance and vocabulary</h1><ContextTooltip label="About portal appearance">Personal colors and shared vocabulary.</ContextTooltip></div></header>
     {(error || access.error) && <p role="alert" className="rounded-xl bg-red-50 p-3">{error || access.error}</p>}
     {message && <p role="status">{message}</p>}
     {!allowed && <p>Manage clients or Manage sessions permission is required to save business vocabulary.</p>}
@@ -62,7 +62,7 @@ export default function AppearancePage() {
             <option value="" disabled>Choose a preset</option>{vocabularyPresets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </select>
         </label>
-        <p className="text-sm">Applying a vocabulary preset replaces the terms in this preview. You can customize them before saving. Roles and permissions keep their existing meanings.</p>
+        <p className="text-sm">Presets replace preview terms only. Permissions stay unchanged.</p>
         {(["client", "frontline", "session", "target"] as const).map((group, index) => <fieldset key={group} className="grid grid-cols-2 gap-3"><legend className="mb-1 font-semibold">{["People receiving services", "People delivering services", "Scheduled services", "Goals and targets"][index]}</legend>
           {(["singular", "plural"] as const).map(number => { const key = `${group}_${number}` as keyof PortalTerms; return <label key={key} className="block text-sm">{number === "singular" ? "Singular" : "Plural"}<input className="rj-input mt-1 w-full" maxLength={60} value={terms[key]} onChange={event => { setTerms(current => ({ ...current, [key]: event.target.value })); setMessage("") }} /></label> })}
         </fieldset>)}

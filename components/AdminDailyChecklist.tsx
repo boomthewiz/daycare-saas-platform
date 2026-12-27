@@ -1,4 +1,6 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
+import { tooltipTimestamp } from "@/lib/context-tooltip-time"
 
 import { ClipboardCheck, X } from "lucide-react"
 import ProfileDisclosure, { type ProfileDisclosureHandle } from "@/components/ProfileDisclosure"
@@ -197,9 +199,8 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
       }}>
       <header className={`${styles.banner} rj-workspace-wash`}>
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--rj-text-secondary)]">Updates</p>
-          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2 text-[var(--rj-text-primary)]">Today’s checklist</h2>
-          {data?.date && !busy && <p className="mt-1 text-sm break-words text-[var(--rj-text-secondary)]">{data.date} · {data.timezone}</p>}
+          <div className="flex flex-wrap items-center gap-1"><h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2 text-[var(--rj-text-primary)]">Today’s checklist</h2><ContextTooltip label="About today’s checklist">Reopen from Profile.</ContextTooltip></div>
+          {data?.date && !busy && <p className="mt-1 text-sm break-words text-[var(--rj-text-secondary)]"><ContextTooltip text={data.date} label={data.date+" · checklist timezone"}>{data.timezone || "Timezone not configured"}</ContextTooltip></p>}
         </div>
         <button type="button" aria-label="Close checklist" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2`}
           onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
@@ -214,7 +215,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
           <ul className="space-y-3">
             {data.attendance && <li className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
               <h3 className="font-semibold">Review today’s attendance</h3>
-              <p className="text-sm">{data.attendance.reviewedAt ? "You acknowledged a review today. Check back as attendance changes." : "Personal reminder. Review check-ins and check-outs as they change throughout the day."}</p>
+              <p className="text-sm">{data.attendance.reviewedAt ? <><ContextTooltip text="You acknowledged a review today" label="You acknowledged a review today · time">{tooltipTimestamp(data.attendance.reviewedAt,data.timezone)}</ContextTooltip>. Review as records change.</> : "Review check-ins and check-outs. Personal reminder only."}</p>
               <div className="flex flex-wrap gap-2">
                 <DeepFocusLink href="/attendance" focus="attendance-filters" className="rj-button rj-button-secondary" onNavigate={closeForNavigation}>Open attendance</DeepFocusLink>
                 {!data.attendance.reviewedAt && <button type="button" className="rj-button rj-button-secondary"
@@ -236,8 +237,7 @@ function ChecklistControl({ organizationId, userId, owner, dashboard, fullName }
             </li>}
           </ul>)}
       </div>
-      <footer className={styles.footer}>
-        <p className="text-xs text-[var(--rj-text-secondary)]">Reopen anytime from Profile.</p>
+      <footer className={`${styles.footer} justify-end`}>
         <button type="button" className="rj-button rj-button-primary rounded-full" onClick={() => dialog.current?.close()}>Close</button>
       </footer>
     </dialog>

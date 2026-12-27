@@ -1,5 +1,7 @@
 "use client"
 
+import { ContextTooltip } from "@/components/ContextHelp"
+
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { useClinicalProgramAccess } from "@/lib/use-clinical-program-access"
 import ChildActivityGroups from "@/components/ChildActivityGroups"
@@ -1146,13 +1148,7 @@ export default function ClientDetailPage() {
               />
             </div>
 
-            <h1 className="rj-heading-1 mt-4">
-              {displayName}
-            </h1>
-
-            <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">
-              {canReadProgram ? "Manage profile details, goals, behavior tracking, and scheduled services." : "Review profile details, Classes, Activities and current branches."}
-            </p>
+            <div className="mt-4 flex items-center gap-1"><h1 className="rj-heading-1">{displayName}</h1><ContextTooltip label="About this profile">{canReadProgram ? "Profile, goals, behavior tracking and schedule." : "Profile, classes, activities and branches."}</ContextTooltip></div>
 
             <p className="rj-caption mt-2">
               Primary worker:{" "}
@@ -1450,11 +1446,7 @@ export default function ClientDetailPage() {
               <div>
                 <p className="rj-label">{t("Session Tracking")}</p>
 
-                <h2 className="rj-heading-2 mt-1">
-                  Behavior Definitions
-                </h2>
-
-                <p className="rj-caption mt-2">{t("Active behaviors appear as quick actions in the frontline session workspace.")}</p>
+                <div className="mt-1 flex items-center gap-1"><h2 className="rj-heading-2">Behavior Definitions</h2><ContextTooltip label="About behavior definitions">Active behaviors become session quick actions.</ContextTooltip></div>
               </div>
 
               <SubscriptionWriteControls><button
@@ -2286,9 +2278,7 @@ function SessionsTab({
             Service History
           </p>
 
-          <h2 className="rj-heading-2 mt-1">{t("Client Sessions")}</h2>
-
-          <p className="rj-caption mt-2">{t("Upcoming and completed services for this client.")}</p>
+          <div className="mt-1 flex items-center gap-1"><h2 className="rj-heading-2">{t("Client Sessions")}</h2><ContextTooltip label="About client sessions">Upcoming and completed services.</ContextTooltip></div>
         </div>
 
         <SubscriptionWriteControls><DeepFocusLink focus="schedule-form"

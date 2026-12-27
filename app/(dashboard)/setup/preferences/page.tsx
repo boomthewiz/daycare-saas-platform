@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import SchedulingTimezoneSettings from "@/components/SchedulingTimezoneSettings"
 import ServiceModelSettings from "@/components/ServiceModelSettings"
@@ -818,15 +819,10 @@ function PreferencesContent({ initialTab, branchRequest }: { initialTab: Operati
               Organization Setup
             </span>
 
-            <h1 className="rj-heading-1 mt-4">
-              Business, branches & sessions
-            </h1>
-
-            <p className="rj-body mt-3 text-[var(--rj-text-secondary)]">
-              Customize the reusable options that
-              administrators use when creating clients,
-              goals, and sessions.
-            </p>
+            <div className="mt-4 flex items-center gap-1">
+              <h1 className="rj-heading-1">Business, branches &amp; sessions</h1>
+              <ContextTooltip label="About business preferences">Reusable options for clients, goals and sessions.</ContextTooltip>
+            </div>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -1393,9 +1389,7 @@ function TerminologyForm({
         </div>
 
         <div>
-          <p className="rj-label">
-            Organization Language
-          </p>
+          <p className="rj-label">Organization Language</p>
 
           <h2 className="rj-heading-2 mt-1">
             Customize Terminology
@@ -1404,10 +1398,7 @@ function TerminologyForm({
       </div>
 
       <p className="rj-body mt-4 max-w-3xl text-[var(--rj-text-secondary)]">
-        Choose the words that feel natural for your
-        organization. A school might use “Student,” while
-        another organization may use “Client,” “Resident,”
-        or “Child.”
+        Customize singular and plural labels; permissions stay unchanged.
       </p>
 
       <SubscriptionWriteControls><form
@@ -1785,13 +1776,13 @@ function getTabDescription(
 ): string {
   switch (tab) {
     case "session-types":
-      return "Define the types of services your organization schedules and their default durations."
+      return "Service types and default durations."
 
     case "locations":
-      return "Add the branches your company operates. Clients can attend more than one branch."
+      return "Clients may belong to multiple branches."
 
     case "target-categories":
-      return "Organize client targets into clear program or goal categories."
+      return "Group program and goal targets."
   }
 }
 
