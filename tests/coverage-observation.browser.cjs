@@ -3,6 +3,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),assert=req
 const {randomUUID}=require('node:crypto')
 const {createClinicalDatabase,ids,actor}=require('./helpers/clinical-access-db.cjs')
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
+const timeOnly=/^[A-Za-z]{3} \d{1,2}, \d{4}, \d{1,2}:\d{2}:\d{2} [AP]M (?:CST|CDT|UTC|GMT[+-]?\d*(?::\d{2})?)$/
 const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20261227061208_classroom_handoff_report.sql','20261227070336_coverage_observation_foundation.sql','20261227131537_coverage_assigned_roster_read.sql']
 const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_version','p_site_version','p_class','p_kind'],coverage_workspace:['p_org','p_user','p_room','p_page'],coverage_save:['p_org','p_user','p_op','p_kind','p_id','p_expected','p_payload'],classroom_handoff_report:['p_org','p_user','p_from','p_to','p_branch','p_class','p_page'],effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_owner:['p_task','p_user','p_expected'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],classroom_handoff_workspace:['p_org','p_user','p_options'],publish_classroom_handoff:['p_org','p_user','p_id','p_class','p_recipient','p_cues'],acknowledge_classroom_handoff:['p_org','p_user','p_id','p_published_at']}
 ;(async()=>{
@@ -98,13 +99,13 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.equal(await tooltip.count(),0,'Supplementary help is not shown by default')
   assert.ok(await help.getAttribute('aria-describedby'),'Accessible description linked')
   await help.hover()
-  await tooltip.waitFor();assert.match(await tooltip.innerText(),/Physically count children/)
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/^Count people directly, not rosters\.$/)
   assert.equal(await tooltip.count(),1)
   // Tooltip remains hoverable and dismissible, even when moved off its trigger.
   await tooltip.hover();await page.waitForTimeout(220);assert.equal(await tooltip.count(),1)
   await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   await page.mouse.move(1,1)
-  await help.focus();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Physically count children/)
+  await help.focus();await tooltip.waitFor();assert.match(await tooltip.innerText(),/^Count people directly, not rosters\.$/)
   await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   assert.ok(await help.evaluate(el=>el===document.activeElement),'Keyboard dismissal retains trigger focus')
   await page.getByRole('heading',{name:'Room coverage',exact:true}).click()
@@ -132,7 +133,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.ok(mobileRosterBox&&mobileRosterBox.x>=0&&mobileRosterBox.x+mobileRosterBox.width<=321,'Roster fits 320px viewport')
   const studentInfo=rosterDialog.getByRole('button',{name:'About assigned roster counts',exact:true})
   await studentInfo.focus()
-  await tooltip.waitFor();assert.match(await tooltip.innerText(),/Assignment does not confirm attendance/)
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/^Current class assignments; totals may differ\.$/)
   await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   assert.equal(await rosterDialog.count(),1,'Escape dismisses tooltip, not containing modal')
   await page.keyboard.press('Escape')
@@ -153,7 +154,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.equal(await tooltip.count(),0)
   assert.ok(await recorded.evaluate(el=>getComputedStyle(el).textDecorationStyle==='dotted'),'Contextual metadata uses dotted text')
   await recorded.hover()
-  await tooltip.waitFor();assert.match(await tooltip.innerText(),/America\/Chicago.*Historical observation/)
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),timeOnly)
   const timeBox=await tooltip.boundingBox()
   assert.ok(timeBox&&timeBox.x>=0&&timeBox.y>=0&&timeBox.x+timeBox.width<=321&&timeBox.y+timeBox.height<=851,'Timestamp tooltip is within narrow viewport')
   await page.getByRole('heading',{name:'Room coverage',exact:true}).click()
@@ -168,7 +169,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   await rosterDialog.getByText('Unknown',{exact:true}).waitFor()
   await rosterDialog.getByText('Assigned only · not confirmed supervision or eligibility',{exact:true}).waitFor()
   await rosterDialog.getByRole('button',{name:/Last observed supervising staff count time/}).hover()
-  await tooltip.waitFor();assert.match(await tooltip.innerText(),/historical manual count/)
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),timeOnly)
   await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   assert.equal(await rosterDialog.getByRole('listitem').count(),2)
   assert.equal(await rosterDialog.getByText('Avery Sample',{exact:true}).count(),0)
@@ -206,10 +207,10 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   await form.getByRole('button',{name:'Save record'}).click()
   await card.getByText('Earlier configuration',{exact:true}).waitFor()
   await manage.click();assert.equal(await manage.getAttribute('aria-expanded'),'false')
-  await help.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Eligibility is not verified/)
+  await help.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),/^Count people directly, not rosters\.$/)
   await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   const refreshMetadata=page.getByRole('button',{name:'Last board refresh',exact:true})
-  await refreshMetadata.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Records loaded/)
+  await refreshMetadata.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),timeOnly)
   await page.mouse.move(1,1);await tooltip.waitFor({state:'hidden'})
   // A second fictional physical room lets the board distinguish earlier-day
   // records from the latest room count without fabricating current presence.
@@ -301,7 +302,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
    const mobileTip=mobile.getByRole('tooltip')
    if(fallback)await mobile.evaluate(()=>{const portal=document.querySelector('.rj-portal');portal.setAttribute('data-portal-theme','midnight');portal.setAttribute('data-portal-tone','dark')})
    await touch(mobileRecorded,mobile)
-   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),/Historical observation/)
+   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),timeOnly)
    const touchBox=await mobileTip.boundingBox()
    assert.ok(touchBox&&touchBox.x>=0&&touchBox.y>=0&&touchBox.x+touchBox.width<=321&&touchBox.y+touchBox.height<=851,'Tap tooltip fits viewport')
    if(fallback){
@@ -319,7 +320,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
    const mobileDialog=mobile.getByRole('dialog',{name:'Assigned staff',exact:true})
    await mobileDialog.getByText('Taylor Sample',{exact:true}).waitFor()
    await touch(mobileDialog.getByRole('button',{name:'About assigned roster counts',exact:true}),mobile)
-   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),/Assignment does not confirm direct supervision/)
+   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),/^Current class assignments; totals may differ\.$/)
    const popup=await mobileTip.boundingBox()
    assert.ok(popup&&popup.x>=0&&popup.y>=0&&popup.x+popup.width<=321&&popup.y+popup.height<=851,'Modal tooltip fits viewport including fallback')
    // Outside tap dismisses the popup but does not dismiss parent dialog.
