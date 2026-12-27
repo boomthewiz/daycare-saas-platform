@@ -27,7 +27,10 @@ BEGIN
   SET LOCAL ROLE authenticated;
   PERFORM public.attendance_mutate('check_in',child,branch,p_operation:=gen_random_uuid());
   PERFORM public.create_group_activity(cls,1,'Demo retention test',ARRAY[child],ARRAY[staff],now()+interval '1 day',now()+interval '1 day 1 hour','play',NULL,gen_random_uuid());
-  PERFORM public.publish_classroom_handoff(org,uid,handoff,cls,staff,ARRAY['tasks']);
+  IF to_regprocedure('public.publish_classroom_handoff_with_sources(uuid,uuid,uuid,uuid,uuid,text[],text)') IS NOT NULL THEN
+   EXECUTE 'SELECT public.publish_classroom_handoff_with_sources($1,$2,$3,$4,$5,$6,public.preview_classroom_handoff_sources($1,$2,$4,$5,$6)->>''token'')'
+    USING org,uid,handoff,cls,staff,ARRAY['tasks'];
+  ELSE PERFORM public.publish_classroom_handoff(org,uid,handoff,cls,staff,ARRAY['tasks']); END IF;
   IF has_function_privilege(current_user,'rejoyce_security.cleanup_demo_guest_workspace(uuid)','execute') THEN RAISE EXCEPTION 'Browser may invoke cleanup'; END IF;
   RESET ROLE;
   PERFORM set_config('request.jwt.claims','{}',true);

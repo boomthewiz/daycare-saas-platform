@@ -1,13 +1,14 @@
 "use client"
 import { useSearchParams } from "next/navigation"
-import { deepFocusRepeatEvent, deepFocusTarget, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
+import { deepFocusRepeatEvent, deepFocusTarget, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useQueueMotion } from "@/lib/use-queue-motion"
 import { supabase } from "@/lib/supabase"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
-type Task={id:string;teacher_id:string|null;assignee_name:string|null;title:string;description:string|null;completed:boolean;completed_at:string|null;completed_by_name:string|null;due_at:string|null;client_name:string|null;legacy_reference:boolean;legacy_date_only:boolean}
-type Result={organizationId:string;userId:string;date:string;timezone:string;manager:boolean;canWrite:boolean;rows:Task[];hasMore:boolean;staff:{id:string;name:string|null}[]}
+import { taskWorkflow, taskCommand, taskReceiptMatches, taskTransferReasons, type TaskAction } from "@/lib/task-workflow"
+type Task={id:string;teacher_id:string|null;assignee_name:string|null;title:string;description:string|null;completed:boolean;completed_at:string|null;completed_by_name:string|null;due_at:string|null;client_name:string|null;legacy_reference:boolean;legacy_date_only:boolean;verified_at?:string|null;verified_by_name?:string|null;accountability?:{history?:unknown}}
+type Result={accountabilityAvailable?:boolean;recurrenceAvailable?:boolean;organizationId:string;userId:string;date:string;timezone:string;manager:boolean;canWrite:boolean;rows:Task[];hasMore:boolean;staff:{id:string;name:string|null}[]}
 export default function TasksWorkspace(){
  const params=useSearchParams()
  const [revision,setRevision]=useState(0)
@@ -19,15 +20,17 @@ export default function TasksWorkspace(){
  const initialDate=parseTaskDate(params.get("date"))
  const focus=params.get("focus")
  const requestedTask=focus?.startsWith("task-") ? taskFocusToken(focus.slice(5)) : null
+ const initialPage=workspacePage(params.get("page"))
  const initialQueue=params.get("queue")==="attention" ? "pending" : "all"
- return <TaskList key={JSON.stringify([initialDate,focus,revision,initialQueue])} initialDate={initialDate} requestedTask={requestedTask} initialQueue={initialQueue} />
+ return <TaskList key={JSON.stringify([initialDate,focus,revision,initialQueue,initialPage])} initialDate={initialDate} requestedTask={requestedTask} initialQueue={initialQueue} initialPage={initialPage} />
 }
-function TaskList({initialDate,requestedTask,initialQueue}:{initialDate:string;requestedTask:string|null;initialQueue:"pending"|"all"}){
- const [queue,setQueue]=useState<"all"|"pending"|"complete">(initialQueue)
+function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialDate:string;requestedTask:string|null;initialQueue:"pending"|"all";initialPage:number}){
+ const [queue,setQueue]=useState<"all"|"pending"|"complete"|"closed">(initialQueue)
  const progress=useRef<HTMLParagraphElement>(null)
  const {data:caps}=useEffectiveCapabilities()
- const [date,setDate]=useState(initialDate),[page,setPage]=useState(0),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
- const [assigning,setAssigning]=useState<string|null>(null),[assignee,setAssignee]=useState("")
+ const [date,setDate]=useState(initialDate),[page,setPage]=useState(initialPage),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
+ const [assigning,setAssigning]=useState<string|null>(null),[assignee,setAssignee]=useState(""),[reason,setReason]=useState(""),[notice,setNotice]=useState("")
+ const mutationPending=useRef(false),refreshAfterMutation=useRef(false),operationRetry=useRef<{key:string;operation:string}|null>(null)
  const generation=useRef(0),scope=caps?`${caps.organizationId}:${caps.userId}`:""
  const queueRef=useQueueMotion<HTMLDivElement>(`${scope}:${date}:${data?.date||""}:${page}:${queue}`)
  const load=useCallback(async(keepCurrent=false)=>{
@@ -45,44 +48,86 @@ function TaskList({initialDate,requestedTask,initialQueue}:{initialDate:string;r
  },[scope,date,page,caps?.organizationId,caps?.userId])
  useEffect(()=>{
   const counter=generation;void load()
-  const refresh=()=>{if(!document.hidden)void load()}
+  const refresh=()=>{if(!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load()}}
   const device=(event:Event)=>{if((event as CustomEvent<string>).detail==="unlocked")void load();else{counter.current++;setData(null);setBusy(false)}}
   const {data:{subscription}}=supabase.auth.onAuthStateChange(()=>{counter.current++;setData(null);window.setTimeout(refresh,0)})
-  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:device-state",device)
-  return()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:device-state",device)}
+  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:device-state",device)
+  return()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:device-state",device)}
  },[load])
+ // Mutations are dispatched solely from explicit controls on this current
+ // workspace. A rejected modern command is never retried through a legacy API.
+ async function mutate(task:Task,action:TaskAction) {
+  if(mutationPending.current || !data || data.organizationId!==caps?.organizationId || data.userId!==caps?.userId)return
+  if(action!=="reassign" && queue!=="all" && queueRef.current?.contains(document.activeElement))progress.current?.focus({preventScroll:true})
+  mutationPending.current=true
+  const request=++generation.current;setBusy(true);setError("");setNotice("")
+  try{
+   let operation=taskWorkflow(data,task).contract==="accountability"?crypto.randomUUID():null
+   let command=taskCommand(data,task,action,operation,assignee||null,reason)
+   if(operation){
+    const key=JSON.stringify([scope,command.rpc,Object.fromEntries(Object.entries(command.args).filter(([name])=>name!=="p_operation"))])
+    if(operationRetry.current?.key===key){operation=operationRetry.current.operation;command=taskCommand(data,task,action,operation,assignee||null,reason)}
+    operationRetry.current={key,operation}
+   }
+   const result=await supabase.rpc(command.rpc,command.args)
+   if(request!==generation.current)return
+   if(result.error || !taskReceiptMatches(command,result.data))throw new Error(result.error?.message||"The task save could not be confirmed. Reload before continuing.")
+   operationRetry.current=null
+   if(action==="reassign" && command.receipt)setNotice("Assignment saved for this occurrence. The manager action and selected reason code were recorded in its versioned command receipt.")
+   await load(action!=="reassign")
+  }catch(cause){
+   if(request===generation.current){setData(null);setAssigning(null);setError(cause instanceof Error?cause.message:"Task update was not confirmed. Reload before continuing.")}
+  }finally{
+   mutationPending.current=false
+   const refreshQueued=refreshAfterMutation.current;refreshAfterMutation.current=false
+   if(request===generation.current)setBusy(false)
+   else if(refreshQueued)window.dispatchEvent(new Event("rejoyce:task-workspace-refresh"))
+  }
+ }
+ const statusOf=(task:Task)=>taskWorkflow(data,task).status
+ const counts={all:data?.rows.length??0,pending:data?.rows.filter(task=>statusOf(task)==="pending").length??0,complete:data?.rows.filter(task=>statusOf(task)==="complete").length??0,closed:data?.rows.filter(task=>statusOf(task)==="closed").length??0,unknown:data?.rows.filter(task=>statusOf(task)==="unknown").length??0}
+ const queueOptions=[{id:"all",label:"All tasks",count:counts.all},{id:"pending",label:"Pending tasks",count:counts.pending},{id:"complete",label:"Recorded complete",count:counts.complete},{id:"closed",label:"Closed without completion",count:counts.closed}] as const
  return <div className="mx-auto max-w-4xl space-y-4" data-workspace-ready={data || error ? "/tasks" : undefined}><header className="rj-workspace-banner"><h1 className="rj-heading-1">Tasks</h1>
   <p className="mt-2">Assigned staff see their tasks; authorized child/scheduling managers see organization tasks. This page does not establish daily-care completion or D5 reporting completeness.</p></header>
   <label className="block">Organization-local task date<input className="rj-input" type="date" value={date||data?.date||""} onChange={e=>{setDate(e.target.value);setPage(0)}}/></label>
   <button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void load()}>Refresh tasks</button>
-  {busy&&<p role="status">Loading tasks…</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
+  {busy&&<p role="status">Loading tasks…</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}{error&&<p role="alert">Tasks unverified: {error}. <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void load()}>Retry tasks</button> {caps?.sessions&&<Link className="underline" href="/reports">Review reporting timezone</Link>}</p>}
   {data&&data.organizationId===caps?.organizationId&&data.userId===caps?.userId&&<><h2 {...deepFocusTarget("task-list")} className="rj-heading-2">{data.manager ? "Organization tasks" : "My assigned tasks"}</h2><p>{data.date} · {data.timezone} · {data.manager?"Organization tasks":"My assigned tasks"} · Page {page+1}</p>
-   {requestedTask && date===initialDate && page===0 && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
+   {requestedTask && date===initialDate && page===initialPage && !data.rows.some(task=>taskFocusToken(task.id)===requestedTask) && <p {...deepFocusTarget(requestedTask)} role="status">The linked task is not available on this task view. You can still review the tasks below.</p>}
+   {!data.canWrite&&<p role="status">Editing is currently unavailable. You can review your authorized tasks.</p>}
    {!data.rows.length&&<p>No matching recorded tasks on this page. This does not establish that all care work is complete.</p>}
    <fieldset className="rj-card space-y-2 p-3"><legend className="font-semibold">Task queue (loaded page)</legend>
-    <div className="flex flex-wrap gap-2">{([{id:"all",label:"All tasks",count:data.rows.length},{id:"pending",label:"Pending tasks",count:data.rows.filter(task=>!task.completed).length},{id:"complete",label:"Recorded complete",count:data.rows.filter(task=>task.completed).length}] as const).map(item=><button type="button" className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} aria-pressed={queue===item.id} key={item.id} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}</div>
-    <p ref={progress} tabIndex={-1} role="status" className="text-sm">{data.rows.filter(task=>!task.completed).length} pending · {data.rows.filter(task=>task.completed).length} complete on this page. Other pages may contain additional tasks.</p>
+    <div className="flex flex-wrap gap-2">{queueOptions.filter(item=>item.id!=="closed"||item.count>0||queue==="closed").map(item=><button type="button" className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} aria-pressed={queue===item.id} key={item.id} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}</div>
+    <p ref={progress} tabIndex={-1} role="status" className="text-sm">{counts.pending} pending · {counts.complete} complete on this page{counts.closed>0?` · ${counts.closed} closed without completion`:""}{counts.unknown>0?` · ${counts.unknown} unverified`:""}. Other pages may contain additional tasks.</p>
    </fieldset>
-   {data.rows.length>0 && !data.rows.some(task=>queue==="all" || (queue==="complete" ? task.completed : !task.completed)) && <p>No tasks match this queue on the loaded page.</p>}
-   <div className="space-y-4" ref={queueRef}>{[...data.rows].filter(task=>queue==="all" || (queue==="complete" ? task.completed : !task.completed) || taskFocusToken(task.id)===requestedTask).sort((a,b)=>Number(a.completed)-Number(b.completed)).map(task=><article data-queue-row={task.id} className="rj-card space-y-2 p-4" key={task.id}><h3 {...(taskFocusToken(task.id) ? deepFocusTarget(taskFocusToken(task.id)!) : {})} className="rj-heading-3">{task.title}</h3>{task.description&&<p>{task.description}</p>}{task.client_name&&<p>Client: {task.client_name}</p>}
-    <p>Assigned to: {task.assignee_name||"Unassigned — authorized managers only"}</p>
-    {data.manager&&(assigning===task.id?<div><label className="block">Task assignee<select className="rj-input" value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">Unassigned (managers only)</option>{data.staff.map(user=><option key={user.id} value={user.id}>{user.name||user.id}</option>)}</select></label><button className="rj-button rj-button-secondary" disabled={busy||!data.canWrite} onClick={async()=>{
-      const request=++generation.current;setBusy(true);setError("")
-      try{const result=await supabase.rpc("set_task_owner",{p_task:task.id,p_user:assignee||null,p_expected:task.teacher_id});if(request!==generation.current)return;if(result.error)throw new Error(result.error.message);await load()}
-      catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Assignment was not confirmed")}
-      finally{if(request===generation.current)setBusy(false)}
-    }}>Save task assignment</button> <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>setAssigning(null)}>Cancel assignment</button></div>:<button className="rj-button rj-button-secondary rj-button-action" disabled={busy||!data.canWrite} onClick={()=>{setAssigning(task.id);setAssignee(task.teacher_id||"")}}>Review task assignment</button>)}
+   {data.rows.length>0 && !data.rows.some(task=>queue==="all" || statusOf(task)===queue) && <p>No tasks match this queue on the loaded page.</p>}
+   <div className="space-y-4" ref={queueRef}>{[...data.rows].filter(task=>queue==="all" || statusOf(task)===queue || taskFocusToken(task.id)===requestedTask).sort((a,b)=>Number(statusOf(a)!=="pending")-Number(statusOf(b)!=="pending")).map(task=>{
+    const flow=taskWorkflow(data,task)
+    const history=Array.isArray(task.accountability?.history) ? task.accountability.history.flatMap(value=>{
+      if(!value || typeof value!=="object")return []
+      const event=value as Record<string,unknown>
+      return typeof event.action==="string" && typeof event.actor==="string" && typeof event.recordedAt==="string" && Number.isFinite(Date.parse(event.recordedAt)) ? [{action:event.action,actor:event.actor,recordedAt:event.recordedAt}] : []
+    }).slice(-8):[]
+    return <article data-queue-row={task.id} className="rj-card space-y-2 p-4" key={task.id}><h3 {...(taskFocusToken(task.id) ? deepFocusTarget(taskFocusToken(task.id)!) : {})} className="rj-heading-3">{task.title}</h3>{task.description&&<p>{task.description}</p>}{task.client_name&&<p>Client: {task.client_name}</p>}
+    <p>{flow.assignment==="group"?"Assigned to: Shared classroom task":`Assigned to: ${task.assignee_name||"Unassigned — authorized managers only"}`}</p>
+    {data.manager&&flow.canTransfer&&(assigning===task.id?<div className="space-y-2">
+      <label className="block">Task assignee<select className="rj-input" value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">{flow.contract==="legacy"?"Unassigned (managers only)":"Choose incoming staff"}</option>{data.staff.map(user=><option key={user.id} value={user.id}>{user.name||user.id}</option>)}</select></label>
+      {flow.contract==="accountability"&&<><label className="block">Operational reason<select className="rj-input" value={reason} onChange={event=>setReason(event.target.value)}><option value="">Choose a reason</option>{taskTransferReasons.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label><p className="text-sm">This changes the pending individual assignment for this occurrence only. It does not change a recurring series or mark work complete. The reason code is saved with the command receipt.</p></>}
+      <div className="flex flex-wrap gap-2"><button type="button" className="rj-button rj-button-secondary" disabled={busy||!data.canWrite||(assignee||null)===task.teacher_id||(flow.contract==="accountability"&&(!assignee||!reason))} onClick={()=>void mutate(task,"reassign")}>Save task assignment</button><button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>setAssigning(null)}>Cancel assignment</button></div>
+    </div>:<button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={busy||!data.canWrite} onClick={()=>{setAssigning(task.id);setAssignee(task.teacher_id||"");setReason("");setNotice("")}}>Review task assignment</button>)}
+    {data.manager && flow.status==="pending" && !flow.canTransfer && data.canWrite && flow.contract!=="unknown" && <p className="text-sm">{flow.group || flow.assignment==="group" ? "Classroom transfers need a verified eligible-recipient review. Shared work remains assigned to its classroom." : flow.hasResponses ? "Review recorded responses before transferring this work." : "This task type does not support a verified reassignment here."}</p>}
     {task.legacy_reference&&<p>Legacy child/classroom reference retained; no current client or classroom membership is inferred.</p>}
-    <p>Due: {task.legacy_date_only?"Legacy date-only task; original timezone not recorded":task.due_at?new Date(task.due_at).toLocaleString(undefined,{timeZone:data.timezone}):"No due time"}</p><p>{task.completed?"Recorded complete":"Pending"}</p>
-    {task.completed&&<div className="space-y-1 text-sm"><p>Completed at: {task.completed_at?new Date(task.completed_at).toLocaleString(undefined,{timeZone:data.timezone}):"Not recorded"}</p><p>Completed by: {task.completed_by_name||"Not available"}</p></div>}
-    <button className="rj-button rj-button-secondary" disabled={busy||!data.canWrite} onClick={async()=>{
-     if(queue!=="all" && queueRef.current?.contains(document.activeElement))progress.current?.focus({preventScroll:true})
-     const request=++generation.current;setBusy(true);setError("")
-     try{const result=await supabase.rpc("set_task_completed",{p_task:task.id,p_expected:task.completed,p_completed:!task.completed});if(request!==generation.current)return;if(result.error)throw new Error(result.error.message);await load(true)}
-     catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Task update was not confirmed")}
-     finally{if(request===generation.current)setBusy(false)}
-    }}>{task.completed?"Mark pending":"Record completion"}</button>
-   </article>)}</div>
+    <p>Due: {task.legacy_date_only?"Legacy date-only task; original timezone not recorded":task.due_at?new Date(task.due_at).toLocaleString(undefined,{timeZone:data.timezone}):"No due time"}</p>
+    <p>{flow.status==="complete"?"Recorded complete":flow.status==="pending"?"Pending":flow.closedOutcome==="excused"?"Excused — not completed":flow.closedOutcome==="closed_without_completion"?"Closed without completion":"Task status unverified — refresh before changing"}</p>
+    {flow.status==="complete"&&<div className="space-y-1 text-sm"><p>Completed at: {task.completed_at?new Date(task.completed_at).toLocaleString(undefined,{timeZone:data.timezone}):"Not recorded"}</p><p>Completed by: {task.completed_by_name||"Not available"}</p>{flow.requiresVerification&&<p>{flow.verified?`Verified: ${task.verified_at?new Date(task.verified_at).toLocaleString(undefined,{timeZone:data.timezone}):"Time not recorded"} · ${task.verified_by_name||"Actor not available"}`:"Awaiting manager verification"}</p>}</div>}
+    {history.length>0 && flow.contract==="accountability"&&<details className="space-y-1 text-sm"><summary className="cursor-pointer font-semibold">Recent task accountability history</summary><ul className="space-y-1">{history.map((event,index)=><li key={index}>{event.action} · {event.actor} · {new Date(event.recordedAt).toLocaleString(undefined,{timeZone:data.timezone})}</li>)}</ul></details>}
+    <div className="flex flex-wrap gap-2">
+     {flow.canComplete&&<button type="button" className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate(task,"complete")}>Record completion</button>}
+     {flow.canVerify&&<button type="button" className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate(task,"verify")}>Verify completion</button>}
+     {flow.canReopen&&<button type="button" className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate(task,"reopen")}>{flow.status==="closed"?"Reopen task":"Mark pending"}</button>}
+     {flow.contract==="unknown"&&<p role="status" className="text-sm">Task actions unavailable until its workflow is verified.</p>}
+    </div>
+   </article>})}</div>
    <nav aria-label="Task pages"><button disabled={busy||!page} onClick={()=>setPage(p=>p-1)}>Previous tasks</button> · <button disabled={busy||!data.hasMore} onClick={()=>setPage(p=>p+1)}>Next tasks</button></nav>
   </>}
  </div>

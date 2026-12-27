@@ -1,0 +1,28 @@
+# Task workspace command compatibility (draft)
+
+## Read-only hosted contract verification, December 27, 2026
+
+The public customer site's existing task workspace uses versioned recurrence and accountability RPCs, while the isolated demo uses the older nonbatch contract. The current screen previously always called `set_task_completed` and `set_task_owner`; the customer wrappers explicitly reject newer batch/controlled rows with stale-workflow errors. The synthetic customer-shaped fixture reproduces that rejection; no actual customer failure was observed or reproduced using customer records.
+
+There are four supported row shapes, chosen from the returned workspace contract and row fields rather than a hostname, error string, or speculative RPC probe:
+
+| Verified row | Completion/reopen | Reassignment |
+| --- | --- | --- |
+| Accountable customer batch occurrence | `task_accountability_command` exact task version and operation. Eligible assigned staff or manager may complete; authorized manager alone may reopen/verify. | Pending personal individual occurrence only, explicit manager review with a different active organization assignee, bounded operational reason and exact version. |
+| Older non-accountable customer batch occurrence | `change_task_occurrence` exact version, server-verified manager/assignee eligibility; manager verification where required. | Withheld; existing older assignment mutation does not carry an optimistic version. |
+| True nonbatch, non-accountable customer row | Existing guarded ordinary `set_task_completed` expected state, actor/time provenance. | Withheld because the older customer setter can clear completion provenance and does not have a version precondition. |
+| Exact legacy workspace (no modern flags or row markers; used by isolated demo) | Existing expected-state setter. | Existing manager-only ordinary pending legacy assignment UI, no modern audit claim. |
+
+For an incomplete or unknown modern response, rows remain visible but actions fail closed. After a stale/unconfirmed mutation the UI clears the old workspace and requires a new authorized read; it never falls back to an older RPC. Repeated uncertain accountable commands with the same account, payload and version reuse the operation ID. The returned task ID and incremented version must match the receipt. Older void responses are only the exact expected null result. No hook or callback from a classroom handoff acknowledgment dispatches a task command.
+
+The existing accountable reassign command checks active same-organization assignees and writes the actor, subject, timestamp and version. The reason is a fixed operational code included in its private idempotency operation payload; the currently deployed history endpoint does **not** expose that reason or enforce its presence server-side. It is not a new formal reason/audit schema and no free text is collected. The manager must explicitly review and save. Reassignment is unavailable for completed, closed, verified, shared/group-linked tasks, legacy child/classroom references, visible linked child records or tasks with recorded responses. The existing accountable-batch creation RPC does not populate child associations; a read-only aggregate preflight found no controlled personal batch occurrences with other child/classroom references at that time. Do not use this capability to reinterpret manually migrated or unrelated task shapes.
+
+**No class or branch transfer claim:** the current customer reassign command does not enforce the new assignee's class roster. Shared work remains shared; class-linked individual work is not exposed for transfer. A dedicated server-side eligible-target/branch/class guard and reason-aware audit event must precede any class transfer UI. Teacher-to-teacher ownership transfer still requires explicit manager review; no implicit takeover on acknowledgment or source preview. There is no existing customer/demo task migration in this draft.
+
+Closed outcomes (excused, closed without completion) are not displayed as recorded completion or assigned pending work. Teacher's authorized loaded-page overview uses the same status classification; administrator's existing daily aggregate is labeled "not marked complete" because it can include closed rows, pending a verified server summary upgrade.
+
+## Tests
+
+`tests/fixtures/modern-task-accountability.sql` is a disposable schema-only projection of the customer task functions as read via `pg_get_functiondef`, with exact function bodies, relevant relation constraints and execution grants. It includes no tenant records, secrets or live DB connections. Never install this file in any hosted database. The local synthetic fixtures add distinct staff/tenants and exercise modern task commands, old workspaces and failed/unknown response handling, including unauthorized class/tenant access, stale exact version and operation retries, completed/verified/reopened actor/time/history, explicit personal reassignment reason receipt, and preservation of attendance/meal/handoff source counts. Existing required legacy demo and handoff browser tests retain their original role/permission assertions.
+
+Longer term: port reviewed versioned task schema/API parity into demo and repository migrations; enforce explicit target eligibility for class/branch routes on server; preserve a visible reason and exact source/version/initiator in a reviewed transfer event; reconcile older recurring, legacy and independently verified task workflows without resetting provenance; add review/response handling and separate signed handoff history. This is a bounded adapter to an existing deployed contract, not a new task-creation or report-submission feature.
