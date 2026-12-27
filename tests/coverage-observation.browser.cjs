@@ -25,8 +25,9 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   await actor(db)
   const classroom=(await db.query("SELECT public.save_activity_class(NULL,NULL,'Sunshine Classroom',$1,$2,$3,true) value",[ids.north,[ids.client],[ids.staff,receiver]])).rows[0].value.id
   const emptyClass=(await db.query("SELECT public.save_activity_class(NULL,NULL,'Quiet Classroom',$1,$2,$3,true) value",[ids.north,[],[]])).rows[0].value.id
-  async function contextFor(id,device,width){
-   const ctx=await browser.newContext({viewport:{width,height:850},acceptDownloads:true});contexts.push(ctx)
+  async function contextFor(id,device,width,hasTouch=false,withoutPopover=false){
+   const ctx=await browser.newContext({viewport:{width,height:850},acceptDownloads:true,hasTouch,reducedMotion:"reduce"});contexts.push(ctx)
+   if(withoutPopover)await ctx.addInitScript(()=>{Object.defineProperty(HTMLElement.prototype,'showPopover',{value:undefined,configurable:true});Object.defineProperty(HTMLElement.prototype,'hidePopover',{value:undefined,configurable:true})})
    const identity={id,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{}}
    const token=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:id,session_id:device,exp:Math.floor(Date.now()/1000)+36000})).toString('base64url')+'.synthetic'
    await ctx.addInitScript(({identity,token})=>localStorage.setItem('sb-workflow-test-auth-token',JSON.stringify({access_token:token,refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+36000,token_type:'bearer',user:identity})),{identity,token})
@@ -91,9 +92,23 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.equal(await card.locator('dd').nth(1).innerText(),'—')
   assert.equal(await page.getByText('Manually recorded counts · not live presence or a licensing ratio',{exact:true}).count(),1)
   const manage=page.getByRole('button',{name:/Manage sites & rooms/})
-  const help=page.locator('details').filter({has:page.getByText('How to use recorded counts',{exact:true})})
+  const help=page.getByRole('button',{name:'About room coverage',exact:true})
+  const tooltip=page.getByRole('tooltip')
   assert.equal(await manage.getAttribute('aria-expanded'),'false')
-  assert.equal(await help.getAttribute('open'),null)
+  assert.equal(await tooltip.count(),0,'Supplementary help is not shown by default')
+  assert.ok(await help.getAttribute('aria-describedby'),'Accessible description linked')
+  await help.hover()
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/Physically count children/)
+  assert.equal(await tooltip.count(),1)
+  // Tooltip remains hoverable and dismissible, even when moved off its trigger.
+  await tooltip.hover();await page.waitForTimeout(220);assert.equal(await tooltip.count(),1)
+  await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
+  await page.mouse.move(1,1)
+  await help.focus();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Physically count children/)
+  await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
+  assert.ok(await help.evaluate(el=>el===document.activeElement),'Keyboard dismissal retains trigger focus')
+  await page.getByRole('heading',{name:'Room coverage',exact:true}).click()
+  await page.mouse.move(1,1)
   for(const width of [320,390,1280]){
    await page.setViewportSize({width,height:850})
    await page.getByRole('heading',{name:'Room coverage',exact:true}).scrollIntoViewIfNeeded()
@@ -109,12 +124,17 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   let rosterDialog=page.getByRole('dialog',{name:'Assigned students',exact:true})
   await rosterDialog.getByText('Avery Sample',{exact:true}).waitFor()
   await rosterDialog.getByText('Not recorded',{exact:true}).waitFor()
-  await rosterDialog.getByText(/Assignment does not confirm attendance/).waitFor()
+  await rosterDialog.getByText('Assigned only · not confirmed attendance',{exact:true}).waitFor()
   assert.equal(await rosterDialog.getByRole('listitem').count(),1)
   assert.equal(await rosterDialog.getByText('Taylor Sample',{exact:true}).count(),0)
   await page.waitForFunction(()=>document.activeElement?.id==='coverage-roster-title')
   const mobileRosterBox=await rosterDialog.boundingBox()
   assert.ok(mobileRosterBox&&mobileRosterBox.x>=0&&mobileRosterBox.x+mobileRosterBox.width<=321,'Roster fits 320px viewport')
+  const studentInfo=rosterDialog.getByRole('button',{name:'About assigned roster counts',exact:true})
+  await studentInfo.focus()
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/Assignment does not confirm attendance/)
+  await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
+  assert.equal(await rosterDialog.count(),1,'Escape dismisses tooltip, not containing modal')
   await page.keyboard.press('Escape')
   await rosterDialog.waitFor({state:'hidden'})
   await studentTile.evaluate(el=>el===document.activeElement||new Promise(resolve=>requestAnimationFrame(()=>resolve(el===document.activeElement)))).then(focused=>assert.ok(focused,'Escape restores count tile focus'))
@@ -128,8 +148,16 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.equal(calls.filter(c=>c.name==='coverage_save').length,writesBefore,'Mandatory observation confirmation cannot be bypassed')
   await form.getByLabel('I confirm the observed counts or unknown values.').check()
   await form.getByRole('button',{name:'Save record'}).click()
-  await card.getByText('Last recorded',{exact:true}).waitFor()
-  assert.ok(await card.locator('time').getAttribute('datetime'),'Original server capture timestamp is visible')
+  const recorded=card.getByRole('button',{name:'Last recorded time for Sunshine physical room',exact:true})
+  await recorded.waitFor()
+  assert.equal(await tooltip.count(),0)
+  assert.ok(await recorded.evaluate(el=>getComputedStyle(el).textDecorationStyle==='dotted'),'Contextual metadata uses dotted text')
+  await recorded.hover()
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/America\/Chicago.*Historical observation/)
+  const timeBox=await tooltip.boundingBox()
+  assert.ok(timeBox&&timeBox.x>=0&&timeBox.y>=0&&timeBox.x+timeBox.width<=321&&timeBox.y+timeBox.height<=851,'Timestamp tooltip is within narrow viewport')
+  await page.getByRole('heading',{name:'Room coverage',exact:true}).click()
+  await tooltip.waitFor({state:'hidden'})
   assert.equal(await card.locator('dd').nth(0).innerText(),'0')
   assert.equal(await card.locator('dd').nth(1).innerText(),'Unknown')
   await page.setViewportSize({width:390,height:850})
@@ -138,7 +166,10 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   await rosterDialog.getByText('Taylor Sample',{exact:true}).waitFor()
   await rosterDialog.getByText('Morgan Sample',{exact:true}).waitFor()
   await rosterDialog.getByText('Unknown',{exact:true}).waitFor()
-  await rosterDialog.getByText(/Assignment does not confirm direct supervision or eligibility/).waitFor()
+  await rosterDialog.getByText('Assigned only · not confirmed supervision or eligibility',{exact:true}).waitFor()
+  await rosterDialog.getByRole('button',{name:/Last observed supervising staff count time/}).hover()
+  await tooltip.waitFor();assert.match(await tooltip.innerText(),/historical manual count/)
+  await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
   assert.equal(await rosterDialog.getByRole('listitem').count(),2)
   assert.equal(await rosterDialog.getByText('Avery Sample',{exact:true}).count(),0)
   assert.ok(!(await rosterDialog.innerText()).includes('@'))
@@ -173,11 +204,13 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   form=page.getByRole('form',{name:'Coverage entry'})
   await form.getByLabel('Reported capacity (blank = unknown)').fill('35')
   await form.getByRole('button',{name:'Save record'}).click()
-  await card.getByText(/Earlier configuration/).waitFor()
+  await card.getByText('Earlier configuration',{exact:true}).waitFor()
   await manage.click();assert.equal(await manage.getAttribute('aria-expanded'),'false')
-  await help.getByText('How to use recorded counts',{exact:true}).click()
-  await help.getByText(/Staff eligibility is not verified/).waitFor()
-  await help.getByText('How to use recorded counts',{exact:true}).click()
+  await help.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Eligibility is not verified/)
+  await page.keyboard.press('Escape');await tooltip.waitFor({state:'hidden'})
+  const refreshMetadata=page.getByRole('button',{name:'Last board refresh',exact:true})
+  await refreshMetadata.hover();await tooltip.waitFor();assert.match(await tooltip.innerText(),/Records loaded/)
+  await page.mouse.move(1,1);await tooltip.waitFor({state:'hidden'})
   // A second fictional physical room lets the board distinguish earlier-day
   // records from the latest room count without fabricating current presence.
   await manage.click()
@@ -194,7 +227,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
    SELECT organization_id,$1,1,id,version,site_id,site_version,now()-interval '2 days',now()-interval '2 days','America/Chicago',7,NULL,$2,'Synthetic owner'
    FROM rejoyce_security.coverage_room_versions WHERE label='Meadow room'`,[oldId,ids.owner])
   await page.getByRole('button',{name:'Refresh',exact:true}).click()
-  await meadow.getByText(/Earlier day/).waitFor()
+  await meadow.getByText('Earlier day',{exact:true}).waitFor()
   assert.equal(await meadow.locator('dd').nth(0).innerText(),'7')
   assert.equal(await meadow.locator('dd').nth(1).innerText(),'Unknown')
   await meadow.getByRole('button',{name:'View assigned staff for Meadow room',exact:true}).click()
@@ -253,6 +286,49 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   releaseRoster();await page.waitForTimeout(150)
   assert.equal(await page.getByRole('dialog',{name:'Assigned staff',exact:true}).count(),0)
   rosterArrived=null
+  // Real touch events on a separate authenticated 320px context. Check native
+  // popover and the fixed themed-portal fallback inside a modal.
+  async function touch(locator,touchPage){
+   await locator.scrollIntoViewIfNeeded()
+   const box=await locator.boundingBox();assert.ok(box,'Touch trigger has a hit area')
+   await touchPage.touchscreen.tap(box.x+box.width/2,box.y+box.height/2)
+  }
+  for(const fallback of [false,true]){
+   const mobile=await contextFor(ids.owner,ids.device,320,true,fallback)
+   await mobile.getByRole('link',{name:/Room coverage observations/}).click()
+   await mobile.getByRole('heading',{name:'Room coverage',exact:true}).waitFor()
+   const mobileRecorded=mobile.getByRole('button',{name:'Last recorded time for Sunshine physical room',exact:true})
+   const mobileTip=mobile.getByRole('tooltip')
+   if(fallback)await mobile.evaluate(()=>{const portal=document.querySelector('.rj-portal');portal.setAttribute('data-portal-theme','midnight');portal.setAttribute('data-portal-tone','dark')})
+   await touch(mobileRecorded,mobile)
+   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),/Historical observation/)
+   const touchBox=await mobileTip.boundingBox()
+   assert.ok(touchBox&&touchBox.x>=0&&touchBox.y>=0&&touchBox.x+touchBox.width<=321&&touchBox.y+touchBox.height<=851,'Tap tooltip fits viewport')
+   if(fallback){
+    const contrast=await mobileTip.evaluate(el=>{
+     const style=getComputedStyle(el)
+     const lum=value=>{const rgb=value.match(/[0-9.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722}
+     const bg=lum(style.backgroundColor),fg=lum(style.color)
+     return {ratio:(Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05),dark:bg<.2}
+    })
+    assert.ok(contrast.dark&&contrast.ratio>=4.5,'Tooltip portal inherits dark theme and text contrast')
+   }
+   await touch(mobileRecorded,mobile);await mobileTip.waitFor({state:'hidden'})
+   const mobileStaff=mobile.getByRole('button',{name:'View assigned staff for Sunshine physical room',exact:true})
+   await touch(mobileStaff,mobile)
+   const mobileDialog=mobile.getByRole('dialog',{name:'Assigned staff',exact:true})
+   await mobileDialog.getByText('Taylor Sample',{exact:true}).waitFor()
+   await touch(mobileDialog.getByRole('button',{name:'About assigned roster counts',exact:true}),mobile)
+   await mobileTip.waitFor();assert.match(await mobileTip.innerText(),/Assignment does not confirm direct supervision/)
+   const popup=await mobileTip.boundingBox()
+   assert.ok(popup&&popup.x>=0&&popup.y>=0&&popup.x+popup.width<=321&&popup.y+popup.height<=851,'Modal tooltip fits viewport including fallback')
+   // Outside tap dismisses the popup but does not dismiss parent dialog.
+   await touch(mobileDialog.getByRole('heading',{name:'Assigned staff',exact:true}),mobile)
+   await mobileTip.waitFor({state:'hidden'})
+   assert.ok(await mobileDialog.isVisible())
+   await touch(mobileDialog.getByRole('button',{name:'Close',exact:true}),mobile)
+   await mobileDialog.waitFor({state:'hidden'})
+  }
   const staffPage=await contextFor(ids.staff,ids.staffDevice,390)
   await staffPage.goto(base+'/room-coverage')
   await staffPage.getByText('An authorized center owner is required for this initial pilot.').waitFor()
@@ -260,7 +336,7 @@ const rpcArgs={coverage_assigned_roster:['p_org','p_user','p_room','p_room_versi
   assert.equal(calls.filter(c=>c.id===ids.staff&&c.name.startsWith('coverage_')).length,0)
   assert.ok(calls.some(c=>c.name==='coverage_save'&&c.body.p_kind==='correction'))
   assert.deepEqual(errors,[])
-  console.log('Coverage browser passed guided setup, count tile student/staff assigned lists, exact room/role and unavailable/empty/unknown distinctions, keyboard close/focus, original correction and earlier mapping, staff denial, and 320/390/1280 layouts.')
+  console.log('Coverage browser passed guided setup, count tile student/staff assigned lists, exact room/role and unavailable/empty/unknown distinctions, keyboard close/focus, original correction and earlier mapping, staff denial, shared hover/focus/tap metadata, Escape/outside dismissal and top-layer/fallback modal clipping at 320/390/1280 layouts.')
  }finally{
   for(const context of contexts)await context.close()
   await browser.close();await db.close()

@@ -11,3 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Text-entry design convention
 
 For new or edited forms, follow `docs/design-system/components.md`: keep text entries free of decorative inset icons, use the normal shared `.rj-input` spacing, retain visible labels/help/errors, and preserve functional native/select/search-clear/password-reveal controls. This cleaner field style is the user's approved project default as of October 21, 2026.
+
+# Contextual help convention
+
+For new or edited UI, follow the site-wide contextual help default in `docs/design-system/components.md`: concise nonessential explanatory copy appears through the shared `ContextTooltip` info trigger, and contextual metadata uses a dotted-underlined text trigger or appropriate symbol. Hover, keyboard focus and mobile tap must all work; keep critical status, warnings, blocked-action reasons and instructions visible. Do not use hover-only or native title-only help. Apply during deliberate UI edits; preserve unrelated legacy behavior until tested.
