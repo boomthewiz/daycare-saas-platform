@@ -36,6 +36,7 @@ jobs:
       - run: npx eslint components/HandoffCenter.tsx components/Header.tsx components/AdminDailyChecklist.tsx tests/classroom-handoff.test.cjs tests/classroom-handoff.browser.cjs tests/handoff-source-snapshots.test.cjs components/MealsWorkspace.tsx lib/deep-focus.ts tests/deep-focus.test.cjs
       - run: npx eslint components/ClassroomHandoffReport.tsx components/OperationalReports.tsx lib/handoff-report.ts tests/classroom-handoff-report.test.cjs tests/classroom-handoff-report.browser.cjs
       - run: npx eslint lib/task-workflow.ts components/TasksWorkspace.tsx components/NeedsAttention.tsx tests/task-workflow.test.cjs tests/task-workflow.browser.cjs tests/helpers/modern-task-db.cjs
+      - run: npx eslint components/CoverageWorkspace.tsx components/OperationalReports.tsx "app/(dashboard)/room-coverage/page.tsx" tests/coverage-observation.test.cjs tests/coverage-observation.browser.cjs
       - run: npx next build --webpack
       - run: npx playwright install --with-deps chromium
       - name: Synthetic production-mode browser flow
@@ -47,6 +48,7 @@ jobs:
           node --require ./tests/setup.cjs tests/classroom-handoff.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff-report.browser.cjs
           node --require ./tests/setup.cjs tests/task-workflow.browser.cjs
+          node --require ./tests/setup.cjs tests/coverage-observation.browser.cjs
           npm run test:browser
           node tests/session-heartbeat.browser.cjs
           node tests/form-fields.browser.cjs

@@ -1,4 +1,6 @@
 "use client"
+import Link from "next/link"
+import { isDemoEnvironment } from "@/lib/demo-environment"
 import ContextHelp from "@/components/ContextHelp"
 import { useEffect, useRef, useState } from "react"
 import { supabase } from "@/lib/supabase"
@@ -94,6 +96,7 @@ export default function OperationalReports() {
   return <div className="space-y-5">
     <header className="rj-workspace-banner" data-tour="reports-heading"><h1 className="rj-heading-1">Reports</h1><p className="mt-2">Current people and staff snapshots, plus recorded scheduling activity.</p></header>
     <PageTour family="reports" />
+    {capabilities.owner && !isDemoEnvironment && <Link href="/room-coverage" className="rj-card block w-full p-4 text-left ring-1 ring-teal-700"><span className="block font-semibold">Room coverage observations</span><span className="mt-1 block text-sm">Owner pilot: manually recorded room headcounts and history, not live ratios.</span></Link>}
     {handoffReportAvailable(capabilities) && !handoffSelected && <button type="button" className="rj-card w-full p-4 text-left ring-1 ring-teal-700" onClick={() => { change(() => setHandoffSelected(true)) }}><span className="block font-semibold">Classroom handoff receipts</span><span className="mt-1 block text-sm">Review who handed off, who acknowledged and when.</span></button>}
     {handoffSelected && handoffReportAvailable(capabilities) ? <ClassroomHandoffReport key={JSON.stringify(capabilities)} capabilities={capabilities} close={() => setHandoffSelected(false)} /> : <>
     {available.length === 0 ? <p>Your report grant does not include source management access. Ask an administrator about People, staff or schedule authority.</p> : <>
