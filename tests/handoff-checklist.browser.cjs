@@ -8,20 +8,52 @@ const title = "Daycare shift handoff checklist"
 ;(async () => {
   const browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM_EXECUTABLE || undefined })
   try {
-    for (const width of [320, 390, 1440]) {
-      const context = await browser.newContext({ viewport: { width, height: 900 } })
+    for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1440, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height } })
       try {
         const page = await context.newPage()
         await page.goto(base)
         const heroLink = page.getByRole("link", { name: "Get the free daycare shift handoff checklist" })
         assert.equal(await heroLink.getAttribute("href"), path)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-        if (width === 390) {
-          const start = await page.getByRole("link", { name: "Start free" }).first().boundingBox()
-          const see = await page.getByRole("link", { name: "See the demo" }).boundingBox()
-          const sign = await page.getByRole("link", { name: "Sign in" }).boundingBox()
-          for (const box of [start, see, sign]) assert.ok(box && box.y + box.height < 844)
+        const startLink = page.getByRole("link", { name: "Start free" }).first()
+        const demoLink = page.getByRole("link", { name: "Explore demo" })
+        assert.equal(await startLink.getAttribute("href"), "/onboarding-owner")
+        assert.equal(await demoLink.getAttribute("href"), "/demo")
+        assert.equal(await demoLink.getAttribute("target"), "_blank")
+        assert.match(await demoLink.getAttribute("rel"), /noopener/)
+        for (const link of [startLink, demoLink, page.getByRole("link", { name: "Sign in" })]) {
+          const box = await link.boundingBox()
+          assert.ok(box && box.y >= 0 && box.y + box.height < height, `CTA above fold on ${width}`)
         }
+        await page.getByRole("heading", { name: "Less paperwork. More time for the children." }).waitFor()
+        const story = page.locator(".workflow-preview")
+        assert.equal(await story.getByText("Fictional example", { exact: true }).isVisible(), true)
+        assert.equal(await story.locator(".story-step").count(), 3)
+        assert.equal(await story.getByText("Director assigns a task").isVisible(), true)
+        assert.equal(await story.getByText("Teacher completes the task").isVisible(), true)
+        assert.equal(await story.getByText("Jamie Example, 11:42 AM", { exact: false }).isVisible(), true)
+        assert.equal(await story.getByText("Next teacher checks their tasks").isVisible(), true)
+        assert.equal(await story.getByText("Needs attention", { exact: true }).isVisible(), true)
+        assert.equal(await story.getByText("Teachers see their assigned work.", { exact: false }).isVisible(), true)
+        assert.equal(await story.locator("a, button, input, select").count(), 0)
+        await page.emulateMedia({ reducedMotion: "reduce" })
+        assert.deepEqual(await story.locator(".story-step").evaluateAll(nodes =>
+          nodes.map(node => getComputedStyle(node).animationName)), ["none", "none", "none"])
+        // Small status labels must remain readable on their solid surfaces.
+        const ratios = await story.locator(".status-chip, .sample-label").evaluateAll(nodes => {
+          const lum = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => {
+            const v = value / 255
+            return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)
+          }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0)
+          return nodes.map(node => {
+            const style = getComputedStyle(node)
+            const fg = lum(style.color), bg = lum(style.backgroundColor)
+            return (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05)
+          })
+        })
+        assert.ok(ratios.every(ratio => ratio >= 4.5), `Status contrast at ${width}: ${ratios}`)
+        await page.emulateMedia({ reducedMotion: "no-preference" })
         await heroLink.click()
         await page.waitForURL(base + path)
         await page.getByRole("heading", { name: title, exact: true }).waitFor()
@@ -49,7 +81,17 @@ const title = "Daycare shift handoff checklist"
         await context.close()
       }
     }
-    console.log("Public handoff checklist passed at 320, 390 and 1440 pixels, including print.")
+    const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
+    try {
+      const page = await noJs.newPage()
+      await page.goto(base)
+      assert.equal(await page.getByRole("heading", { name: "Less paperwork. More time for the children." }).isVisible(), true)
+      assert.equal(await page.getByRole("link", { name: "Start free" }).first().getAttribute("href"), "/onboarding-owner")
+      assert.equal(await page.getByRole("link", { name: "Explore demo" }).getAttribute("href"), "/demo")
+      assert.equal(await page.locator(".workflow-preview .story-step").count(), 3)
+      assert.equal(await page.getByRole("link", { name: "Get the free daycare shift handoff checklist" }).getAttribute("href"), path)
+    } finally { await noJs.close() }
+    console.log("Public splash and handoff checklist passed at 320, 390, 768 and 1440 pixels, including reduced motion, no JavaScript, print and contrast.")
   } finally {
     await browser.close()
   }
