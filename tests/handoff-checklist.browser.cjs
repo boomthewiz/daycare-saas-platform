@@ -37,6 +37,8 @@ const title = "Daycare shift handoff checklist"
         assert.equal(await story.getByText("Needs attention", { exact: true }).isVisible(), true)
         assert.equal(await story.getByText("Teachers see their assigned work.", { exact: false }).isVisible(), true)
         assert.equal(await story.locator("a, button, input, select").count(), 0)
+        assert.deepEqual(await story.locator(".story-step").evaluateAll(nodes =>
+          nodes.map(node => getComputedStyle(node).animationName)), ["story-arrive", "story-arrive", "story-arrive"])
         await page.emulateMedia({ reducedMotion: "reduce" })
         assert.deepEqual(await story.locator(".story-step").evaluateAll(nodes =>
           nodes.map(node => getComputedStyle(node).animationName)), ["none", "none", "none"])

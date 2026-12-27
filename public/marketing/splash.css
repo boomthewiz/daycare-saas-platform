@@ -227,9 +227,16 @@ h2 { font-size: 1.15rem; line-height: 1.2; }
 @media (min-width: 53rem) {
   .home .opening { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
   .home h1 { font-size: clamp(2.3rem, 4.5vw, 3.75rem); }
+  .home .benefits, .home .plan { padding: 1.35rem 1.65rem; }
   .home .benefits ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-  .home .benefits li { padding-bottom: .2rem; }
-  .story-step { padding: .8rem .75rem; }
+  .home .benefits li { display: block; padding-bottom: .2rem; }
+  .home .benefits li span { display: block; margin-top: .2rem; }
+  .workflow-preview { display: flex; flex-direction: column; }
+  .story-steps { flex: 1; grid-auto-rows: minmax(min-content, 1fr); }
+  .story-step { padding: .85rem .75rem; align-items: center; }
+  .step-role { font-size: .92rem; }
+  .step-detail { font-size: .83rem; }
+  .status-chip { font-size: .72rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Nonessential, brief one-shot cascade, all information always present. */
