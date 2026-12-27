@@ -25,8 +25,14 @@ export default function HandoffWalkthrough() {
   useEffect(() => {
     const element = track.current
     if (!element) return
+    let width = element.clientWidth
     const observer = new ResizeObserver(() => {
-      element.scrollLeft = activeRef.current * element.clientWidth
+      const nextWidth = element.clientWidth
+      // A sample acknowledgment changes content height, not phone width.
+      // Do not interrupt a replay scroll just because that content reflows.
+      if (nextWidth === width) return
+      width = nextWidth
+      element.scrollLeft = activeRef.current * nextWidth
     })
     observer.observe(element)
     return () => observer.disconnect()
