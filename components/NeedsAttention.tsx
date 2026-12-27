@@ -5,6 +5,7 @@ import { ClipboardList, LogOut, Utensils } from "lucide-react"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
+import { taskWorkflow } from "@/lib/task-workflow"
 
 type Summary = { date: string; taskText: string | null; mealText: string | null }
 type Access = NonNullable<ReturnType<typeof useEffectiveCapabilities>["data"]>
@@ -35,13 +36,14 @@ function HandoffQueue({caps}: { caps: Access }) {
           const {data,error}=await supabase.rpc("admin_daily_checklist",{p_organization:organizationId,p_user:userId,p_action:"read",p_date:null})
           if(!active || request!==generation || error || data?.date!==reportingToday)return
           setSummary({date:reportingToday,
-            taskText:typeof data.tasks?.pending==="number" ? `${data.tasks.pending} organization tasks pending` : null,
+            taskText:typeof data.tasks?.pending==="number" ? `${data.tasks.pending} organization tasks not marked complete (may include closed tasks)` : null,
             mealText:typeof data.meals?.needsAttention==="number" ? `${data.meals.needsAttention} services flagged by daily summary (includes planned and review requirements)` : null})
         } else if(!adminDailySummary && (attendance || meals || !owner)){
           // The task workspace itself chooses the user's permitted scope; do not infer it from a role.
           const {data,error}=await supabase.rpc("task_workspace",{p_date:reportingToday,p_page:0})
           if(!active || request!==generation || error || data?.organizationId!==organizationId || data?.userId!==userId || data?.date!==reportingToday || !Array.isArray(data.rows))return
-          setSummary({date:reportingToday,taskText:`${data.rows.filter((row:{completed?:boolean})=>row.completed===false).length} pending on first ${data.manager?"organization":"assigned"} task page${data.hasMore?" · more pages available":""}`,mealText:null})
+          const states=data.rows.map((row:unknown)=>taskWorkflow(data,row).status)
+          setSummary({date:reportingToday,taskText:states.includes("unknown") ? null : `${states.filter((status:string)=>status==="pending").length} pending on first ${data.manager?"organization":"assigned"} task page${data.hasMore?" · more pages available":""}`,mealText:null})
         }
       }catch{ /* Keep scope-safe links available without unverified counts. */ }
       finally{if(active && request===generation)setLoading(false)}

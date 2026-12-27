@@ -21,3 +21,12 @@ test("the splash presents mobile entry points, current Free limits, and the ReJo
   assert.doesNotMatch(homepage, /one (active )?location/i)
   assert.match(homepage, /href="\/favicon\.ico\?v=rejoyce-sun"/)
 })
+
+test("the fictional handoff story distinguishes task completion from a directed review receipt", () => {
+  const story = homepage.match(/<figure class="workflow-preview"[\s\S]*?<\/figure>/)?.[0] || ""
+  assert.match(story, /Fictional example/)
+  assert.match(story, /Director assigns a task[\s\S]*?Teacher completes the task[\s\S]*?Jamie Example, 11:42 AM[\s\S]*?Sends handoff cue[\s\S]*?To Alex Example[\s\S]*?Next teacher receives a handoff/)
+  assert.match(story, /Awaiting acknowledgment[\s\S]*?A classroom handoff is waiting for you\.[\s\S]*?Review outstanding tasks[\s\S]*?Acknowledge receipt/)
+  assert.match(story, /Acknowledgment records receipt only, not task completion\./)
+  assert.doesNotMatch(story, /<(button|input|select|a)\b/)
+})

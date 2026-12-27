@@ -10,7 +10,8 @@ test('handoff report preserves original receipt dates and labels; filtered pages
  try {
   await db.exec('RESET ROLE')
   for(const name of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261227041418_classroom_handoff_mvp.sql','20261227061208_classroom_handoff_report.sql'])await db.exec(read(name))
-  await db.exec("ALTER TABLE rejoyce_security.classroom_handoffs ADD COLUMN source_snapshot jsonb")
+  // Apply actual approved source migration after report, matching hosted order.
+  await db.exec(read('20261227050658_handoff_source_snapshots.sql'))
   assert.equal(await value("SELECT has_table_privilege('authenticated','rejoyce_security.classroom_handoffs','SELECT') value"),false)
   assert.equal(await value("SELECT has_function_privilege('anon','public.classroom_handoff_report(uuid,uuid,date,date,uuid,uuid,integer)','EXECUTE') value"),false)
   assert.equal(await value("SELECT prosecdef value FROM pg_proc WHERE oid='public.classroom_handoff_report(uuid,uuid,date,date,uuid,uuid,integer)'::regprocedure"),false)
@@ -26,7 +27,7 @@ test('handoff report preserves original receipt dates and labels; filtered pages
   await db.query(`INSERT INTO rejoyce_security.classroom_handoffs(organization_id,id,class_id,branch_id,sender_id,recipient_id,class_name,branch_name,sender_name,recipient_name,cues,local_date,timezone,published_at)
    VALUES($1,$2,$3,$4,$5,$6,'Old sunshine','Old north','Director','Teacher',ARRAY['attendance','meals'],date '2026-12-02','America/Chicago','2026-12-02 23:00Z'),
    ($1,gen_random_uuid(),$7,$8,$5,$6,'Old other','Old south','Director','Teacher',ARRAY['tasks'],date '2026-12-02','America/Chicago','2026-12-02 19:00Z')`,[ids.org,other,north,ids.north,ids.owner,admin,south,ids.south])
-  await db.query("UPDATE rejoyce_security.classroom_handoffs SET source_snapshot='{\"synthetic\":true}' WHERE id=$1",[other])
+  await db.query("UPDATE rejoyce_security.classroom_handoffs SET source_snapshot=$1::jsonb WHERE id=$2",[JSON.stringify({items:[{kind:'task',id:randomUUID(),title:'Private synthetic source detail',version:1,state:'pending',day:'2026-12-02'}],token:'synthetic',capturedAt:'2026-12-02T23:00:00Z'}),other])
   await db.query("UPDATE rejoyce_security.activity_classes SET name='New label' WHERE id=$1",[north])
   await db.query("UPDATE rejoyce_security.reporting_settings SET timezone='UTC' WHERE organization_id=$1",[ids.org])
   const state=()=>value(`SELECT jsonb_build_object('receipts',(SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM rejoyce_security.classroom_handoffs h),'tasks',(SELECT count(*) FROM public.tasks),'attendance',(SELECT count(*) FROM rejoyce_security.attendance_events),'meals',(SELECT count(*) FROM rejoyce_security.meal_participation)) value`)
@@ -40,7 +41,8 @@ test('handoff report preserves original receipt dates and labels; filtered pages
   assert.equal(first.rows[0].class_name,'Old sunshine');assert.equal(first.rows[0].branch_name,'Old north')
   assert.equal(first.choices.length,2)
   assert.equal(second.rows.filter(r=>r.acknowledged_at).length,1)
-  assert.equal(first.rows[0].source_snapshot,undefined);assert.equal(first.rows[0].sender_id,undefined)
+  assert.ok([...first.rows,...second.rows].every(row=>row.source_snapshot===undefined && row.sender_id===undefined))
+  assert.ok(!JSON.stringify(first).includes('Private synthetic source detail'))
   assert.equal((await report(ids.owner,ids.org,'2026-12-02','2026-12-02',ids.south,south)).rows.length,1)
   assert.equal((await report(ids.owner,ids.org,'2026-12-02','2026-12-02',ids.north,north)).rows.length,1)
   assert.equal((await report(ids.owner,ids.org,'2026-12-02','2026-12-02',ids.foreignBranch)).rows.length,0)

@@ -2,9 +2,11 @@
 
 import { Bell, X } from "lucide-react"
 import Link from "next/link"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
+import { mealFocusToken, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
 import styles from "./AdminDailyChecklist.module.css"
 import handoffStyles from "./HandoffCenter.module.css"
 
@@ -14,12 +16,33 @@ const cues = {
   meals: { caption: "Review food service or participation", explanation: "Review the existing meal records. No meal outcome or reimbursement claim was recorded by this handoff.", href: "/meals?queue=attention&focus=meal-services" },
 } as const
 type Cue = keyof typeof cues
+type Source = { kind: "task" | "meal"; id: string; title: string; state: "pending" | "plan_due" | "participation_review"; day: string; version: number; target?: { date: string; page: number } }
+type SourcePreview = { organizationId: string; userId: string; classId: string; recipientId: string; cues: Cue[]; day: string;
+  taskSourcesAvailable: boolean; moreTasks: boolean; moreMeals: boolean; items: Source[]; token: string }
 type Row = {
   id: string; class_id: string; branch_id: string; class_name: string; branch_name: string; sender_name: string; recipient_name: string
+  sourceSnapshot?: boolean; sourceCapturedAt?: string; sourceLinksUnavailable?: boolean; sources?: Source[]
   cues: Cue[]; published_at: string; acknowledged_at: string | null; local_date: string; timezone: string; incoming: boolean; outgoing: boolean; incoming_pending: boolean
 }
 type Choice = { id: string; name: string; branch_name: string; recipients: { id: string; name: string; cues: Cue[] }[] }
-type Workspace = { organizationId: string; userId: string; canWrite: boolean; timezone: string | null; pending: number; rows: Row[]; choices: Choice[] }
+type Workspace = { organizationId: string; userId: string; canWrite: boolean; timezone: string | null; pending: number; sourceSnapshots?: boolean; rows: Row[]; choices: Choice[] }
+
+function sourceHeading(source: Source) {
+  return source.kind === "task" ? source.title : source.title.charAt(0).toUpperCase() + source.title.slice(1) + " service"
+}
+function sourceState(source: Source) {
+  return source.state === "pending" ? "Pending task" : source.state === "plan_due" ? "Planned time reached; no service recorded" : "Participation needs review"
+}
+function sourceHref(source: Source, classroom: string) {
+  const focus = source.kind === "task" ? taskFocusToken(source.id) : mealFocusToken(source.id)
+  if (!focus || !source.target || !parseTaskDate(source.target.date) || !Number.isSafeInteger(source.target.page) || source.target.page < 0 || source.target.page > 100000) return null
+  const params = new URLSearchParams({ date: source.target.date, page: String(source.target.page), focus })
+  if (source.kind === "meal") {
+    if (!taskFocusToken(classroom)) return null
+    params.set("class", classroom)
+  }
+  return `/${source.kind === "task" ? "tasks" : "meals"}?${params}`
+}
 
 export default function HandoffCenter() {
   const { data } = useEffectiveCapabilities()
@@ -33,12 +56,18 @@ function HandoffControl({ organization, user }: { organization: string; user: st
   const panel = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null), bell = useRef<HTMLButtonElement>(null)
   const generation = useRef(0), active = useRef(true), mutating = useRef(false), navigating = useRef(false)
   const known = useRef(new Set<string>())
-  const publishOperation = useRef<string | null>(null), uncertainOperation = useRef(false)
+  const publishOperation = useRef<string | null>(null), publishSourceToken = useRef<string | null>(null), uncertainOperation = useRef(false)
   const [data, setData] = useState<Workspace | null>(null), [failed, setFailed] = useState(false)
   const [toast, setToast] = useState(false), [busy, setBusy] = useState(false), [notice, setNotice] = useState(""), [uncertain, setUncertain] = useState(false)
   const [classId, setClassId] = useState(""), [recipientId, setRecipientId] = useState(""), [selected, setSelected] = useState<Cue[]>([])
+  const [includeSources, setIncludeSources] = useState(true), [preview, setPreview] = useState<SourcePreview | null>(null)
+  const [previewError, setPreviewError] = useState(false), [previewRevision, setPreviewRevision] = useState(0)
+  const sourceSnapshots = data?.sourceSnapshots === true
+  const selectionKey = JSON.stringify([...selected].sort())
+  const previewValid = !!preview && preview.classId === classId && preview.recipientId === recipientId && JSON.stringify([...preview.cues].sort()) === selectionKey
   const chosenClass = data?.choices.find(c => c.id === classId)
   const chosenRecipient = chosenClass?.recipients.find(staff => staff.id === recipientId)
+  const selectionAuthorized = !!chosenRecipient && selected.every(cue => chosenRecipient.cues.includes(cue))
 
   const load = useCallback(async (options = false) => {
     if (!active.current || mutating.current || document.hidden) return
@@ -57,13 +86,13 @@ function HandoffControl({ organization, user }: { organization: string; user: st
       setData(previous => ({ ...incoming, choices: options ? incoming.choices : previous?.choices ?? [] }))
       setFailed(false)
       if (uncertainOperation.current && incoming.rows.some(row => row.outgoing && row.id === publishOperation.current)) {
-        uncertainOperation.current = false; publishOperation.current = null; setUncertain(false); setSelected([]); setRecipientId(""); setNotice("Handoff receipt confirmed in recent history.")
+        uncertainOperation.current = false; publishOperation.current = null; publishSourceToken.current = null; setUncertain(false); setSelected([]); setRecipientId(""); setNotice("Handoff receipt confirmed in recent history.")
       }
       if (!incoming.pending || panel.current?.open) setToast(false)
       else if (newReceipt) setToast(true)
     } catch {
       if (active.current && request === generation.current) {
-        setData(null); setFailed(true); setToast(false)
+        setData(null); setPreview(null); setFailed(true); setToast(false)
       }
     }
   }, [organization, user])
@@ -75,11 +104,11 @@ function HandoffControl({ organization, user }: { organization: string; user: st
     // A lock, signout, or scope change invalidates all previously-read details.
     const device = (event: Event) => {
       if ((event as CustomEvent<string>).detail === "unlocked") { active.current = true; refresh() }
-      else { active.current = false; generation.current++; setData(null); setToast(false); panel.current?.close() }
+      else { active.current = false; generation.current++; setData(null); setPreview(null); setToast(false); panel.current?.close() }
     }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || !session || session.user.id !== user) {
-        active.current = false; generation.current++; setData(null); setToast(false); panel.current?.close()
+        active.current = false; generation.current++; setData(null); setPreview(null); setToast(false); panel.current?.close()
       }
     })
     const initial = window.setTimeout(refresh, 0)
@@ -95,28 +124,62 @@ function HandoffControl({ organization, user }: { organization: string; user: st
     }
   }, [load, user])
 
+  useEffect(() => {
+    if (!sourceSnapshots || !includeSources || uncertain || !selectionAuthorized || !classId || !recipientId || selectionKey === "[]") return
+    let current = true, serial = 0
+    const refresh = () => {
+      if (!active.current || mutating.current || !panel.current?.open || document.hidden) return
+      const request = ++serial
+      setPreviewError(false)
+      void Promise.resolve(supabase.rpc("preview_classroom_handoff_sources", {
+        p_org: organization, p_user: user, p_class: classId, p_recipient: recipientId, p_cues: JSON.parse(selectionKey),
+      })).then(result => {
+        if (!current || request !== serial || !active.current) return
+        const value = result.data as SourcePreview | null
+        if (result.error || !value || value.organizationId !== organization || value.userId !== user ||
+          value.classId !== classId || value.recipientId !== recipientId || !Array.isArray(value.cues) ||
+          JSON.stringify([...value.cues].sort()) !== selectionKey || !Array.isArray(value.items) || !/^[0-9a-f]{64}$/.test(value.token)) {
+          setPreview(null); setPreviewError(true)
+        } else setPreview(value)
+      }).catch(() => { if (current && request === serial && active.current) { setPreview(null); setPreviewError(true) } })
+    }
+    const timer = window.setTimeout(refresh, 80)
+    const interval = window.setInterval(refresh, 15000)
+    return () => { current = false; window.clearTimeout(timer); window.clearInterval(interval) }
+  }, [sourceSnapshots, includeSources, uncertain, selectionAuthorized, classId, recipientId, selectionKey, organization, user, previewRevision])
+
   // Closing the dialog or dismissing a toast never acknowledges a receipt.
   function open() {
     const dialog = panel.current
     if (!dialog || dialog.open) return
-    setToast(false); setNotice(""); setData(null)
+    setToast(false); setNotice(""); setData(null); setPreview(null)
     dialog.showModal(); heading.current?.focus({ preventScroll: true }); void load(true)
   }
 
-  function resetSelection() { publishOperation.current = null; setNotice(""); setSelected([]) }
+  function resetSelection() { publishOperation.current = null; publishSourceToken.current = null; setPreview(null); setPreviewError(false); setNotice(""); setSelected([]) }
   async function publish() {
     if (mutating.current || !data?.canWrite || !chosenRecipient || !chosenClass || !selected.length || selected.some(cue => !chosenRecipient.cues.includes(cue))) return
+    if (!uncertain && sourceSnapshots && includeSources && !previewValid) return
     const operation = publishOperation.current ?? crypto.randomUUID()
+    if (!publishOperation.current) publishSourceToken.current = sourceSnapshots && includeSources ? preview?.token ?? null : null
     publishOperation.current = operation
+    const token = publishSourceToken.current
     mutating.current = true; const request = ++generation.current; setBusy(true); setNotice("")
     try {
-      const result = await supabase.rpc("publish_classroom_handoff", {
+      const result = await supabase.rpc(token ? "publish_classroom_handoff_with_sources" : "publish_classroom_handoff", {
         p_org: organization, p_user: user, p_id: operation, p_class: classId, p_recipient: recipientId, p_cues: selected,
+        ...(token ? { p_token: token } : {}),
       })
       if (!active.current || request !== generation.current) return
+      if (result.error?.code === "22023" && result.error.message === "Handoff source preview changed; refresh and review") {
+        publishOperation.current = null; publishSourceToken.current = null; uncertainOperation.current = false; setUncertain(false)
+        setPreview(null); setPreviewRevision(value => value + 1)
+        setNotice("Shared source items changed. Review the refreshed preview before sending.")
+        return
+      }
       if (result.error || result.data?.id !== operation) throw new Error("Unconfirmed publish")
       setNotice("Handoff sent. The recipient still needs to acknowledge it.")
-      setSelected([]); setRecipientId(""); publishOperation.current = null; uncertainOperation.current = false; setUncertain(false)
+      setSelected([]); setRecipientId(""); publishOperation.current = null; publishSourceToken.current = null; setPreview(null); uncertainOperation.current = false; setUncertain(false)
     } catch { if (active.current && request === generation.current) { uncertainOperation.current = true; setUncertain(true); setNotice("Handoff not confirmed. Retry the same selection to check for a receipt. Do not send another copy before checking recent handoffs.") } }
     finally { mutating.current = false; if (active.current) { setBusy(false); void load(true) } }
   }
@@ -134,6 +197,66 @@ function HandoffControl({ organization, user }: { organization: string; user: st
     finally { mutating.current = false; if (active.current) { setBusy(false); void load(true) } }
   }
   function closeForNavigation() { navigating.current = true; panel.current?.close() }
+
+  const composer = !!data && data.choices.length > 0 && <details className="rj-card p-3 space-y-2">
+            <summary className="font-semibold cursor-pointer min-h-11 flex items-center">Send a classroom handoff</summary>
+            <fieldset className="space-y-3" disabled={busy || !data.canWrite || !data.timezone}>
+              <div><label htmlFor={classroomInput} className="block">Classroom</label><select id={classroomInput} className="rj-input" disabled={uncertain} value={classId} onChange={e => { setClassId(e.target.value); setRecipientId(""); resetSelection() }}>
+                <option value="">Choose a classroom</option>{data.choices.map(c => <option key={c.id} value={c.id}>{c.name} · {c.branch_name}</option>)}
+              </select></div>
+              <div><label htmlFor={recipientInput} className="block">Incoming staff</label><select id={recipientInput} className="rj-input" disabled={!chosenClass || uncertain} value={recipientId} onChange={e => { setRecipientId(e.target.value); resetSelection() }}>
+                <option value="">Choose incoming staff</option>{chosenClass?.recipients.map(staff => <option key={staff.id} value={staff.id}>{staff.name}</option>)}
+              </select></div>
+              <fieldset className="space-y-2" disabled={!chosenRecipient || uncertain}><legend className="font-medium">Follow-ups to review</legend>
+                {chosenRecipient?.cues.map(cue => <label key={cue} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={selected.includes(cue)} onChange={e => { publishOperation.current = null; publishSourceToken.current = null; setPreview(null); setPreviewError(false); setSelected(current => e.target.checked ? [...current, cue] : current.filter(value => value !== cue)) }} />{cues[cue].caption}</label>)}
+              </fieldset>
+              {sourceSnapshots && selectionAuthorized && selected.length > 0 && <div className="rounded-xl border border-[var(--rj-border)] p-3 space-y-2">
+                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={includeSources} disabled={uncertain}
+                  onChange={e => { setIncludeSources(e.target.checked); setPreview(null); setPreviewError(false); publishOperation.current = null; publishSourceToken.current = null }} />Include shared pending source items</label>
+                {includeSources && !uncertain && <>
+                  <p className="text-xs">Today&apos;s explicitly linked class tasks and meal services only, up to 20 of each. No child records or attendance events are copied.</p>
+                  {previewError ? <p role="alert">Source items could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={() => { setPreviewError(false); setPreviewRevision(value => value + 1) }}>Retry preview</button></p>
+                    : !previewValid ? <p role="status">Checking shared source items…</p> : <>
+                      {selected.includes("tasks") && !preview?.taskSourcesAvailable && <p className="text-xs">Specific class task links are not supported in this workspace. The task review cue still applies.</p>}
+                      {!preview?.items.length && <p>No eligible pending source items found. This is not proof all work is complete.</p>}
+                      {(preview?.moreTasks || preview?.moreMeals) && <p>Additional eligible items exist; review the source workspace for the rest.</p>}
+                      <ul className="space-y-1">{preview?.items.map(source => <li key={source.kind+source.id} className="text-sm break-words"><strong>{sourceHeading(source)}</strong> · {sourceState(source)}</li>)}</ul>
+                    </>}
+                </>}
+              </div>}
+              <p className="text-xs">Only shared review cues and verified source links are sent. Do not enter duplicate source records. This handoff does not reassign or complete tasks, change attendance or meals, or submit a report.</p>
+              <button type="button" className="rj-button rj-button-primary" disabled={!selectionAuthorized || !selected.length || (!uncertain && sourceSnapshots && includeSources && !previewValid)} onClick={() => void publish()}>{uncertain ? "Retry same handoff" : "Send handoff"}</button>
+              {uncertain && <button type="button" className="rj-button rj-button-secondary" onClick={() => { uncertainOperation.current = false; setUncertain(false); resetSelection(); setRecipientId(""); setNotice("Draft cleared. If the earlier send was received, it remains in recent history.") }}>Clear draft after checking history</button>}
+            </fieldset>
+            {!data.timezone && <p>Set the organization reporting timezone before sending.</p>}
+          </details>
+  const renderReceipt = (row: Row) => <li key={row.id} className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
+            <h4 className="font-semibold break-words">{row.class_name} · {row.branch_name}</h4>
+            <p className="text-sm break-words">{row.sender_name} → {row.recipient_name}</p>
+            <p className="text-xs">Sent {new Date(row.published_at).toLocaleString(undefined, { timeZone: row.timezone })} · {row.timezone}</p>
+            <p className="font-semibold text-sm">{row.acknowledged_at ? `Acknowledged ${new Date(row.acknowledged_at).toLocaleString(undefined, { timeZone: row.timezone })}` : "Awaiting acknowledgment"}</p>
+            {row.incoming_pending && <button type="button" className="rj-button rj-button-primary" disabled={busy || !data?.canWrite} onClick={() => void acknowledge(row)}>Acknowledge receipt</button>}
+            <p className="text-xs">Acknowledgment records receipt only, not completion.</p>
+            <ul className="space-y-2">{row.cues.filter(cue => Object.hasOwn(cues, cue)).map(cue => <li key={cue}>
+              <p className="font-medium text-sm">{cues[cue].caption}</p><p className="text-xs">{cues[cue].explanation}</p>
+              <Link className="rj-button rj-button-secondary mt-1" href={cues[cue].href} onNavigate={closeForNavigation}>Open {cue === "tasks" ? "tasks" : cue === "attendance" ? "attendance" : "meals"}</Link>
+            </li>)}</ul>
+            {row.sourceSnapshot && <section className="space-y-2 border-t border-[var(--rj-border)] pt-2">
+              <p className="font-medium text-sm">Specific source items at publication</p>
+              {row.sourceCapturedAt && <p className="text-xs">Captured {new Date(row.sourceCapturedAt).toLocaleString(undefined, { timeZone: row.timezone })}</p>}
+              <p className="text-xs">Bounded snapshot when sent, not a complete shift or current completion. Only links still permitted by your current source access appear.</p>
+              {row.sourceLinksUnavailable ? <p role="status" className="text-xs">Specific links could not be verified. Review the source workspace directly.</p>
+                : !row.sources?.length && <p className="text-xs">No specific source links are available to you.</p>}
+              <ul className="space-y-2">{row.sources?.map(source => {
+                const href = sourceHref(source, row.class_id)
+                const focus = source.kind === "task" ? taskFocusToken(source.id) : mealFocusToken(source.id)
+                return <li key={source.kind+source.id} className="text-sm rounded-lg border border-[var(--rj-border)] p-2 break-words">
+                  <p className="font-medium">{sourceHeading(source)}</p><p className="text-xs">{sourceState(source)} · {source.day}</p>
+                  {href && focus && <DeepFocusLink className="rj-button rj-button-secondary mt-1" href={href} focus={focus} onNavigate={closeForNavigation}>Open linked {source.kind === "task" ? "task" : "meal service"}</DeepFocusLink>}
+                </li>
+              })}</ul>
+            </section>}
+          </li>
 
   return <>
     <button ref={bell} type="button" title="Classroom handoffs" aria-label={data?.pending ? `Classroom handoffs: ${data.pending} awaiting acknowledgment` : "Classroom handoffs"}
@@ -165,39 +288,13 @@ function HandoffControl({ organization, user }: { organization: string; user: st
         {data && <>
           <p className="font-semibold">{data.pending} awaiting your acknowledgment</p>
           {!data.canWrite && <p>Editing is currently unavailable. You can review authorized receipts but cannot send or acknowledge them.</p>}
-          {data.choices.length > 0 && <details className="rj-card p-3 space-y-2">
-            <summary className="font-semibold cursor-pointer min-h-11 flex items-center">Send a classroom handoff</summary>
-            <fieldset className="space-y-3" disabled={busy || !data.canWrite || !data.timezone}>
-              <div><label htmlFor={classroomInput} className="block">Classroom</label><select id={classroomInput} className="rj-input" disabled={uncertain} value={classId} onChange={e => { setClassId(e.target.value); setRecipientId(""); resetSelection() }}>
-                <option value="">Choose a classroom</option>{data.choices.map(c => <option key={c.id} value={c.id}>{c.name} · {c.branch_name}</option>)}
-              </select></div>
-              <div><label htmlFor={recipientInput} className="block">Incoming staff</label><select id={recipientInput} className="rj-input" disabled={!chosenClass || uncertain} value={recipientId} onChange={e => { setRecipientId(e.target.value); resetSelection() }}>
-                <option value="">Choose incoming staff</option>{chosenClass?.recipients.map(staff => <option key={staff.id} value={staff.id}>{staff.name}</option>)}
-              </select></div>
-              <fieldset className="space-y-2" disabled={!chosenRecipient || uncertain}><legend className="font-medium">Follow-ups to review</legend>
-                {chosenRecipient?.cues.map(cue => <label key={cue} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={selected.includes(cue)} onChange={e => { publishOperation.current = null; setSelected(current => e.target.checked ? [...current, cue] : current.filter(value => value !== cue)) }} />{cues[cue].caption}</label>)}
-              </fieldset>
-              <p className="text-xs">Only shared review cues are sent. Do not enter duplicate source records. This handoff does not reassign or complete tasks, change attendance or meals, or submit a report.</p>
-              <button type="button" className="rj-button rj-button-primary" disabled={!chosenRecipient || !selected.length} onClick={() => void publish()}>{uncertain ? "Retry same handoff" : "Send handoff"}</button>
-              {uncertain && <button type="button" className="rj-button rj-button-secondary" onClick={() => { uncertainOperation.current = false; setUncertain(false); resetSelection(); setRecipientId(""); setNotice("Draft cleared. If the earlier send was received, it remains in recent history.") }}>Clear draft after checking history</button>}
-            </fieldset>
-            {!data.timezone && <p>Set the organization reporting timezone before sending.</p>}
-          </details>}
+          {data.pending > 0 && <><h3 className="rj-heading-3">Incoming handoffs</h3>
+            <ul className="space-y-3">{data.rows.filter(row => row.incoming_pending).map(renderReceipt)}</ul></>}
+          {composer}
           <h3 className="rj-heading-3">Recent handoffs</h3>
           {!data.rows.length && <p>No handoffs are available in your current classroom access.</p>}
           {data.rows.length === 100 && <p className="text-xs">Showing up to 100 authorized receipts, with your unacknowledged receipts first.</p>}
-          <ul className="space-y-3">{data.rows.map(row => <li key={row.id} className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
-            <h4 className="font-semibold break-words">{row.class_name} · {row.branch_name}</h4>
-            <p className="text-sm break-words">{row.sender_name} → {row.recipient_name}</p>
-            <p className="text-xs">Sent {new Date(row.published_at).toLocaleString(undefined, { timeZone: row.timezone })} · {row.timezone}</p>
-            <p className="font-semibold text-sm">{row.acknowledged_at ? `Acknowledged ${new Date(row.acknowledged_at).toLocaleString(undefined, { timeZone: row.timezone })}` : "Awaiting acknowledgment"}</p>
-            <ul className="space-y-2">{row.cues.filter(cue => Object.hasOwn(cues, cue)).map(cue => <li key={cue}>
-              <p className="font-medium text-sm">{cues[cue].caption}</p><p className="text-xs">{cues[cue].explanation}</p>
-              <Link className="rj-button rj-button-secondary mt-1" href={cues[cue].href} onNavigate={closeForNavigation}>Open {cue === "tasks" ? "tasks" : cue === "attendance" ? "attendance" : "meals"}</Link>
-            </li>)}</ul>
-            {row.incoming_pending && <button type="button" className="rj-button rj-button-primary" disabled={busy || !data.canWrite} onClick={() => void acknowledge(row)}>Acknowledge receipt</button>}
-            <p className="text-xs">Acknowledgment records receipt only, not completion.</p>
-          </li>)}</ul>
+          <ul className="space-y-3">{data.rows.filter(row => !row.incoming_pending).map(renderReceipt)}</ul>
         </>}
       </div>
       <footer className={styles.footer}><p className="text-xs">Dismissed alerts stay available here.</p><button type="button" className="rj-button rj-button-secondary" onClick={() => panel.current?.close()}>Close</button></footer>

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node test runner. */
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { isDeepFocusToken, deepFocusHref, taskFocusToken, parseTaskDate } = require('./helpers/load-ts.cjs')('lib/deep-focus.ts')
+const { isDeepFocusToken, deepFocusHref, taskFocusToken, parseTaskDate, workspacePage, mealFocusToken } = require('./helpers/load-ts.cjs')('lib/deep-focus.ts')
 
 test('focus is opt-in, preserves scoped route parameters and rejects selector-like tokens', () => {
   assert.equal(deepFocusHref('/sessions?client=a&group=1', 'schedule-form'), '/sessions?client=a&group=1&focus=schedule-form')
@@ -17,4 +17,12 @@ test('only a canonical calendar date and concrete task id become identifiers', (
   assert.equal(parseTaskDate('2024-02-29'), '2024-02-29')
   assert.equal(parseTaskDate('2025-02-29'), '')
   assert.equal(parseTaskDate('2026-12-05T00:00:00Z'), '')
+})
+
+test('source links accept bounded numeric pages and UUID meal focus tokens',()=>{
+  assert.equal(workspacePage('2'),2)
+  assert.equal(workspacePage('100000'),100000)
+  for(const invalid of ['100001','-1','1e2','x','01',null])assert.equal(workspacePage(invalid),0)
+  assert.equal(mealFocusToken('00000000-0000-4000-8000-000000000001'),'meal-00000000-0000-4000-8000-000000000001')
+  assert.equal(mealFocusToken('javascript:alert()'),null)
 })

@@ -28,3 +28,13 @@ export function parseTaskDate(value: string | null) {
   const instant = new Date(value)
   return !Number.isNaN(instant.valueOf()) && instant.toISOString().slice(0, 10) === value ? value : ""
 }
+
+// Links to a source use only bound page numbers and validated UUID/date tokens.
+export function workspacePage(value: string | null) {
+  if (!value || !/^(0|[1-9][0-9]{0,5})$/.test(value)) return 0
+  const number = Number(value)
+  return number <= 100000 ? number : 0
+}
+export function mealFocusToken(id: unknown) {
+  return taskFocusToken(id)?.replace(/^task-/, "meal-") ?? null
+}
