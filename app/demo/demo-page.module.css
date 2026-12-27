@@ -1,0 +1,20 @@
+.page {
+  min-height: 100vh;
+  color: #173b35;
+  background: radial-gradient(ellipse at 100% 0%, #e5f5f2 0%, transparent 42rem), radial-gradient(ellipse at 0% 22%, #f2edfb 0%, transparent 38rem), #fcfdfa;
+}
+.content { max-width: 68rem; margin: auto; padding: .9rem 1rem 2.4rem; display: grid; gap: 1.05rem; }
+.hero { display: grid; gap: .65rem; border: 1px solid #c8ded5; border-radius: 1.5rem; padding: clamp(1rem, 4vw, 2rem); background: linear-gradient(140deg, #e4f8ee, #f9fcf9 62%, #eee8fa); }
+.eyebrow { color: #23574c; font-size: .82rem; font-weight: 800; text-transform: none; }
+.hero h1 { color: #173b35; font-size: clamp(2rem, 5.4vw, 3.5rem); letter-spacing: -.04em; line-height: 1.06; font-weight: 800; max-width: 22ch; }
+.hero h1 span { color: #116355; }
+.lede { max-width: 60ch; color: #405d54; font-size: clamp(.96rem, 2.2vw, 1.08rem); }
+.heroActions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin-top: .15rem; }
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; text-align: center; color: #145649; background: #fff; border: 1px solid #b0cfc2; border-radius: 999px; min-height: 2.8rem; padding: .42rem .85rem; font-size: .91rem; line-height: 1.25; font-weight: 800; }
+.primary { background: #145649; color: #fff; border-color: #145649; }
+.primary:focus-visible, .secondary:focus-visible { outline: 3px solid #8254bc; outline-offset: 3px; }
+.fine { font-size: .81rem; line-height: 1.4; color: #405d54; }
+.toursHeader { margin-top: .6rem; }
+.toursHeader h2 { font-size: clamp(1.4rem, 3vw, 2rem); line-height: 1.2; font-weight: 800; }
+.toursHeader p { color: #405d54; margin-top: .3rem; }
+@media (min-width: 44rem) { .content { padding: 1.3rem 1.5rem 3rem; gap: 1.3rem; } }
