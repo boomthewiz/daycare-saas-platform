@@ -207,7 +207,7 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
    const linear=v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4
    const lum=color=>color.map(linear).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
    const contrast=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
-   const surface=rgb(read('color','--rj-surface')),mint=rgb(read('color','--rj-mint-50')),primary=rgb(body.color),secondaryText=rgb(getComputedStyle(footer.querySelector('p')).color)
+   const surface=rgb(read('color','--rj-surface')),mint=rgb(read('color','--rj-mint-50')),primary=rgb(body.color),secondaryText=rgb(getComputedStyle(header.querySelector('button[aria-label$="checklist timezone"]')).color)
    // Composite the real two glass layers over black/white (worst-case backing).
    const endpoints=[.72,.60].flatMap((alpha,i)=>[0,255].map(back=>surface.map((v,j)=>alpha*(i?surface:mint)[j]+(1-alpha)*(.75*v+.25*back))))
    const readable=endpoints.every(bg=>contrast(primary,bg)>=4.5&&contrast(secondaryText,bg)>=4.5)

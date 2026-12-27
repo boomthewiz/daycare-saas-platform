@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { tourSteps, tourStorageKey, parseTourProgress, type TourFamily } from "@/lib/page-tours"
 import { usePortal } from "@/components/PortalProvider"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { tutorials, getFeature } from "@/lib/feature-registry"
 
 const progressEvent = "rejoyce:learning-changed"
@@ -76,8 +77,7 @@ function TourContent({ family, blocked }: { family: TourFamily; blocked: boolean
     </div>
     {blocked && <p>Walkthrough paused while an editor is open. Finish or close your work before resuming.</p>}
     {storageError && <p role="status">This browser could not save learning progress. Progress is kept only while this page stays open.</p>}
-    <details><summary className="cursor-pointer underline">Written page help</summary><ol className="mt-3 list-decimal space-y-3 pl-5">{steps.map(item => <li key={item.title}><strong>{t(item.title)}</strong><p>{t(item.text)}</p></li>)}</ol></details>
-    <p className="text-sm">Personal learning is saved for this user and organization on this browser. It does not change workspace readiness.</p>
+    <div className="flex items-start gap-1"><details className="min-w-0"><summary className="cursor-pointer underline">Written page help</summary><ol className="mt-3 list-decimal space-y-3 pl-5">{steps.map(item => <li key={item.title}><strong>{t(item.title)}</strong><p>{t(item.text)}</p></li>)}</ol></details><ContextTooltip label="About walkthrough progress">Saved in this browser for you and this organization. Readiness is unchanged.</ContextTooltip></div>
     {active && <>
       {rect && <div aria-hidden="true" className="pointer-events-none fixed z-30 rounded-xl border-4 border-teal-600 ring-4 ring-white/80" style={rect} />}
       <aside ref={coach} role="region" aria-label="Page walkthrough" className="fixed inset-x-3 bottom-20 z-40 max-h-[55dvh] overflow-auto rounded-2xl border-2 border-teal-700 bg-white p-5 text-gray-900 shadow-xl sm:left-auto sm:right-6 sm:w-[26rem]">

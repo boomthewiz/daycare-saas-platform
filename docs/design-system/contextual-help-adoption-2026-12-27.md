@@ -5,7 +5,7 @@ Use the shared ContextTooltip for brief optional descriptions and exact date/tim
 This pass covers:
 - Home, today's checklist, needs attention, branch picker, Tasks, Attendance, Meals, and classroom handoffs.
 - Schedule/calendar/staff and activity forms, Classes, People, child and staff profile, import, invitation, My Sessions, activity/session administration and context choices.
-- Setup, preferences, appearance, staff care groups, roles, Profile/security settings, access requests, reviews, billing, support, service model, scheduling timezone, setup readiness, Operational Reports and classroom handoff report.
+- Existing optional walkthrough progress, Setup, preferences, appearance, staff care groups, roles, Profile/security settings, access requests, reviews, billing, support, service model, scheduling timezone, setup readiness, Operational Reports and classroom handoff report.
 
 Intentional exceptions: marketing, public demo and SEO copy, onboarding/auth instructions; redirects and page wrappers that render the above shared components; clinical session recording/timers, notes, target definitions and record/overwrite warnings; exact scheduling, attendance and service times used for decisions; row-level reporting provenance; required form labels/help, consent, security, pricing, permissions, data-retention and readiness controls; status, staleness, missing versus zero and safety caveats. No data, permission, schema, business logic or hosted configuration changes. Existing action names and icon-only controls retain their accessible labels.
 
