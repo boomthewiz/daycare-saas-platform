@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { ChevronDown, ChevronUp, Clock3, History as HistoryIcon, Pencil, Plus, RefreshCw, Settings2, UserRound, Users } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { supabase } from "@/lib/supabase"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -14,7 +15,7 @@ type Choice = { id: string; name: string; branch_id?: string }
 type History = Observation & { room_label: string; site_label: string; room_capacity: number | null; site_capacity: number | null; branch_name: string; class_name: string | null }
 type Workspace = { organizationId: string; userId: string; asOf: string; timezone: string | null; canWrite: boolean; sites: Site[]; rooms: Room[]; branches: Choice[]; classes: Choice[]; history: History[]; historyHasMore: boolean; room: string | null; page: number }
 type Kind = "site" | "room" | "observation" | "correction"
-type Form = { kind: Kind; id: string; version: number; label: string; capacity: string; active: boolean; site: string; siteVersion: number; branch: string; classroom: string; room: string; roomVersion: number; children: string; supervising: string; reason: string; confirmed: boolean }
+type Form = { kind: Kind; id: string; version: number; label: string; capacity: string; active: boolean; site: string; siteVersion: number; branch: string; classroom: string; room: string; roomVersion: number; children: string; supervising: string; reason: string; confirmed: boolean; observedAt?: string; observedTimezone?: string }
 const empty = (kind: Kind): Form => ({ kind, id: crypto.randomUUID(), version: 0, label: "", capacity: "", active: true, site: "", siteVersion: 0, branch: "", classroom: "", room: "", roomVersion: 0, children: "", supervising: "", reason: "", confirmed: false })
 const count = (value: string) => value === "" ? null : /^\d{1,5}$/.test(value) && Number(value) <= 10000 ? Number(value) : NaN
 const display = (value: number | null) => value === null ? "Unknown" : String(value)
@@ -22,16 +23,31 @@ const instant = (value: string, timezone?: string | null) => {
   try { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long", timeZone: timezone || "UTC" }).format(new Date(value)) }
   catch { return value }
 }
+const earlierDay = (observedAt: string, asOf: string, timezone: string) => {
+  try {
+    const day = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: timezone })
+    return day.format(new Date(observedAt)) !== day.format(new Date(asOf))
+  } catch { return false }
+}
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded border p-2"
-function observationFacts(o: Observation) {
-  return <dl className="grid grid-cols-2 gap-2"><div><dt className="text-xs">Children observed</dt><dd className="text-lg font-semibold">{display(o.children_count)}</dd></div><div><dt className="text-xs">Directly supervising staff observed</dt><dd className="text-lg font-semibold">{display(o.supervising_count)}</dd></div></dl>
+const compactButton = "rj-button rj-button-action"
+const tile = "min-w-0 rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] bg-[var(--workspace-glass)] px-3 py-2 shadow-[inset_0_1px_var(--rj-glass-edge)]"
+function observationFacts(observation: Observation | null, compact = false) {
+  return <dl className="grid grid-cols-2 gap-2">
+    <div className={tile}><dt className="flex items-center gap-1 text-xs font-semibold text-[var(--rj-text-secondary)]"><Users size={15} aria-hidden="true" className="shrink-0" />Children</dt><dd className={`${compact || observation?.children_count === null ? "text-xl" : "text-3xl"} font-bold tabular-nums leading-tight`}>{observation ? display(observation.children_count) : "—"}</dd></div>
+    <div className={tile}><dt className="flex items-center gap-1 text-xs font-semibold text-[var(--rj-text-secondary)]"><UserRound size={15} aria-hidden="true" className="shrink-0" />Supervising staff</dt><dd className={`${compact || observation?.supervising_count === null ? "text-xl" : "text-3xl"} font-bold tabular-nums leading-tight`}>{observation ? display(observation.supervising_count) : "—"}</dd></div>
+  </dl>
+}
+function revealHeading(heading: HTMLElement | null) {
+  heading?.focus({ preventScroll: true })
+  heading?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" })
 }
 
 export default function CoverageWorkspace() {
   const { data: caps, loading, error: accessError } = useEffectiveCapabilities()
-  if (isDemoEnvironment) return <section className="rj-card p-5"><h1 className="rj-heading-1">Room coverage observations</h1><p>This owner pilot is not available in the public practice environment. It will not create temporary guest coverage records.</p><Link href="/reports">Back to reports</Link></section>
+  if (isDemoEnvironment) return <section className="rj-card p-5"><h1 className="rj-heading-2">Room coverage</h1><p>This owner pilot is not available in the public practice environment. It will not create temporary guest coverage records.</p><Link href="/reports">Back to reports</Link></section>
   if (loading) return <p role="status">Checking coverage access…</p>
-  if (!caps?.owner || !caps.reports) return <section className="rj-card p-5"><h1 className="rj-heading-1">Room coverage observations</h1><p>{accessError || "An authorized center owner is required for this initial pilot."}</p><Link href="/reports">Back to reports</Link></section>
+  if (!caps?.owner || !caps.reports) return <section className="rj-card p-5"><h1 className="rj-heading-2">Room coverage</h1><p>{accessError || "An authorized center owner is required for this initial pilot."}</p><Link href="/reports">Back to reports</Link></section>
   return <CoverageOwnerWorkspace key={JSON.stringify(caps)} caps={caps} />
 }
 function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
@@ -39,9 +55,11 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
   const [roomId, setRoomId] = useState<string | null>(null), [page, setPage] = useState(0)
   const [form, setForm] = useState<Form | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
+  const [manageOpen, setManageOpen] = useState(false)
   const generation = useRef(0), attempt = useRef<{ key: string; op: string } | null>(null)
   const data = loaded?.room === roomId && loaded.page === page ? loaded : null
-  const formHeading = useRef<HTMLHeadingElement>(null)
+  const formHeading = useRef<HTMLHeadingElement>(null), historyHeading = useRef<HTMLHeadingElement>(null)
+  const nextHistoryFocus = useRef(false), returnHistoryFocus = useRef<string | null>(null), formReturnFocus = useRef<HTMLElement | null>(null)
   const load = useCallback(async (selected = roomId, historyPage = page) => {
     const request = ++generation.current
     setData(null); setBusy(true); setError("")
@@ -57,7 +75,7 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
     const timer = window.setTimeout(() => void load(), 0)
     const lock = (event: Event) => {
       if ((event as CustomEvent<string>).detail === "unlocked") void load()
-      else { counter.current++; setData(null); setForm(null); attempt.current = null; setBusy(false); setNotice(""); setError("") }
+      else { counter.current++; setData(null); setForm(null); attempt.current = null; formReturnFocus.current = null; nextHistoryFocus.current = false; returnHistoryFocus.current = null; setBusy(false); setNotice(""); setError(""); setManageOpen(false) }
     }
     window.addEventListener("rejoyce:device-state", lock)
     return () => { clearTimeout(timer); counter.current++; window.removeEventListener("rejoyce:device-state", lock) }
@@ -65,15 +83,28 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
   const formId = form?.id
   useEffect(() => {
     if (!formId) return
-    const heading = formHeading.current
-    heading?.focus({ preventScroll: true })
-    heading?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" })
+    revealHeading(formHeading.current)
   }, [formId])
-  const begin = (value: Form) => { setForm(value); attempt.current = null; setError(""); setNotice("") }
+  useEffect(() => {
+    if (!data) return
+    if (roomId && nextHistoryFocus.current) { nextHistoryFocus.current = false; revealHeading(historyHeading.current) }
+    else if (!roomId && returnHistoryFocus.current) {
+      const id = returnHistoryFocus.current
+      returnHistoryFocus.current = null
+      document.getElementById(`coverage-history-${id}`)?.focus()
+    }
+  }, [data, roomId])
+  const begin = (value: Form) => { formReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setForm(value); attempt.current = null; setError(""); setNotice("") }
+  const cancelForm = () => { setForm(null); attempt.current = null; setError(""); formReturnFocus.current?.focus(); formReturnFocus.current = null }
   const editSite = (site: Site) => begin({ ...empty("site"), id: site.id, version: site.version, label: site.label, capacity: site.reported_capacity?.toString() ?? "", active: site.active })
   const editRoom = (room: Room) => begin({ ...empty("room"), id: room.id, version: room.version, label: room.label, capacity: room.reported_capacity?.toString() ?? "", active: room.active, site: room.site_id, siteVersion: room.site_version, branch: room.branch_id, classroom: room.class_id || "" })
   const set = (patch: Partial<Form>) => setForm(current => current ? { ...current, ...patch } : current)
-  const choose = (id: string) => { setForm(null); attempt.current = null; setRoomId(id); setPage(0); setNotice("") }
+  const choose = (id: string | null) => {
+    if (id === roomId && id) { revealHeading(historyHeading.current); return }
+    if (id) nextHistoryFocus.current = true
+    else if (roomId) returnHistoryFocus.current = roomId
+    setForm(null); attempt.current = null; setRoomId(id); setPage(0); setNotice("")
+  }
   const writable = !!data?.canWrite && caps.canWrite
   const save = async () => {
     if (!form || !data || !caps || !writable || busy) return
@@ -95,63 +126,112 @@ function CoverageOwnerWorkspace({ caps }: { caps: EffectiveCapabilities }) {
       else if (form.kind === "observation") set({ confirmed: false })
       setError(result.error?.message || "Save not confirmed. For a new observation, re-confirm the counts are still current before retrying."); setBusy(false); return
     }
-    setForm(null); attempt.current = null; setNotice("Saved with server-recorded time. Previous records are preserved.")
+    setForm(null); attempt.current = null; setNotice("Saved. History preserved.")
     await load()
   }
   const room = data?.rooms.find(item => item.id === roomId)
-  return <div className="mx-auto max-w-5xl space-y-4 min-w-0">
-    <header className="rj-workspace-banner space-y-2"><Link href="/reports" className="underline text-sm">Back to reports</Link><h1 className="rj-heading-1">Room coverage observations</h1><p>Owner pilot · manually recorded room counts, not continuous monitoring or a licensing ratio assessment.</p></header>
-    <section className="rj-card p-4 space-y-2"><p><strong>Manual observation only.</strong> Physically count children and directly supervising staff at the room. Do not copy the roster, staff schedule or attendance totals. Unknown is not zero.</p><p className="text-sm">Staff eligibility is not verified. No counts are combined across rooms, no ratio is calculated, and no licensing or subsidy report is submitted. Capacity is owner-reported, not a verified permit limit. A branch is a grouping, not a licensed site.</p><p className="text-sm">{data ? `Records loaded ${instant(data.asOf, data.timezone)} · ${data.timezone || "UTC display; reporting timezone not configured"}` : "No coverage snapshot loaded."}</p><button className="rj-button rj-button-secondary" disabled={busy} onClick={() => { setForm(null); attempt.current = null; void load() }}>Reload observations</button></section>
-    {error && !form && <p role="alert" className="rj-card p-3 break-words">{error}</p>}{notice && <p role="status">{notice}</p>}
+  const hasActiveSite = data?.sites.some(site => site.active)
+  const orderedRooms = data ? [...data.rooms].sort((a,b) => Number(b.active && b.site_active && b.mapping_active) - Number(a.active && a.site_active && a.mapping_active) || a.label.localeCompare(b.label)) : []
+  return <div className="mx-auto max-w-5xl space-y-3 min-w-0">
+    <header className="rj-workspace-banner space-y-1 !p-3 sm:!p-4">
+      <div className="flex flex-wrap justify-between items-center gap-2"><div><Link href="/reports" className="underline text-xs">Back to reports</Link><h1 className="rj-heading-2">Room coverage</h1></div>
+        <button className={`${compactButton} rj-button-secondary !px-3`} disabled={busy} onClick={() => { setForm(null); attempt.current = null; setNotice(""); void load() }}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
+      </div>
+      <p className="text-sm font-semibold">Manually recorded counts · not live presence or a licensing ratio</p>
+    </header>
+    {error && !form && <p role="alert" className="rj-card p-3 break-words">{error}</p>}
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {!data && busy && <p role="status" className="text-sm p-2">Loading recorded counts…</p>}
+    {!data && !busy && !error && <p role="status">No coverage snapshot loaded.</p>}
     {data && <>
-      {!writable && <p role="status">Read-only access. Previous observations remain available.</p>}
-      <section className="rj-card p-4 space-y-3"><h2 className="rj-heading-2">Physical sites</h2><p className="text-sm">Create a separate site for each physical facility. Do not enter permit numbers, personal information or documents.</p>
-        <button className="rj-button rj-button-primary" disabled={!writable || busy} onClick={() => begin(empty("site"))}>Add physical site</button>
-        {data.sites.length === 0 && <p>No sites configured.</p>}
-        {data.sites.map(site => <div key={site.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"><div className="min-w-0 break-words"><strong>{site.label}</strong><p className="text-sm">Reported capacity: {display(site.reported_capacity)} · version {site.version}{site.active ? "" : " · retired"}</p></div><button className="rj-button rj-button-secondary" disabled={!writable || busy} onClick={() => editSite(site)}>Edit site</button></div>)}
-      </section>
-      <section className="rj-card p-4 space-y-3"><h2 className="rj-heading-2">Physical rooms</h2><p className="text-sm">Map a room explicitly to its physical site and branch. An optional reusable class is an administrative association only.</p>
-        <button className="rj-button rj-button-primary" disabled={!writable || busy || !data.sites.some(site => site.active)} onClick={() => begin(empty("room"))}>Add physical room</button>
-        {data.rooms.length === 0 && <p>No rooms configured. No room headcount can be inferred.</p>}
-        <div className="grid gap-3 md:grid-cols-2">{data.rooms.map(item => <article className="rj-card min-w-0 space-y-2 p-3" key={item.id}><h3 className="font-semibold break-words">{item.label}</h3><p className="text-sm break-words">{item.site_label} · {item.branch_name}{item.class_name ? ` · linked class: ${item.class_name}` : ""}</p><p className="text-sm">Reported room capacity: {display(item.reported_capacity)} · version {item.version}</p>
-          {!item.active || !item.site_active || !item.mapping_active ? <p className="text-sm font-semibold">Retired or mapping needs review. No new observation.</p> : null}
-          {item.latest ? <div className="space-y-2"><p className="text-sm font-semibold">Last recorded observation, not current presence</p>{observationFacts(item.latest)}<p className="text-xs">{instant(item.latest.observed_at, item.latest.timezone)} · {item.latest.timezone}{item.latest.room_version !== item.version || item.latest.site_version !== item.site_version ? " · earlier configuration" : ""}</p></div> : <p className="text-sm">No observation recorded. Children and staff: unknown.</p>}
-          <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-secondary" disabled={busy} onClick={() => choose(item.id)}>Observation history</button>
-            <button className="rj-button rj-button-secondary" disabled={!writable || busy} onClick={() => editRoom(item)}>Edit room</button>
-            <button className="rj-button rj-button-primary" disabled={!writable || busy || !data.timezone || !item.active || !item.site_active || !item.mapping_active} onClick={() => begin({ ...empty("observation"), room: item.id, roomVersion: item.version, siteVersion: item.site_version, label: item.label })}>Record now</button></div>
-          {!data.timezone && <p className="text-xs">Configure the reporting timezone before recording.</p>}
-        </article>)}</div>
-      </section>
+      {!writable && <p role="status" className="text-sm">Read-only access. Previous observations remain available.</p>}
       {form && <form aria-label="Coverage entry" className="rj-card p-4 space-y-3" onSubmit={event => { event.preventDefault(); void save() }}>
-        <h2 className="rj-heading-2 scroll-mt-24" ref={formHeading} tabIndex={-1}>{form.kind === "site" ? "Physical site details" : form.kind === "room" ? "Physical room details" : form.kind === "observation" ? `Record observation · ${form.label}` : "Correct the original observation"}</h2>
+        <h2 className="rj-heading-3 scroll-mt-24" ref={formHeading} tabIndex={-1}>{form.kind === "site" ? "Physical site details" : form.kind === "room" ? "Physical room details" : form.kind === "observation" ? `Record count · ${form.label}` : "Correct original count"}</h2>
         {error && <p role="alert" className="break-words">{error}</p>}
         <fieldset disabled={busy || !writable} className="space-y-3 min-w-0">
           {form.kind === "site" || form.kind === "room" ? <>
-            <label className="block">Name<input className={field} value={form.label} maxLength={100} required onChange={event => set({ label: event.target.value })} /></label>
-            <label className="block">Reported capacity (leave blank if unknown)<input className={field} inputMode="numeric" value={form.capacity} onChange={event => set({ capacity: event.target.value })} /></label>
+            <label className="block text-sm font-semibold">Name<input className={field} value={form.label} maxLength={100} required onChange={event => set({ label: event.target.value })} /></label>
+            <label className="block">Reported capacity (blank = unknown)<input className={field} inputMode="numeric" value={form.capacity} onChange={event => set({ capacity: event.target.value })} /></label>
             {form.kind === "room" && <>
               <label className="block">Physical site<select className={field} required disabled={form.version > 0} value={form.site} onChange={event => set({ site: event.target.value, siteVersion: data.sites.find(site => site.id === event.target.value)?.version ?? 0 })}><option value="">Select a site</option>{data.sites.filter(site => site.active || site.id === form.site).map(site => <option key={site.id} value={site.id}>{site.label}</option>)}</select></label>
               <label className="block">Organizational branch<select className={field} required disabled={form.version > 0} value={form.branch} onChange={event => set({ branch: event.target.value, classroom: "" })}><option value="">Select a branch</option>{data.branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}{form.branch && !data.branches.some(b => b.id === form.branch) && <option value={form.branch}>Previously mapped branch</option>}</select></label>
               <label className="block">Optional linked class<select className={field} value={form.classroom} onChange={event => set({ classroom: event.target.value })}><option value="">No class linked</option>{data.classes.filter(c => c.branch_id === form.branch).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}{form.classroom && !data.classes.some(c => c.id === form.classroom && c.branch_id === form.branch) && <option value={form.classroom}>Previously mapped class</option>}</select></label>
               {(data.branches.length === 101 || data.classes.length === 101) && <p>Directory choices are bounded. An unlisted mapping cannot be selected here.</p>}
             </>}
-            <label className="flex gap-2 items-start"><input type="checkbox" checked={form.active} onChange={event => set({ active: event.target.checked })} /> Active configuration (uncheck to retire; not evidence of departure).</label>
+            <label className="flex gap-2 items-start"><input type="checkbox" checked={form.active} onChange={event => set({ active: event.target.checked })} /> Active (uncheck to retire; does not confirm departure).</label>
           </> : <>
-            <p className="text-sm">{form.kind === "observation" ? "Count people physically present now. Save time is recorded by the server. Do not enter estimated or scheduled counts." : "Correct a count entry from that original instant; do not enter today's count into an earlier observation."}</p>
-            <label className="block">Children observed (blank = unknown)<input className={field} inputMode="numeric" value={form.children} onChange={event => set({ children: event.target.value })} /></label>
-            <label className="block">Directly supervising staff observed (blank = unknown)<input className={field} inputMode="numeric" value={form.supervising} onChange={event => set({ supervising: event.target.value })} /></label>
+            <p className="text-sm">{form.kind === "observation" ? "Count children and staff directly supervising now. No estimates or scheduled counts." : "Correct the original instant, not today's count."}</p>
+            {form.kind === "correction" && form.observedAt && <p className="text-xs font-semibold">Original observation: {instant(form.observedAt, form.observedTimezone)} · {form.observedTimezone}</p>}
+            <div className="grid grid-cols-2 gap-3"><label className="block min-w-0 text-sm font-semibold">Children<input className={field} inputMode="numeric" value={form.children} placeholder="Unknown" onChange={event => set({ children: event.target.value })} /></label>
+            <label className="block min-w-0 text-sm font-semibold">Supervising staff<input className={field} inputMode="numeric" value={form.supervising} placeholder="Unknown" onChange={event => set({ supervising: event.target.value })} /></label></div>
+            <p className="text-xs text-[var(--rj-text-secondary)]">Blank = unknown. Enter 0 only when actually counted as zero. Save time comes from the server.</p>
             {form.kind === "correction" && <label className="block">Correction reason<select required className={field} value={form.reason} onChange={event => set({ reason: event.target.value })}><option value="">Select reason</option><option value="count_entry_error">Incorrect count entry</option><option value="unknown_status_error">Incorrect unknown status</option></select></label>}
-            <label className="flex gap-2 items-start"><input type="checkbox" required checked={form.confirmed} onChange={event => set({ confirmed: event.target.checked })} /> I confirm these manually observed counts or explicitly unknown values.</label>
+            <label className="flex gap-2 items-start"><input type="checkbox" required checked={form.confirmed} onChange={event => set({ confirmed: event.target.checked })} /> I confirm the observed counts or unknown values.</label>
           </>}
-          <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-primary">{busy ? "Saving…" : "Save record"}</button><button className="rj-button rj-button-secondary" type="button" onClick={() => { setForm(null); attempt.current = null }}>Cancel</button></div>
+          <div className="flex flex-wrap gap-2"><button className={`${compactButton} rj-button-primary`}>{busy ? "Saving…" : "Save record"}</button><button className={`${compactButton} rj-button-secondary`} type="button" onClick={cancelForm}>Cancel</button></div>
         </fieldset>
       </form>}
-      {room && <section className="rj-card p-4 space-y-3" aria-label="Room observation history"><h2 className="rj-heading-2 break-words">Observation history · {room.label}</h2><p className="text-sm">Page {page + 1} · 30 revision records per page. Each page is freshly checked; originals and corrections remain separate. Not a continuous timeline.</p>
-        {room.latest && <button className="rj-button rj-button-secondary" disabled={!writable || busy} onClick={() => begin({ ...empty("correction"), id: room.latest!.id, version: room.latest!.version, children: room.latest!.children_count?.toString() ?? "", supervising: room.latest!.supervising_count?.toString() ?? "" })}>Correct latest observation</button>}
-        {data.history.length === 0 && <p>No history recorded.</p>}
-        {data.history.map(item => <article key={`${item.id}-${item.version}`} className="border-t pt-3 space-y-2"><p className="font-semibold break-words">{item.room_label} · {item.site_label}</p><p className="text-sm">Original observation {instant(item.observed_at, item.timezone)} · {item.timezone}</p>{observationFacts(item)}<p className="text-sm">Captured room capacity: {display(item.room_capacity)} · site capacity: {display(item.site_capacity)}</p><p className="text-xs break-words">{item.version === 1 ? "Original" : `Correction: ${item.reason?.replaceAll("_", " ")}`} · revision {item.version} · recorded {instant(item.recorded_at, item.timezone)} by {item.actor_name}</p></article>)}
-        <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-secondary" disabled={busy || page === 0} onClick={() => setPage(n => n - 1)}>Previous page</button><button className="rj-button rj-button-secondary" disabled={busy || !data.historyHasMore} onClick={() => setPage(n => n + 1)}>Next page</button></div>
+
+      <section aria-label="Room coverage board" className="space-y-2">
+        {orderedRooms.length === 0 ? <div className="rj-card p-4 space-y-2">
+          <h2 className="rj-heading-3">{!hasActiveSite ? "Start with a physical site" : "Add your first room"}</h2>
+          <p className="text-sm">{!hasActiveSite ? "Create a site, then add rooms to record counts." : "Choose a site and branch, then start recording counts."}</p>
+          <p className="text-xs text-[var(--rj-text-secondary)]">{data.sites.length === 0 ? "No sites configured." : "No rooms configured. No counts inferred."}</p>
+          <button className={`${compactButton} rj-button-primary`} disabled={!writable || busy} onClick={() => begin(empty(hasActiveSite ? "room" : "site"))}><Plus size={16} aria-hidden="true" />{hasActiveSite ? "Add physical room" : "Add physical site"}</button>
+        </div> : <div className="grid min-w-0 gap-3 md:grid-cols-2">
+          {orderedRooms.map(item => {
+            const available = item.active && item.site_active && item.mapping_active
+            const earlier = !!item.latest && (item.latest.room_version !== item.version || item.latest.site_version !== item.site_version)
+            const previousDay = !!item.latest && earlierDay(item.latest.observed_at, data.asOf, item.latest.timezone)
+            return <article className="rj-card min-w-0 space-y-2 p-3 sm:p-4" key={item.id}>
+              <div className="min-w-0"><h2 className="rj-heading-3 break-words">{item.label}</h2><p className="text-xs text-[var(--rj-text-secondary)] break-words">{item.site_label} · {item.branch_name}{item.class_name ? ` · ${item.class_name}` : ""}</p></div>
+              {observationFacts(item.latest)}
+              {item.latest ? <div className="flex items-start gap-1.5 text-sm min-w-0"><Clock3 size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><div className="min-w-0"><span className="font-semibold">Last recorded </span><time dateTime={item.latest.observed_at} className="break-words">{instant(item.latest.observed_at, item.latest.timezone)}</time><p className="text-xs text-[var(--rj-text-secondary)] break-words">{item.latest.timezone}{previousDay && <strong> · Earlier day</strong>}{earlier && <strong> · Earlier configuration</strong>}</p></div></div> : <p className="text-xs font-semibold">No observation recorded</p>}
+              {!available && <p className="text-xs font-semibold">Retired or mapping needs review. No new counts.</p>}
+              {!data.timezone && <p className="text-xs">Configure the reporting timezone before recording.</p>}
+              <div className="flex flex-wrap gap-2">
+                <button className={`${compactButton} rj-button-primary grow`} disabled={!writable || busy || !data.timezone || !available} onClick={() => begin({ ...empty("observation"), room: item.id, roomVersion: item.version, siteVersion: item.site_version, label: item.label })}><Plus size={16} aria-hidden="true" />Record count</button>
+                <button id={`coverage-history-${item.id}`} className={`${compactButton} rj-button-secondary !px-2.5`} aria-expanded={roomId === item.id} aria-controls={roomId === item.id ? "coverage-history" : undefined} disabled={busy} onClick={() => choose(item.id)}><HistoryIcon size={15} aria-hidden="true" />History</button>
+                <button className={`${compactButton} rj-button-secondary !px-2.5`} disabled={!writable || busy} onClick={() => editRoom(item)}><Pencil size={14} aria-hidden="true" />Edit</button>
+              </div>
+            </article>
+          })}
+        </div>}
+      </section>
+      {room && <section id="coverage-history" className="rj-card p-3 sm:p-4 space-y-3" aria-label="Room observation history">
+        <div className="flex flex-wrap justify-between items-center gap-2"><h2 className="rj-heading-3 scroll-mt-24 break-words" ref={historyHeading} tabIndex={-1}>History · {room.label}</h2><button className={`${compactButton} rj-button-secondary`} onClick={() => choose(null)} disabled={busy}>Close history</button></div>
+        <p className="text-xs text-[var(--rj-text-secondary)]">Page {page + 1} · Up to 30 revisions. Originals and corrections are preserved; not a continuous timeline.</p>
+        {room.latest && <button type="button" className={`${compactButton} rj-button-secondary`} disabled={!writable || busy} onClick={() => begin({ ...empty("correction"), id: room.latest!.id, version: room.latest!.version, children: room.latest!.children_count?.toString() ?? "", supervising: room.latest!.supervising_count?.toString() ?? "", observedAt: room.latest!.observed_at, observedTimezone: room.latest!.timezone })}>Correct latest observation</button>}
+        {data.history.length === 0 && <p className="text-sm">No history recorded.</p>}
+        {data.history.map(item => <article key={`${item.id}-${item.version}`} className="rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] p-2.5 space-y-2">
+          <div className="flex flex-wrap justify-between items-baseline gap-1"><p className="text-sm font-semibold">{item.version === 1 ? "Original" : `Correction: ${item.reason?.replaceAll("_", " ")}`}</p><span className="text-xs">Revision {item.version}</span></div>
+          <p className="text-xs">Observed <time dateTime={item.observed_at}>{instant(item.observed_at, item.timezone)}</time> · {item.timezone}</p>
+          {observationFacts(item,true)}
+          <details className="text-xs"><summary className="cursor-pointer py-2 font-semibold">Record details</summary><div className="space-y-1 break-words"><p>{item.room_label} · {item.site_label} · {item.branch_name}{item.class_name ? ` · ${item.class_name}` : ""}</p><p>Captured room capacity: {display(item.room_capacity)} · site capacity: {display(item.site_capacity)}</p><p>Recorded <time dateTime={item.recorded_at}>{instant(item.recorded_at, item.timezone)}</time> by {item.actor_name}</p></div></details>
+        </article>)}
+        <div className="flex flex-wrap gap-2"><button className={`${compactButton} rj-button-secondary`} disabled={busy || page === 0} onClick={() => { nextHistoryFocus.current = true; setPage(n => n - 1) }}>Previous page</button><button className={`${compactButton} rj-button-secondary`} disabled={busy || !data.historyHasMore} onClick={() => { nextHistoryFocus.current = true; setPage(n => n + 1) }}>Next page</button></div>
       </section>}
+      <section className="rj-card p-3" aria-label="Manage sites and rooms">
+        <button type="button" className="rj-button rj-button-action w-full !justify-between !bg-transparent !px-1 text-left" aria-expanded={manageOpen} aria-controls="coverage-manage" onClick={() => setManageOpen(open => !open)}>
+          <span className="flex min-w-0 items-center gap-2"><Settings2 size={18} aria-hidden="true" /> <span>Manage sites &amp; rooms <span className="block text-xs font-normal text-[var(--rj-text-secondary)]">{data.sites.length} {data.sites.length === 1 ? "site" : "sites"} · {data.rooms.length} {data.rooms.length === 1 ? "room" : "rooms"}</span></span></span>{manageOpen ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+        </button>
+        <div id="coverage-manage" hidden={!manageOpen} className="space-y-3 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="rj-heading-3">Physical sites</h2><button className={`${compactButton} rj-button-secondary`} disabled={!writable || busy} onClick={() => begin(empty("site"))}>Add physical site</button></div>
+          <p className="text-xs">Separate each physical facility. Do not enter permit numbers, personal information or documents.</p>
+          {data.sites.length === 0 && <p className="text-sm">No sites configured.</p>}
+          {data.sites.map(site => <div key={site.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rj-border)] pt-2"><div className="min-w-0 break-words"><strong>{site.label}</strong><p className="text-xs">Reported capacity: {display(site.reported_capacity)} · version {site.version}{site.active ? "" : " · retired"}</p></div><button className={`${compactButton} rj-button-secondary`} disabled={!writable || busy} onClick={() => editSite(site)}>Edit site</button></div>)}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rj-border)] pt-3"><h2 className="rj-heading-3">Physical rooms</h2><button className={`${compactButton} rj-button-secondary`} disabled={!writable || busy || !hasActiveSite} onClick={() => begin(empty("room"))}>Add physical room</button></div>
+          <p className="text-xs">Map a room to its physical site and branch. Linked classes are administrative only.</p>
+          {data.rooms.length === 0 && <p className="text-sm">No rooms configured.</p>}
+          {data.rooms.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rj-border)] pt-2"><div className="min-w-0 break-words"><strong>{item.label}</strong><p className="text-xs">{item.site_label} · {item.branch_name}{item.class_name ? ` · ${item.class_name}` : ""}</p><p className="text-xs">Reported capacity: {display(item.reported_capacity)} · version {item.version}{!item.active || !item.site_active || !item.mapping_active ? " · Retired or mapping needs review" : ""}</p></div><button className={`${compactButton} rj-button-secondary`} disabled={!writable || busy} onClick={() => editRoom(item)}>Edit room</button></div>)}
+        </div>
+      </section>
+      <details className="rj-card p-3 text-sm"><summary className="cursor-pointer font-semibold py-2">How to use recorded counts</summary><div className="space-y-2 text-xs text-[var(--rj-text-secondary)]">
+        <p>Physically count children and directly supervising staff in the room. Do not copy rosters, staff schedules or attendance totals. Unknown is not zero; no observation means nothing was recorded.</p>
+        <p>Staff eligibility is not verified. Counts are not combined across rooms. No ratio is calculated and no licensing or subsidy report is submitted.</p>
+        <p>Capacity is owner-reported, not a verified permit limit. A branch is a grouping, not a licensed site. Retiring or remapping a site or room is not evidence of departure.</p>
+        <p>Records loaded {instant(data.asOf, data.timezone)} · {data.timezone || "UTC display; reporting timezone not configured"}. Every observation is historical at its captured instant. Earlier day means the capture was on a different civil date in its original timezone. Earlier configuration means a site or room was revised later.</p>
+      </div></details>
     </>}
   </div>
 }
