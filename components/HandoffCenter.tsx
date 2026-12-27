@@ -2,6 +2,7 @@
 
 import { Bell, X } from "lucide-react"
 import Link from "next/link"
+import DeepFocusLink from "@/components/DeepFocusLink"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
@@ -129,7 +130,7 @@ function HandoffControl({ organization, user }: { organization: string; user: st
     const refresh = () => {
       if (!active.current || mutating.current || !panel.current?.open || document.hidden) return
       const request = ++serial
-      setPreview(null); setPreviewError(false)
+      setPreviewError(false)
       void Promise.resolve(supabase.rpc("preview_classroom_handoff_sources", {
         p_org: organization, p_user: user, p_class: classId, p_recipient: recipientId, p_cues: JSON.parse(selectionKey),
       })).then(result => {
@@ -151,7 +152,7 @@ function HandoffControl({ organization, user }: { organization: string; user: st
   function open() {
     const dialog = panel.current
     if (!dialog || dialog.open) return
-    setToast(false); setNotice(""); setData(null)
+    setToast(false); setNotice(""); setData(null); setPreview(null)
     dialog.showModal(); heading.current?.focus({ preventScroll: true }); void load(true)
   }
 
@@ -248,9 +249,10 @@ function HandoffControl({ organization, user }: { organization: string; user: st
                 : !row.sources?.length && <p className="text-xs">No specific source links are available to you.</p>}
               <ul className="space-y-2">{row.sources?.map(source => {
                 const href = sourceHref(source, row.class_id)
+                const focus = source.kind === "task" ? taskFocusToken(source.id) : mealFocusToken(source.id)
                 return <li key={source.kind+source.id} className="text-sm rounded-lg border border-[var(--rj-border)] p-2 break-words">
                   <p className="font-medium">{sourceHeading(source)}</p><p className="text-xs">{sourceState(source)} · {source.day}</p>
-                  {href && <Link className="rj-button rj-button-secondary mt-1" href={href} onNavigate={closeForNavigation}>Open linked {source.kind === "task" ? "task" : "meal service"}</Link>}
+                  {href && focus && <DeepFocusLink className="rj-button rj-button-secondary mt-1" href={href} focus={focus} onNavigate={closeForNavigation}>Open linked {source.kind === "task" ? "task" : "meal service"}</DeepFocusLink>}
                 </li>
               })}</ul>
             </section>}

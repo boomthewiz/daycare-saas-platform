@@ -1,5 +1,5 @@
 "use client"
-import { deepFocusTarget, mealFocusToken, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
+import { deepFocusRepeatEvent, deepFocusTarget, mealFocusToken, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
 import { useQueueMotion } from "@/lib/use-queue-motion"
 import { mealPlanState, mealPlanNeedsAttention, outcomeNeedsAttention, type ServiceQueue } from "@/lib/work-queues"
 import { useSearchParams } from "next/navigation"
@@ -45,6 +45,12 @@ function mealCommand(type: string, id: string | null, version: number, action: s
 
 export default function MealsWorkspace() {
   const params = useSearchParams()
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const repeat = () => setRevision(value => value + 1)
+    window.addEventListener(deepFocusRepeatEvent, repeat)
+    return () => window.removeEventListener(deepFocusRepeatEvent, repeat)
+  }, [])
   const requestedClass = taskFocusToken(params.get("class"))?.slice(5) ?? ""
   const requestedDay = parseTaskDate(params.get("date"))
   const requestedPage = workspacePage(params.get("page"))
@@ -58,7 +64,7 @@ export default function MealsWorkspace() {
     {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
-      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal])}
+      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal, revision])}
         organizationId={caps.organizationId} userId={caps.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} requestedClass={requestedClass} requestedDay={requestedDay} requestedPage={requestedPage} requestedMeal={requestedMeal} /> :
       <p>Ask your organization owner for access to record or review meals.</p>}
   </div></PaidMeals.Provider>
