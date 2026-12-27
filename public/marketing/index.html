@@ -49,7 +49,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="/marketing/splash.css">
 </head>
-<body>
+<body class="home">
   <a class="skip" href="#main-content">Skip to content</a>
   <header class="top">
     <div class="wrap bar">
@@ -64,26 +64,75 @@
   <main id="main-content" tabindex="-1" class="wrap">
     <div class="opening">
       <section id="product" class="hero" aria-labelledby="hero-title">
-        <p class="eyebrow">For childcare centers and schools</p>
-        <h1 id="hero-title">Keep your childcare day on track.</h1>
-        <p class="intro">The ReJoyce App brings attendance, daily tasks, and meals into one workspace. See what’s done and what needs attention at shift change.</p>
+        <p class="eyebrow">Childcare centers &amp; schools</p>
+        <h1 id="hero-title">Less paperwork.<br><span>More time for the children.</span></h1>
+        <p class="intro">The ReJoyce App helps childcare teams manage attendance, daily tasks and meals, so every shift knows what’s next.</p>
         <div class="actions">
           <a class="button primary" href="/onboarding-owner">Start free</a>
-          <a class="button secondary" href="/demo" target="_blank" rel="noopener noreferrer" aria-describedby="demo-note">See the demo <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12L12 4M5 4h7v7"/></svg></a>
+          <a class="button secondary" href="/demo" target="_blank" rel="noopener noreferrer" aria-describedby="demo-note">Explore demo <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12L12 4M5 4h7v7"/></svg></a>
         </div>
-        <p class="fine" id="demo-note">The demo opens in a new tab and uses sample data.</p>
+        <p class="fine" id="demo-note">Demo opens in a new tab with sample data.</p>
+        <p class="free-note"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8 3 3 6-6"/></svg> Free classroom · No credit card.</p>
       </section>
 
-      <section id="possibilities" class="benefits" aria-labelledby="benefits-title">
-        <h2 id="benefits-title">A clearer handoff</h2>
-        <ul>
-          <li><strong>Attendance</strong><span>See recorded arrivals and departures.</span></li>
-          <li><strong>Daily tasks</strong><span>See what’s done and who’s handling what’s next.</span></li>
-          <li><strong>Meals</strong><span>Keep meal records in the same workspace.</span></li>
-        </ul>
-        <p class="resource-link"><a href="/resources/daycare-shift-handoff-checklist">Get the free daycare shift handoff checklist</a></p>
-      </section>
+      <figure class="workflow-preview" aria-labelledby="workflow-title">
+        <figcaption class="workflow-caption">
+          <div class="preview-brand">
+            <img src="/icon-192.png?v=rejoyce-sun" width="28" height="28" alt="">
+            <span>ReJoyce <small>· A day in the classroom</small></span>
+          </div>
+          <span class="sample-label">Fictional example</span>
+        </figcaption>
+        <div class="workflow-heading">
+          <p class="workflow-room">Sunshine Classroom</p>
+          <h2 id="workflow-title">One task, a clearer handoff.</h2>
+        </div>
+        <ol class="story-steps">
+          <li class="story-step">
+            <span class="step-number" aria-hidden="true">1</span>
+            <div class="step-copy">
+              <div class="step-head">
+                <p class="step-role">Director assigns a task</p>
+                <span class="status-chip status-pending">Pending</span>
+              </div>
+              <p class="step-detail">Confirm lunch participation <small>· Assigned to Jamie Example</small></p>
+            </div>
+          </li>
+          <li class="story-step">
+            <span class="step-number" aria-hidden="true">2</span>
+            <div class="step-copy">
+              <div class="step-head">
+                <p class="step-role">Teacher completes the task</p>
+                <span class="status-chip status-done"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8 3 3 6-6"/></svg> Completed</span>
+              </div>
+              <p class="step-detail">Lunch participation <small>· Jamie Example, 11:42 AM</small></p>
+            </div>
+          </li>
+          <li class="story-step">
+            <span class="step-number" aria-hidden="true">3</span>
+            <div class="step-copy">
+              <div class="step-head">
+                <p class="step-role">Next teacher checks their tasks</p>
+                <span class="status-chip status-review">Needs attention</span>
+              </div>
+              <p class="step-detail">Review classroom supplies <small>· Completed</small></p>
+              <p class="step-detail next-task">Prepare afternoon activities <small>· Pending</small></p>
+            </div>
+          </li>
+        </ol>
+        <p class="workflow-note">Teachers see their assigned work. Directors can review the team’s completion records.</p>
+      </figure>
     </div>
+
+    <section id="possibilities" class="benefits" aria-labelledby="benefits-title">
+      <h2 id="benefits-title">A clearer handoff</h2>
+      <ul>
+        <li><strong>Attendance</strong><span>See recorded arrivals and departures.</span></li>
+        <li><strong>Daily tasks</strong><span>See what’s done and what’s still pending.</span></li>
+        <li><strong>Meals</strong><span>Record meal participation in the same workspace.</span></li>
+      </ul>
+      <p class="resource-link"><a href="/resources/daycare-shift-handoff-checklist">Get the free daycare shift handoff checklist</a></p>
+    </section>
 
     <section id="get-started" class="plan" aria-labelledby="plan-title">
       <div>
