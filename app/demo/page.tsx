@@ -7,7 +7,7 @@ import { isDemoEnvironment } from "@/lib/demo-environment"
 import styles from "./demo-page.module.css"
 
 const pageTitle = "Childcare Software Demo | ReJoyce App"
-const pageDescription = "Take a guided tour of ReJoyce attendance, meals, daily tasks, classroom handoffs, and child roster imports using fictional data."
+const pageDescription = "Take a guided tour of ReJoyce attendance, meals, daily tasks, classroom handoffs, operational reports, and child roster imports using fictional data."
 const canonical = `${publicSearchOrigin}/demo`
 
 export const metadata: Metadata = {

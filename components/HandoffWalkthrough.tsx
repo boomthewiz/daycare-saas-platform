@@ -6,7 +6,8 @@ import styles from "./HandoffWalkthrough.module.css"
 const steps = [
   { role: "Director", title: "Assign the work", description: "The director assigns a lunch participation task to Jamie in Sunshine Classroom. Jamie can see it in their assigned work." },
   { role: "Outgoing teacher", title: "Complete, then hand off", description: "Jamie completes the lunch task. ReJoyce records who completed it and when. Jamie separately sends a classroom review cue to Alex." },
-  { role: "Incoming teacher", title: "Review the handoff", description: "Alex receives a handoff alert, opens the review cue and acknowledges receipt. That acknowledgment does not complete any work." },
+  { role: "Incoming teacher", title: "Review the handoff", description: "Alex receives a handoff alert, opens the review cue and can acknowledge receipt. That acknowledgment does not complete any work." },
+  { role: "Director review", title: "Close the loop with reporting", description: "The director reviews whether Alex acknowledged the handoff, then runs authorized current roster, staff or schedule reports. Attendance and meal exports remain separate source records." },
 ]
 
 const subscribe = () => () => {}
@@ -66,7 +67,7 @@ export default function HandoffWalkthrough() {
       <div>
         <p className={styles.eyebrow}>A shift in Sunshine Classroom</p>
         <h2 id={titleId}>From one staff member to the next</h2>
-        <p>Follow one fictional classroom example across three phones. Swipe or use the arrows to move through it.</p>
+        <p>Follow one fictional classroom example across four phones. Swipe or use the arrows to move through it.</p>
       </div>
       <span className={styles.sample}>Illustrated demo · fictional data</span>
     </header>
@@ -99,12 +100,13 @@ export default function HandoffWalkthrough() {
           {index === 0 && <p className={styles.tip}>The task belongs to the assigned teacher, not every person in the classroom.</p>}
           {index === 1 && <p className={styles.tip}>A handoff shares a review cue; it does not change the completed task.</p>}
           {index === 2 && <p className={styles.tip}>Dismissed alerts remain in Classroom handoffs until the receipt is acknowledged.</p>}
+          {index === 3 && <p className={styles.tip}>Handoff receipts are separate from reports. Reports and exports are permission checked; a schedule report is not attendance or compliance proof.</p>}
         </div>
 
         <div className={styles.phone} role="group" aria-label={`${step.role} sample phone`}>
-          <div className={styles.phoneChrome} aria-hidden="true"><span>11:42</span><span className={styles.notch} /><span>● ◔ ▰</span></div>
+          <div className={styles.phoneChrome} aria-hidden="true"><span>{["11:30", "11:42", "11:52", "12:00"][index]}</span><span className={styles.notch} /><span>● ◔ ▰</span></div>
           <div className={styles.phoneBrand}>
-            <strong>ReJoyce</strong><span className={styles.identity}>{index === 0 ? "Director" : index === 1 ? "Jamie" : "Alex"}</span>
+            <strong>ReJoyce</strong><span className={styles.identity}>{index === 0 || index === 3 ? "Director" : index === 1 ? "Jamie" : "Alex"}</span>
           </div>
           {index === 0 && <div className={styles.screen}>
             <p className={styles.screenEyebrow}>Tasks</p>
@@ -159,13 +161,35 @@ export default function HandoffWalkthrough() {
               <p className={styles.phoneNote}>Acknowledgment records receipt only, not completion.</p>
             </div>
           </div>}
+          {index === 3 && <div className={styles.screen}>
+            <p className={styles.screenEyebrow}>Classroom handoffs</p>
+            <h4>Recent handoffs</h4>
+            <div className={styles.miniCard}>
+              <div className={styles.row}><span className={acknowledged ? styles.done : styles.review} data-director-receipt>{acknowledged ? "Acknowledged 11:52 AM" : "Awaiting acknowledgment"}</span></div>
+              <strong>Sunshine Classroom</strong>
+              <p>Jamie Example → Alex Example</p>
+              <p>Review outstanding tasks · Receipt only</p>
+            </div>
+            <div className={styles.miniCard}>
+              <p className={styles.screenEyebrow}>Reports · D3</p>
+              <strong>Schedule and activity overview</strong>
+              <p>Scheduled activity, not attendance</p>
+              <div className={styles.field}>
+                <span>Example report row</span>
+                <strong>Avery Example · Garden walk</strong>
+                <span>Recorded status: completed · Scheduled 9:00–9:30 AM</span>
+              </div>
+              <p className={styles.reportExport}>Export this page as CSV</p>
+              <p className={styles.phoneNote}>Up to 100 authorized records per page.</p>
+            </div>
+          </div>}
           <span className={styles.phoneHome} aria-hidden="true" />
         </div>
       </article>)}
     </div>
 
     <details className={styles.written}>
-      <summary>Read the three steps</summary>
+      <summary>Read the four steps</summary>
       <ol>{steps.map(step => <li key={step.role}><strong>{step.role}: {step.title}.</strong> {step.description}</li>)}</ol>
     </details>
     <p className={styles.disclaimer}>This illustrated walkthrough is not a live workspace. All names and records are fictional; actions here do not change data, transfer assignments or submit reports.</p>
