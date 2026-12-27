@@ -9,11 +9,14 @@ import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProv
 import { useBranches } from "@/components/BranchProvider"
 import { usePortal } from "@/components/PortalProvider"
 import PageTour from "@/components/PageTour"
+import ClassroomHandoffReport from "@/components/ClassroomHandoffReport"
+import { handoffReportAvailable } from "@/lib/handoff-report"
 
 export default function OperationalReports() {
   const { data: capabilities, loading: checking, error: accessError, refresh } = useEffectiveCapabilities()
   const { branches, error: branchError } = useBranches()
   const { t } = usePortal()
+  const [handoffSelected, setHandoffSelected] = useState(false)
   const [selected, setSelected] = useState<ReportId | null>(null)
   const [branch, setBranch] = useState("")
   const [status, setStatus] = useState("")
@@ -91,6 +94,8 @@ export default function OperationalReports() {
   return <div className="space-y-5">
     <header className="rj-workspace-banner" data-tour="reports-heading"><h1 className="rj-heading-1">Reports</h1><p className="mt-2">Current people and staff snapshots, plus recorded scheduling activity.</p></header>
     <PageTour family="reports" />
+    {handoffReportAvailable(capabilities) && !handoffSelected && <button type="button" className="rj-card w-full p-4 text-left ring-1 ring-teal-700" onClick={() => { change(() => setHandoffSelected(true)) }}><span className="block font-semibold">Classroom handoff receipts</span><span className="mt-1 block text-sm">Review who handed off, who acknowledged and when.</span></button>}
+    {handoffSelected && handoffReportAvailable(capabilities) ? <ClassroomHandoffReport key={JSON.stringify(capabilities)} capabilities={capabilities} close={() => setHandoffSelected(false)} /> : <>
     {available.length === 0 ? <p>Your report grant does not include source management access. Ask an administrator about People, staff or schedule authority.</p> : <>
       <section aria-label="Report library" data-tour="reports-library" className="grid gap-3 md:grid-cols-3">{available.map(item => <button key={item.id} type="button" aria-pressed={report === item.id} onClick={() => change(() => { setSelected(item.id as ReportId); setStatus("") })} className={`rj-card p-4 text-left ${report === item.id ? "ring-2 ring-teal-700" : ""}`}><span className="text-sm">{item.id}</span><span className="mt-1 block font-semibold">{t(item.title)}</span><span className="mt-1 block text-sm text-slate-600">{item.id === "D3" ? "Scheduled activity, not attendance" : "Current snapshot"}</span></button>)}</section>
       <section className="rj-card space-y-3 p-5" data-tour="reports-definition"><h2 className="rj-heading-2">{t(definition?.title || "Report")}</h2><p>{definition?.interpretation}</p><p className="text-sm">Source authority is checked on every run and export. Branch filters use current membership. Each page contains at most 100 records; exports contain only that page.</p></section>
@@ -116,6 +121,7 @@ export default function OperationalReports() {
           <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-secondary" disabled={busy || page === 0} onClick={() => { setPage(page-1); void run(false,page-1) }}>Previous page</button><button className="rj-button rj-button-secondary" disabled={busy || !current.hasMore} onClick={() => { setPage(page+1); void run(false,page+1) }}>Next page</button></div><p className="text-sm">Each page is a fresh snapshot; records can change between pages.</p>
         </>}
       </section>
+    </>}
     </>}
   </div>
 }
