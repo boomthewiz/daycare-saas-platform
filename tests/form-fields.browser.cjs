@@ -209,6 +209,28 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
   const style=getComputedStyle(el);const lum=color=>color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
   const a=lum(style.color),b=lum(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5
  }),'dark palette action has readable contrast')
+ // Theme foreground and background must change together, including the first
+ // rendered frame. On hydration a background-color transition previously
+ // mixed dark foreground/background with the old light palette (and vice versa).
+ const paletteFrames=await written.evaluate(async el=>{
+  const portal=el.closest('.rj-portal')
+  const original={theme:portal.dataset.portalTheme,tone:portal.dataset.portalTone}
+  const lum=color=>color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)
+  const read=()=>{
+   const {color,backgroundColor}=getComputedStyle(el),a=lum(color),b=lum(backgroundColor)
+   return {color,backgroundColor,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)}
+  }
+  const samples=[read()]
+  try{
+   for(const [theme,tone] of [['rejoyce','light'],['midnight','dark']]){
+    portal.dataset.portalTheme=theme;portal.dataset.portalTone=tone
+    samples.push(read())
+    for(let frame=0;frame<4;frame++){await new Promise(resolve=>requestAnimationFrame(resolve));samples.push(read())}
+   }
+  }finally{portal.dataset.portalTheme=original.theme;portal.dataset.portalTone=original.tone}
+  return samples
+ })
+ assert.ok(paletteFrames.every(frame=>frame.ratio>=4.5),'action contrast remains readable during both theme changes: '+JSON.stringify(paletteFrames))
  delete person.profile_appearance
  results.push({route:'page help',state:'native disclosure, quiet action styling, direct article, mobile and desktop',passed:true})
  // Verify the real signed-in checklist and profile entry against persisted appearance.

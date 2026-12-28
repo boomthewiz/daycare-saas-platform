@@ -8,7 +8,7 @@ const topics={
  'roles-permissions':'Roles, invitations and access',people:'Find and manage people','child-profile':'Review a child profile',
  'clinical-client':'Prepare an authorized clinical client',activities:'Plan individual and group activities',
  'clinical-scheduling':'Schedule an authorized clinical session','clinical-session':'Review prepared session details',
- reporting:'Run and export operational reports'
+ reporting:'Run and export operational reports','roster-import':'Import a roster and choose rows'
 }
 ;(async()=>{
  const browser=await chromium.launch({...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
@@ -39,6 +39,6 @@ const topics={
    assert.equal(new URL(page.url()).hash,'#'+id)
   }
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
-  console.log('Workspace help browser passed 11 signed-out article targets and 6 exact visual anchors.')
+  console.log('Workspace help browser passed 12 signed-out article targets and 6 exact visual anchors.')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
