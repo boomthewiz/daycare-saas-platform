@@ -15,7 +15,8 @@ function load(source, env, imports = {}) {
 }
 function handler(env) {
   const settings = load('lib/demo-environment.ts', env)
-  const searchPolicy = load('lib/public-search.ts', env)
+  const resourcePaths = load('lib/director-resources.ts', env)
+  const searchPolicy = load('lib/public-search.ts', env, { './director-resources': resourcePaths })
   const response = (body, options = {}) => ({ body, ...options, headers: new Map(Object.entries(options.headers || {})) })
   const NextResponse = Object.assign(function(body, options) { return response(body, options) }, { next: () => response(null, { status: 200 }), json: response, redirect: location => response(null, { status: 307, location }) })
   const { proxy } = load('proxy.ts', env, {
@@ -70,4 +71,16 @@ test('demo does not expose marketing sitemaps or hide its noindex directive from
   const robots = demo({ nextUrl: { pathname: '/robots.txt' } })
   assert.match(robots.body, /Allow: \//)
   assert.doesNotMatch(robots.body, /Sitemap|Disallow/i)
+})
+
+
+test('new public director resources and PDF downloads retain demo noindex even for a primary-host header', () => {
+  const env = { NEXT_PUBLIC_SITE_URL: 'https://demo.rejoyceapp.com', NEXT_PUBLIC_SUPABASE_URL: 'https://edpzfikqquwnfyuqyhxe.supabase.co' }
+  const demo = handler(env)
+  const { directorResourcePaths, directorResources } = load('lib/director-resources.ts', env)
+  for (const pathname of [...directorResourcePaths, ...Object.values(directorResources).map(resource => resource.pdfPath)]) {
+    const result = demo({ nextUrl: { pathname, hostname: 'www.rejoyceapp.com' } })
+    assert.equal(result.status, 200, pathname)
+    assert.match(result.headers.get('X-Robots-Tag'), /noindex/, pathname)
+  }
 })

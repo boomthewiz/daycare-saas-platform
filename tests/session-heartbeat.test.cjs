@@ -4,8 +4,9 @@ const assert = require('node:assert/strict')
 const vm = require('node:vm')
 const fs = require('node:fs')
 const ts = require('typescript')
+const directorResources = require('./helpers/load-ts.cjs')('lib/director-resources.ts')
 
-function guard() {
+function guard(pathname = '/dashboard') {
   let now = 1000, interval, effect, stateIndex = 0, refIndex = 0
   const pending = [], refs = []
   const events = {}, calls = [], values = [], deviceStates = []
@@ -19,7 +20,8 @@ function guard() {
     fetch: async () => { calls.push('policy'); return { ok: true, json: async () => ({ enabled: true }) } },
     require: name => name === 'react' ? { useRef: value => { const index = refIndex++; return refs[index] || (refs[index] = { current: value }) }, useState: value => { const index = stateIndex++; if (values.length <= index) values[index] = value; return [values[index], next => { values[index] = next }] }, useCallback: fn => fn, useEffect: fn => { effect = fn }, useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() }
       : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx, Fragment: 'fragment' }
-      : name === 'next/navigation' ? { usePathname: () => '/dashboard' }
+      : name === 'next/navigation' ? { usePathname: () => pathname }
+      : name === '@/lib/director-resources' ? directorResources
       : name === '@/lib/supabase' ? { supabase: { auth: { getUser: async () => ({ data: { user: { id: 'synthetic' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({ error: null }) } } }
       : name === '@/lib/device-session-client' ? { sessionRequest: async action => { calls.push(action); if (delay) await new Promise(resolve => { pending.push(resolve) }); return action === 'lock' ? { state: 'locked' } : state() } }
       : { default: () => null },
@@ -88,5 +90,17 @@ test('sign-out hides workspace immediately and rejects a late heartbeat response
   await h.resolve(); await signingOut
   assert.equal(h.values[1], false)
   assert.ok(h.calls.includes('redirect'))
+  h.cleanup()
+})
+
+
+test('only the exact new director learning routes are exempt from device-session polling', async () => {
+  for (const pathname of directorResources.directorResourcePaths) {
+    const h = guard(pathname); await h.flush()
+    assert.deepEqual(h.calls, [], pathname)
+  }
+  const h = guard('/resources/not-a-public-resource'); await h.flush()
+  assert.ok(h.calls.includes('policy'))
+  assert.ok(h.calls.includes('status'))
   h.cleanup()
 })
