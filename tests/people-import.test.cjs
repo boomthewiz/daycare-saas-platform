@@ -10,6 +10,7 @@ test('CSV handles BOM, CRLF, commas and escaped quotes without losing columns', 
   for (const source of ['id,name\n1,"unfinished','id,id\n1,2','id,name','id,name\n1,a"b','id,name\n1,"a"b']) assert.throws(()=>parseCsv(source))
   assert.throws(()=>parseCsv('id\n'+Array.from({length:101},(_,i)=>i).join('\n')),/100/)
   assert.throws(()=>parseCsv('x'.repeat(1024*1024+1)),/1 MB/)
+  assert.throws(()=>parseCsv('é'.repeat(600000)),/1 MB/)
 })
 test('mapping and row validation prevent missing, duplicated, oversized and elevated imports', () => {
   const csv = parseCsv('id,first,last\nC1,Sam,Example\nC1,Other,Example\nC2,,Example\nC3,Jo')
@@ -112,4 +113,16 @@ test('vocabulary supports case and plural forms without recursive replacement or
   assert.equal(translatePortalText('Clients: create a session with Team Members and targets.',education),'Students: create a lesson with Teachers and goals.')
   assert.equal(translatePortalText('Client session_id client_id Sessions',education),'Student session_id client_id Lessons')
   assert.equal(translatePortalText('Clients', {...defaultTerms,client_plural:'Session Clients'}),'Session Clients')
+})
+
+test('preflight row issues use physical worksheet rows and do not block a later valid ID', () => {
+  const rows = validateImportRows([['external_id','first_name'], ['0001','Bad'], ['0001','Good']], 'clients',
+    {external_id:0,first_name:1}, {
+      sourceRowNumbers:[3,7],
+      checkCells:(index, columns)=> {
+        assert.deepEqual(columns,[0,1])
+        return index===0 ? 'Use a text ID' : null
+      },
+    })
+  assert.deepEqual(rows.map(row=>[row.row,row.values.external_id,row.error]),[[3,'0001','Use a text ID'],[7,'0001',null]])
 })

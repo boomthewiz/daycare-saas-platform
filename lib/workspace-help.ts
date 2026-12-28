@@ -25,6 +25,13 @@ export const workspaceHelpArticles = [
     "Use Add Child or Invite Team Member if you have the necessary access. Check active branch membership and save deliberately.",
     "For a spreadsheet, open Import people, map fields and preview rows before confirming. Check results and assign classes separately. A current roster is not attendance or authorized pickup.",
   ], visual: { href: "/demo#tour-roster", label: "Roster import visual and steps" } },
+  { id: "roster-import", title: "Import a roster and choose rows", steps: [
+    "Open People → Import people. Choose children or staff and the original export source. For children, choose an active branch.",
+    "Upload a standard .xlsx, CSV or TSV file under 1 MB, or paste cells with headings. For an Excel workbook, choose one visible worksheet. Use up to 100 people per batch.",
+    "Match the columns and preview. Keep stable external IDs as text (including leading zeros); fix required fields or mapped formulas. Review the status of inactive, duplicate or invalid rows.",
+    "Select only the ready rows you intend to add. Reduce the selection if your plan limit would be exceeded. Confirm the selected rows, then review results and download the row report if needed.",
+    "Staff starts unselected; confirming staff requests invitations, not verified email delivery or account readiness. If delivery is uncertain or the batch pauses, review People before retrying that person. Class and care-team assignments are separate.",
+  ], visual: { href: "/demo#tour-roster", label: "Roster introduction" } },
   { id: "child-profile", title: "Review a child profile", steps: [
     "Find the child in People, open the profile, and check active branch membership.",
     "Review Classes and scheduled activities. Current memberships are not evidence of historical enrollment or actual presence.",

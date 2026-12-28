@@ -44,7 +44,7 @@ Source: [center-management reports](https://www.lillio.com/features/manage-your-
 - Optional source Status mapping accepts only active/current/enrolled, case-insensitively. Blank, inactive and unknown statuses are excluded before duplicate detection. If there is no status mapping, source exports require an explicit population-review checkbox before preview.
 - Optional ID namespace is applied inside the importer, so source files need no prefix edits. Use a stable source/site namespace for new imports, e.g. `brightwheel.site1:00001`. Leave the namespace blank if earlier imports used raw IDs; changing ID columns or prefixes can create duplicates. Preview exposes the final stored ID.
 - Column order and unrelated columns are preserved in the uploaded file; only mapped text values are sent on confirmation. Existing limits remain 1 MB and 100 people per batch. Larger exports must be divided into batches while retaining original IDs.
-- CSV and TSV are directly supported. XLSX/XLS, ZIP, XML and PDF are not native inputs; use the program's CSV export option or paste spreadsheet cells. Source-specific profiles do not imply compatibility with every historical/localized/custom file variant.
+- Standard XLSX, CSV and TSV are directly supported. Older XLS, arbitrary ZIP, XML and PDF are not roster inputs; use the program's XLSX/CSV export option or paste spreadsheet cells. Source-specific profiles do not imply compatibility with every historical/localized/custom file variant.
 - Validation, preview, tenant isolation, permission/device/subscription checks and repeat-safe client creation are shared. No updates, automatic merges, branch inference, source account-status activation or vendor sync were added.
 - Staff previews send nothing. Confirmation requests invitations through the existing guarded endpoint. Delivery remains unverified; failures pause the batch and untouched rows can continue. SMTP configuration is unchanged.
 
@@ -53,3 +53,23 @@ Source: [center-management reports](https://www.lillio.com/features/manage-your-
 Unit tests cover original Brightwheel labels with reordered and extra columns, preferred ID selection, ambiguity, all five profiles, guardian-field rejection, explicit roles, split names, source inactivity and stable namespaces. Browser tests load synthetic CSV fixtures for all five sources and check population review and Brightwheel role/status preview without writes. Existing database and invitation tests verify authoritative isolation/security. Synthetic fixtures establish the implemented mapping contract, not vendor-certified or real-account acceptance.
 
 No new migration is required. Changes remain on the import work branch for a separate release review; API/SFTP and real invitations are not enabled or tested.
+
+### Direct Excel roster import
+
+People → Import accepts standard `.xlsx` workbooks in addition to CSV, TSV,
+and pasted values. The raw file stays in the browser and is not stored on
+the server. Select one visible worksheet containing a unique text heading
+on each column, then map and preview up to 100 people. Use text cells for
+external IDs, particularly when an ID starts with zero. Mapped formula cells
+need to be pasted as values. Encrypted, legacy, or unusual Excel packages
+can be exported as CSV. Limits include 1 MB compressed, 12 MiB declared
+expanded package size, 2 MiB per XML part read, and 128 used columns. Selected XML parts must pass their ZIP checksum before parsing.
+
+Preview checks candidate IDs or emails for matches, shows skipped and
+needs-fix rows, and projects capacity from the selected ready rows when
+the plan supplies reliable counts. Confirming only submits the selected
+rows through the existing guarded import/invitation paths; staff start
+unselected. A paused or uncertain invitation stays excluded from new
+previews in the same page session. Review People before retrying it.
+No cloud spreadsheet connection, classroom remapping or automatic sync
+is enabled by this change.
