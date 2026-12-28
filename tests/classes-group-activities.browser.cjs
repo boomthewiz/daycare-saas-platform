@@ -38,11 +38,19 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   await page.waitForURL('**/schedule')
   await page.getByRole('heading',{name:'Calendar',exact:true}).waitFor()
   assert.equal(await page.getByRole('navigation',{name:'Schedule sections'}).count(),0)
+  // The heading mounts before the calendar has loaded account, permissions,
+  // timezone, and scheduled work. Wait for the same usable owner scheduling
+  // signal used below so a layout update cannot move the hover target away.
+  await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+  await page.locator('button[aria-label="Schedule work"]:not(:disabled)').waitFor()
+  await page.getByText('Times in America/Chicago',{exact:true}).waitFor()
   const calendarHelp=page.getByRole('button',{name:'Using the calendar',exact:true})
+  await page.mouse.move(420,100)
   await calendarHelp.hover()
+  assert.ok(await calendarHelp.evaluate(el=>el.matches(':hover')),'real pointer is over the ready calendar help button')
   const calendarTip=page.getByRole('tooltip')
   await calendarTip.waitFor()
-  assert.match(await calendarTip.innerText(),/Select scheduled work|Drag or tap/)
+  assert.match(await calendarTip.innerText(),/Drag or tap a time slot to schedule/)
   await page.keyboard.press('Escape')
   await calendarTip.waitFor({state:'hidden'})
 

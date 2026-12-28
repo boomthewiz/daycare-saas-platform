@@ -116,6 +116,9 @@ details[open] > .rj-disclosure-button::before { transform: rotate(45deg); }
   text-align: center;
   text-decoration: none;
   overflow-wrap: anywhere;
+  /* Theme colors must change together; fading the old background under
+     the new foreground briefly makes quiet actions unreadable. */
+  transition-property: transform, box-shadow;
 }
 
 .rj-button-secondary.rj-button-action {
