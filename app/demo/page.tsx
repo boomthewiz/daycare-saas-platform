@@ -45,7 +45,7 @@ export default function DemoPage() {
         <p>Walk through useful everyday features at your own pace using the real ReJoyce interface and fictional records.</p>
       </section>
       <ProductTours />
-      {!isDemoEnvironment && <p>Need a template for your team? <Link className="underline" href="/resources/daycare-shift-handoff-checklist">Get the free daycare shift handoff checklist</Link>.</p>}
+      {!isDemoEnvironment && <p>Need a template for your team? <Link className="underline" href="/resources/daycare-shift-handoff-checklist">Get the free daycare shift handoff checklist</Link>, or <Link className="underline" href="/resources">browse free director resources</Link>.</p>}
       <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-start-heading"><h2 id="demo-start-heading" className="text-xl font-bold">Ready to try it with your team?</h2><StartFreeLink /></section>
       <section className="rj-card space-y-3 p-5 sm:p-6" aria-labelledby="demo-aba-heading">
         <h2 id="demo-aba-heading" className="text-xl font-bold">Looking for the ABA workflow?</h2>
