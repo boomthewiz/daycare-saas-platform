@@ -1,5 +1,6 @@
 "use client"
 import Link from "next/link"
+import { workspaceHelpHref, type WorkspaceHelpTopic } from "@/lib/workspace-help"
 import { usePortal } from "@/components/PortalProvider"
 
 type Step = { title: string; text: string; href?: string }
@@ -96,12 +97,14 @@ const guides = {
 
 export default function PageGuide({ guide }: { guide: keyof typeof guides }) {
   const { t } = usePortal()
+  const topic: WorkspaceHelpTopic = ({ setup: "setup", preferences: "business-preferences", care: "care-teams", roles: "roles-permissions", team: "people", daycareClient: "child-profile", client: "clinical-client", daycareSessions: "activities", sessions: "clinical-scheduling", session: "clinical-session" } as const)[guide]
   const content: { title: string; steps: Step[]; access: string } = guides[guide]
   return <details className="rj-card min-w-0 p-4 sm:p-5">
-    <summary className="cursor-pointer rounded-md font-bold text-[var(--rj-teal-700)]">Getting started: {t(content.title)}</summary>
+    <summary className="rj-button rj-button-secondary rj-button-action rj-disclosure-button">Getting started: {t(content.title)}</summary>
     <ol className="mt-4 list-decimal space-y-4 pl-5">
-      {content.steps.map(step => <li key={step.title} className="pl-1"><p className="font-semibold">{t(step.title)}</p><p className="rj-caption mt-1">{t(step.text)}</p>{step.href && <Link href={step.href} className="mt-2 inline-block font-semibold underline">Open {step.href === "/setup/preferences" ? "business preferences" : step.href === "/setup/care-teams" ? "care-team setup" : step.href === "/setup/roles" ? "roles and permissions" : step.href === "/sessions" ? t("Sessions") : "People"}</Link>}</li>)}
+      {content.steps.map(step => <li key={step.title} className="pl-1"><p className="font-semibold">{t(step.title)}</p><p className="rj-caption mt-1">{t(step.text)}</p>{step.href && <Link href={step.href} className="mt-2 rj-button rj-button-secondary rj-button-action rounded-full">Open {step.href === "/setup/preferences" ? "business preferences" : step.href === "/setup/care-teams" ? "care-team setup" : step.href === "/setup/roles" ? "roles and permissions" : step.href === "/sessions" ? t("Sessions") : "People"}</Link>}</li>)}
     </ol>
     <p className="rj-caption mt-4 rounded-lg bg-[var(--rj-surface-muted)] p-3"><strong>Your access: </strong>{content.access}</p>
+    <Link href={workspaceHelpHref(topic)} target="_blank" rel="noopener noreferrer" className="rj-button rj-button-secondary rj-button-action rounded-full mt-4">Read the full guide <span className="sr-only">(opens in a new tab)</span></Link>
   </details>
 }

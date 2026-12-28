@@ -1,4 +1,6 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
+import { tooltipTimestamp } from "@/lib/context-tooltip-time"
 
 import { Bell, X } from "lucide-react"
 import Link from "next/link"
@@ -11,9 +13,9 @@ import styles from "./AdminDailyChecklist.module.css"
 import handoffStyles from "./HandoffCenter.module.css"
 
 const cues = {
-  tasks: { caption: "Review outstanding tasks", explanation: "Review your assigned work with the outgoing staff member. The original assignments and completion records have not changed.", href: "/tasks?queue=attention&focus=task-list" },
-  attendance: { caption: "Review attendance or missing checkout", explanation: "Check the actual attendance record in the center’s attendance system. A missing checkout does not establish presence or absence; nothing has been filed or corrected.", href: "/attendance?queue=attention&focus=attendance-filters" },
-  meals: { caption: "Review food service or participation", explanation: "Review the existing meal records. No meal outcome or reimbursement claim was recorded by this handoff.", href: "/meals?queue=attention&focus=meal-services" },
+  tasks: { caption: "Review outstanding tasks", href: "/tasks?queue=attention&focus=task-list" },
+  attendance: { caption: "Review attendance or missing checkout", href: "/attendance?queue=attention&focus=attendance-filters" },
+  meals: { caption: "Review food service or participation", href: "/meals?queue=attention&focus=meal-services" },
 } as const
 type Cue = keyof typeof cues
 type Source = { kind: "task" | "meal"; id: string; title: string; state: "pending" | "plan_due" | "participation_review"; day: string; version: number; target?: { date: string; page: number } }
@@ -214,7 +216,7 @@ function HandoffControl({ organization, user }: { organization: string; user: st
                 <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={includeSources} disabled={uncertain}
                   onChange={e => { setIncludeSources(e.target.checked); setPreview(null); setPreviewError(false); publishOperation.current = null; publishSourceToken.current = null }} />Include shared pending source items</label>
                 {includeSources && !uncertain && <>
-                  <p className="text-xs">Today&apos;s explicitly linked class tasks and meal services only, up to 20 of each. No child records or attendance events are copied.</p>
+                  <div className="flex items-center gap-1"><p className="text-xs">Today’s linked tasks/meals only; no child or attendance records copied.</p><ContextTooltip label="About shared pending source items">Up to 20 per type.</ContextTooltip></div>
                   {previewError ? <p role="alert">Source items could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={() => { setPreviewError(false); setPreviewRevision(value => value + 1) }}>Retry preview</button></p>
                     : !previewValid ? <p role="status">Checking shared source items…</p> : <>
                       {selected.includes("tasks") && !preview?.taskSourcesAvailable && <p className="text-xs">Specific class task links are not supported in this workspace. The task review cue still applies.</p>}
@@ -224,7 +226,7 @@ function HandoffControl({ organization, user }: { organization: string; user: st
                     </>}
                 </>}
               </div>}
-              <p className="text-xs">Only shared review cues and verified source links are sent. Do not enter duplicate source records. This handoff does not reassign or complete tasks, change attendance or meals, or submit a report.</p>
+              <p className="text-xs">Review cues and verified links only. No reassignment, completion, attendance/meal changes or filing. Do not duplicate source records.</p>
               <button type="button" className="rj-button rj-button-primary" disabled={!selectionAuthorized || !selected.length || (!uncertain && sourceSnapshots && includeSources && !previewValid)} onClick={() => void publish()}>{uncertain ? "Retry same handoff" : "Send handoff"}</button>
               {uncertain && <button type="button" className="rj-button rj-button-secondary" onClick={() => { uncertainOperation.current = false; setUncertain(false); resetSelection(); setRecipientId(""); setNotice("Draft cleared. If the earlier send was received, it remains in recent history.") }}>Clear draft after checking history</button>}
             </fieldset>
@@ -233,18 +235,17 @@ function HandoffControl({ organization, user }: { organization: string; user: st
   const renderReceipt = (row: Row) => <li key={row.id} className="space-y-2 rounded-2xl border border-[var(--rj-border)] bg-[var(--rj-surface-muted)] p-3">
             <h4 className="font-semibold break-words">{row.class_name} · {row.branch_name}</h4>
             <p className="text-sm break-words">{row.sender_name} → {row.recipient_name}</p>
-            <p className="text-xs">Sent {new Date(row.published_at).toLocaleString(undefined, { timeZone: row.timezone })} · {row.timezone}</p>
-            <p className="font-semibold text-sm">{row.acknowledged_at ? `Acknowledged ${new Date(row.acknowledged_at).toLocaleString(undefined, { timeZone: row.timezone })}` : "Awaiting acknowledgment"}</p>
+            <p className="text-xs"><ContextTooltip text={"Sent "+new Date(row.published_at).toLocaleDateString(undefined,{timeZone:row.timezone})} label={"Sent "+new Date(row.published_at).toLocaleDateString(undefined,{timeZone:row.timezone})+" · time"}>{tooltipTimestamp(row.published_at,row.timezone)}</ContextTooltip></p>
+            <p className="font-semibold text-sm">{row.acknowledged_at ? <ContextTooltip text="Acknowledged" label="Acknowledged · handoff time">{tooltipTimestamp(row.acknowledged_at,row.timezone)}</ContextTooltip> : "Awaiting acknowledgment"}</p>
             {row.incoming_pending && <button type="button" className="rj-button rj-button-primary" disabled={busy || !data?.canWrite} onClick={() => void acknowledge(row)}>Acknowledge receipt</button>}
-            <p className="text-xs">Acknowledgment records receipt only, not completion.</p>
+            <p className="text-xs">Acknowledgment = receipt only, not completion.</p>
             <ul className="space-y-2">{row.cues.filter(cue => Object.hasOwn(cues, cue)).map(cue => <li key={cue}>
-              <p className="font-medium text-sm">{cues[cue].caption}</p><p className="text-xs">{cues[cue].explanation}</p>
+              <div className="flex flex-wrap items-center gap-1"><p className="font-medium text-sm">{cues[cue].caption}</p><ContextTooltip label={"About "+cue+" handoff"}>{cue==="tasks"?"Assignments and completion unchanged.":cue==="attendance"?"No attendance filed or corrected.":"No meal outcome or claim recorded."}</ContextTooltip></div>{cue==="attendance"&&<p className="text-xs">Missing checkout ≠ verified presence or absence.</p>}
               <Link className="rj-button rj-button-secondary mt-1" href={cues[cue].href} onNavigate={closeForNavigation}>Open {cue === "tasks" ? "tasks" : cue === "attendance" ? "attendance" : "meals"}</Link>
             </li>)}</ul>
             {row.sourceSnapshot && <section className="space-y-2 border-t border-[var(--rj-border)] pt-2">
-              <p className="font-medium text-sm">Specific source items at publication</p>
-              {row.sourceCapturedAt && <p className="text-xs">Captured {new Date(row.sourceCapturedAt).toLocaleString(undefined, { timeZone: row.timezone })}</p>}
-              <p className="text-xs">Bounded snapshot when sent, not a complete shift or current completion. Only links still permitted by your current source access appear.</p>
+              <p className="font-medium text-sm">{row.sourceCapturedAt?<ContextTooltip text="Specific source items at publication" label="Specific source items at publication · capture time">{tooltipTimestamp(row.sourceCapturedAt,row.timezone)}</ContextTooltip>:"Specific source items at publication"}</p>
+              <p className="text-xs">Publication snapshot, not current completion or a complete shift.</p><ContextTooltip label="About linked source access">Only currently authorized links appear.</ContextTooltip>
               {row.sourceLinksUnavailable ? <p role="status" className="text-xs">Specific links could not be verified. Review the source workspace directly.</p>
                 : !row.sources?.length && <p className="text-xs">No specific source links are available to you.</p>}
               <ul className="space-y-2">{row.sources?.map(source => {
@@ -275,9 +276,8 @@ function HandoffControl({ organization, user }: { organization: string; user: st
     <dialog ref={panel} id={id} aria-labelledby={title} className={`${styles.panel} ${handoffStyles.panel}`} data-workspace-popup
       onClose={() => { if (!navigating.current) bell.current?.focus({ preventScroll: true }); navigating.current = false }}>
       <header className={`${styles.banner} rj-workspace-wash`}>
-        <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wider text-[var(--rj-text-secondary)]">Updates</p>
-          <h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2">Classroom handoffs</h2>
-          <p className="text-sm">Share operational follow-ups; acknowledge receipt separately from completing work.</p>
+        <div className="min-w-0"><div className="flex items-center gap-1"><h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2">Classroom handoffs</h2><ContextTooltip label="About classroom handoffs">Dismissed alerts remain here.</ContextTooltip></div>
+          <p className="text-sm">Receipt ≠ task completion.</p>
         </div>
         <button type="button" aria-label="Close handoffs" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2`} onClick={() => panel.current?.close()}><X aria-hidden="true" size={19} /></button>
       </header>
@@ -297,7 +297,7 @@ function HandoffControl({ organization, user }: { organization: string; user: st
           <ul className="space-y-3">{data.rows.filter(row => !row.incoming_pending).map(renderReceipt)}</ul>
         </>}
       </div>
-      <footer className={styles.footer}><p className="text-xs">Dismissed alerts stay available here.</p><button type="button" className="rj-button rj-button-secondary" onClick={() => panel.current?.close()}>Close</button></footer>
+      <footer className={`${styles.footer} justify-end`}><button type="button" className="rj-button rj-button-secondary" onClick={() => panel.current?.close()}>Close</button></footer>
     </dialog>
   </>
 }

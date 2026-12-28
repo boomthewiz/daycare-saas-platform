@@ -101,8 +101,15 @@
 }
 
 /* Standalone actions beside a form or record should read as controls, not prose links. */
+/* Native disclosure remains a summary; its arrow and expanded state are visible. */
+.rj-disclosure-button { border-radius: var(--rj-radius-pill); list-style: none; }
+.rj-disclosure-button::-webkit-details-marker { display: none; }
+.rj-disclosure-button::before { content: ""; width: .55rem; height: .55rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); flex: none; }
+details[open] > .rj-disclosure-button::before { transform: rotate(45deg); }
+
 .rj-button-action {
   max-width: 100%;
+  border-radius: var(--rj-radius-pill);
   padding: 0.625rem 0.875rem;
   font-size: 0.875rem;
   line-height: 1.35;

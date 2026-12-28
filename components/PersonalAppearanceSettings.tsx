@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useState } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
@@ -54,8 +55,7 @@ function AppearanceEditor({ userId, initialAppearance }: { userId: string; initi
 
   return <section id="personal-appearance" className="min-w-0 space-y-4">
     <div>
-      <h2 className="rj-heading-2">Personal appearance</h2>
-      <p className="rj-caption mt-1">Your choices follow your account across devices.</p>
+      <div className="flex items-center gap-1"><h2 className="rj-heading-2">Personal appearance</h2><ContextTooltip label="About saved appearance">Follows your account across devices.</ContextTooltip></div>
     </div>
     <fieldset disabled={saving} className="rj-card grid min-w-0 gap-3 p-4">
       <legend className="rj-heading-3 px-1">Workspace color templates</legend>

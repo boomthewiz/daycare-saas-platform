@@ -59,7 +59,7 @@ async function main() {
       const enter = page.getByRole('button', { name: role, exact: true })
       await enter.click()
       await page.getByRole('alert').getByText(/demo is at capacity/).waitFor()
-      assert.equal(await page.getByRole('link', { name: 'Open a walkthrough instead' }).getAttribute('href'), '/demo')
+      assert.equal(await page.getByRole('link', { name: 'Watch the daily checklist walkthrough' }).getAttribute('href'), '/demo#tour-daily')
       await enter.click()
       await page.getByRole('heading', { name: 'Synthetic demo dashboard' }).waitFor()
       assert.equal(attempts, 2)

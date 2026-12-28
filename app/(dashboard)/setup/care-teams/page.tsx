@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { usePortal } from "@/components/PortalProvider"
 
@@ -83,12 +84,12 @@ export default function CareSetupPage() {
     finally { setSaving(false) }
   }
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
-    <Link href="/setup" className="underline">Back to Setup</Link>
+    <Link href="/setup" className="rj-button rj-button-secondary rj-button-action">Back to Setup</Link>
     <header className="rj-workspace-banner"><h1 className="rj-heading-1">Care-team setup</h1></header>
     <p>{t("Set staff branches first, then organize teams, classes, or groups. Groups are selection shortcuts; adding a member does not grant access to any client.")}</p>
     <PageGuide guide="care" />
-    <p className="text-sm">These are staff selection shortcuts. Manage reusable child rosters on the <Link className="underline" href="/classes">Classes page</Link>.</p>
-    {error && <p role="alert" className="text-red-700">{error} <button type="button" disabled={saving} className="underline" onClick={() => {
+    <div className="flex items-center gap-1 text-sm"><ContextTooltip label="About staff care groups">Staff selection shortcuts.</ContextTooltip><span>Child rosters: <Link className="underline" href="/classes">Classes</Link></span></div>
+    {error && <p role="alert" className="text-red-700">{error} <button type="button" disabled={saving} className="rj-button rj-button-secondary rj-button-action mt-2" onClick={() => {
       if (window.confirm("Reload setup? Unsaved setup changes will be discarded.")) { setStaffId(""); setStaffBranches([]); edit(null); setAttempt(value => value + 1) }
     }}>Reload setup</button></p>}
     {branchError && <p role="alert" className="text-red-700">{branchError}</p>}
@@ -123,7 +124,7 @@ export default function CareSetupPage() {
                 {members.filter(id => !groupStaff.some(person => person.id === id)).map(id => <label key={id} className="flex gap-3 p-3"><input type="checkbox" checked onChange={() => setMembers(members.filter(memberId => memberId !== id))} />{context.staff.find(person => person.id === id)?.name || "Unavailable staff"}</label>)}
               </div>}
             </fieldset>
-            <p className="rj-caption">{new Set(members).size}{t(" members selected. People can belong to multiple groups. Changes here do not change saved client assignments.")}</p>
+            <div className="flex items-center gap-1 rj-caption"><span>{new Set(members).size}{t(" members selected.")} Saved assignments stay unchanged.</span><ContextTooltip label="About selected members">People can belong to multiple groups.</ContextTooltip></div>
             <button type="submit" disabled={saving || !locationId || !name.trim() || invalidGroupMembers} className="rj-button rj-button-primary">{saving ? "Saving…" : "Save group"}</button>
           </fieldset>
         </form>

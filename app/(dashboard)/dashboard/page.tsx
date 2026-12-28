@@ -10,16 +10,6 @@ import { useWorkspaceName } from "@/components/WorkspaceIdentity"
 import { navigationItems, type NavigationItem } from "@/config/navigation"
 import styles from "./dashboard.module.css"
 
-const descriptions: Record<string, string> = {
-  "/attendance": "Check children in and out.",
-  "/meals": "Record meals and participation.",
-  "/classes": "Open class rosters and details.",
-  "/my-sessions": "View your assigned sessions.",
-  "/access-requests": "Review pending access requests.",
-  "/team-management": "Find staff and manage your team.",
-  "/reports": "View and export program reports.",
-}
-
 const dailyRoutes = ["/attendance", "/meals", "/classes", "/my-sessions"]
 const programRoutes = ["/access-requests", "/team-management", "/reports"]
 
@@ -64,7 +54,6 @@ function DashboardLinks({ title, routes }: { title: string; routes: string[] }) 
               <span className={styles.icon}><Icon size={22} aria-hidden="true" /></span>
               <span className={styles.tileCopy}>
                 <span className={styles.tileTitle}>{t(name)}</span>
-                <span className={styles.description}>{t(descriptions[href])}</span>
               </span>
               <ArrowUpRight className={styles.arrow} size={18} aria-hidden="true" />
               <ChevronRight className={styles.mobileArrow} size={18} aria-hidden="true" />

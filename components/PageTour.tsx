@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { tourSteps, tourStorageKey, parseTourProgress, type TourFamily } from "@/lib/page-tours"
 import { usePortal } from "@/components/PortalProvider"
+import Link from "next/link"
+import { workspaceHelpHref } from "@/lib/workspace-help"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { tutorials, getFeature } from "@/lib/feature-registry"
 
 const progressEvent = "rejoyce:learning-changed"
@@ -72,12 +75,11 @@ function TourContent({ family, blocked }: { family: TourFamily; blocked: boolean
   return <section className="rj-card space-y-3 p-4" data-page-tour aria-label="Personal page help">
     <div className="flex flex-wrap items-center justify-between gap-3"><p>{progress.status === "new" ? "First visit? Take a short optional walkthrough." : progress.status === "completed" ? "Page walkthrough completed on this browser." : progress.status === "declined" ? "Page help is available whenever you need it." : "Your walkthrough is paused. Resume when ready."}</p>
       <button ref={replay} type="button" className="rj-button rj-button-secondary" disabled={blocked || active} onClick={() => { save({ step: progress.status === "paused" ? progress.step : 0, status: "paused" }); setActiveKey(storageKey) }}>{progress.status === "paused" ? "Resume walkthrough" : progress.status === "new" ? "Start walkthrough" : "Replay walkthrough"}</button>
-      {progress.status === "new" && <button type="button" className="underline" onClick={() => save({ step: 0, status: "declined" })}>Not now</button>}
+      {progress.status === "new" && <button type="button" className="rj-button rj-button-secondary rj-button-action rounded-full" onClick={() => save({ step: 0, status: "declined" })}>Not now</button>}
     </div>
     {blocked && <p>Walkthrough paused while an editor is open. Finish or close your work before resuming.</p>}
     {storageError && <p role="status">This browser could not save learning progress. Progress is kept only while this page stays open.</p>}
-    <details><summary className="cursor-pointer underline">Written page help</summary><ol className="mt-3 list-decimal space-y-3 pl-5">{steps.map(item => <li key={item.title}><strong>{t(item.title)}</strong><p>{t(item.text)}</p></li>)}</ol></details>
-    <p className="text-sm">Personal learning is saved for this user and organization on this browser. It does not change workspace readiness.</p>
+    <div className="flex items-start gap-1"><details className="min-w-0"><summary className="rj-button rj-button-secondary rj-button-action rj-disclosure-button">Written page help</summary><ol className="mt-3 list-decimal space-y-3 pl-5">{steps.map(item => <li key={item.title}><strong>{t(item.title)}</strong><p>{t(item.text)}</p></li>)}</ol><Link target="_blank" rel="noopener noreferrer" href={workspaceHelpHref(family === "reports" ? "reporting" : family)} className="rj-button rj-button-secondary rj-button-action rounded-full mt-3">Read {family === "reports" ? "reporting" : family} guide <span className="sr-only">(opens in a new tab)</span></Link></details><ContextTooltip label="About walkthrough progress">Saved in this browser for you and this organization. Readiness is unchanged.</ContextTooltip></div>
     {active && <>
       {rect && <div aria-hidden="true" className="pointer-events-none fixed z-30 rounded-xl border-4 border-teal-600 ring-4 ring-white/80" style={rect} />}
       <aside ref={coach} role="region" aria-label="Page walkthrough" className="fixed inset-x-3 bottom-20 z-40 max-h-[55dvh] overflow-auto rounded-2xl border-2 border-teal-700 bg-white p-5 text-gray-900 shadow-xl sm:left-auto sm:right-6 sm:w-[26rem]">
@@ -87,7 +89,7 @@ function TourContent({ family, blocked }: { family: TourFamily; blocked: boolean
         <div className="mt-4 flex flex-wrap gap-3"><button type="button" className="rj-button rj-button-secondary" disabled={progress.step === 0} onClick={() => save({ step: progress.step-1, status: "paused" })}>Back</button><button type="button" className="rj-button rj-button-primary" onClick={() => {
           if (progress.step === steps.length-1) { save({ step: progress.step, status: "completed" }); pause(); replay.current?.focus() }
           else save({ step: progress.step+1, status: "paused" })
-        }}>{progress.step === steps.length-1 ? "Finish walkthrough" : "Next"}</button><button type="button" className="underline" onClick={() => { pause(); replay.current?.focus() }}>Pause</button></div>
+        }}>{progress.step === steps.length-1 ? "Finish walkthrough" : "Next"}</button><button type="button" className="rj-button rj-button-secondary rj-button-action rounded-full" onClick={() => { pause(); replay.current?.focus() }}>Pause</button></div>
       </aside>
     </>}
   </section>

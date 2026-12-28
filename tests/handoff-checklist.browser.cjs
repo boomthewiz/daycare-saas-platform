@@ -150,7 +150,7 @@ const title = "Daycare shift handoff checklist"
         assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), "https://www.rejoyceapp.com" + path)
         assert.equal(await page.getByRole("heading", { name: "Printable classroom handoff", exact: true }).isVisible(), true)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-        assert.equal(await page.getByRole("link", { name: "See a ReJoyce classroom workflow" }).getAttribute("href"), "/demo")
+        assert.equal(await page.getByRole("link", { name: "See a ReJoyce classroom workflow" }).getAttribute("href"), "/demo#classroom-handoff-walkthrough")
         const print = page.getByRole("button", { name: "Print or save checklist" })
         await page.evaluate(() => { window.print = () => { window.__checklistPrinted = true } })
         await print.click()

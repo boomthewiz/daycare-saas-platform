@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useState } from "react"
 import { supabase } from "@/lib/supabase"
@@ -37,7 +38,7 @@ export default function ProfilePinSettings() {
 
   return <section className="mt-6 rounded-3xl bg-white p-8 shadow-xl" aria-labelledby="pin-settings-heading">
     <h2 id="pin-settings-heading" className="text-2xl font-bold text-slate-800">Change PIN</h2>
-    <p className="mt-2 text-slate-600">Your four-digit PIN unlocks ReJoyce during the day. This changes your PIN on all your devices.</p>
+    <div className="flex items-center gap-1"><p>This changes your four-digit PIN on all devices.</p><ContextTooltip label="About the device PIN">Unlock ReJoyce during the day.</ContextTooltip></div>
     <p className="mt-2 text-sm text-slate-500">For security, changing your PIN requires an email code or password sign-in within the last 10 minutes. You can also use this to reset a forgotten PIN.</p>
     <form onSubmit={save} className="mt-6 space-y-4">
       <div><label htmlFor="new-profile-pin" className="block text-sm font-medium text-slate-700 mb-2">New PIN</label>
@@ -48,7 +49,7 @@ export default function ProfilePinSettings() {
       {saved && <p role="status" className="text-sm text-teal-800">Your PIN has been changed.</p>}
       <button disabled={busy || pin.length !== 4 || confirmation.length !== 4} className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Saving PIN…" : "Save new PIN"}</button>
     </form>
-    <a href="/login?next=/profile" target="_blank" rel="noopener noreferrer" className={`block mt-4 text-center text-teal-800 ${needsEmail ? "rounded-xl border border-teal-700 py-3 font-semibold" : "text-sm underline"}`}>Sign in again to change PIN</a>
-    <p className="mt-2 text-xs text-slate-500 text-center">Opens in a new tab and brings you back to Profile.</p>
+    <a href="/login?next=/profile" target="_blank" rel="noopener noreferrer" className={`rj-button rj-button-action mt-4 w-full ${needsEmail ? "rj-button-primary" : "rj-button-secondary"}`}>Sign in again to change PIN</a>
+    <p className="mt-2 text-xs text-slate-500 text-center">Opens in a new tab.</p>
   </section>
 }

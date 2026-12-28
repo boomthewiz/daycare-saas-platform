@@ -19,7 +19,7 @@ function subscribeMobilePin(onChange: () => void) {
   query.addEventListener("change", onChange)
   return () => query.removeEventListener("change", onChange)
 }
-const publicPaths = new Set(["/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
+const publicPaths = new Set(["/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/resources/workspace-help", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
 type Screen = DeviceState["state"] | "checking" | "offline"
 
 export default function SessionGuard({ children }: { children: React.ReactNode }) {
@@ -253,7 +253,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
         {screen === "inactive" && <p>Contact your administrator to restore access.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
         {screen === "offline" && <button className="rj-button rj-button-secondary rj-button-action mt-4" onClick={() => void check()}>Reconnect and try again</button>}
-        {!["checking"].includes(screen) && <button disabled={busy} className="mt-6 text-sm text-slate-500 underline" onClick={signOut}>Sign out of this device</button>}
+        {!["checking"].includes(screen) && <button disabled={busy} className="mt-6 rj-button rj-button-secondary rj-button-action rounded-full" onClick={signOut}>Sign out of this device</button>}
       </section>
     </main>}
   </>

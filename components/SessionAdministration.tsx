@@ -1,5 +1,7 @@
 "use client"
 
+import { ContextTooltip } from "@/components/ContextHelp"
+
 import { usePortal } from "@/components/PortalProvider"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 
@@ -1435,9 +1437,7 @@ export default function SessionAdministration({ editing = false }: { editing?: b
                 <div>
                   <p className="rj-label">{t("Session Pack")}</p>
 
-                  <h2 className="rj-heading-2 mt-1">{t("Prepared Targets")}</h2>
-
-                  <p className="rj-caption mt-2">{t("These targets appear in the frontline Session Workspace.")}</p>
+                  <div className="mt-1 flex items-center gap-1"><h2 className="rj-heading-2">{t("Prepared Targets")}</h2><ContextTooltip label="About prepared targets">Shown in the frontline Session Workspace.</ContextTooltip></div>
                 </div>
 
                 {canEditPreparation && (
@@ -1648,9 +1648,7 @@ export default function SessionAdministration({ editing = false }: { editing?: b
             <div className="border-b border-[var(--rj-border)] p-6">
               <p className="rj-label">{t("Client Program")}</p>
 
-              <h2 className="rj-heading-2 mt-1">{t("Available Targets")}</h2>
-
-              <p className="rj-caption mt-2">{t("Active client targets not currently included in this session.")}</p>
+              <div className="mt-1 flex items-center gap-1"><h2 className="rj-heading-2">{t("Available Targets")}</h2><ContextTooltip label="About available targets">Active targets not in this session.</ContextTooltip></div>
             </div>
 
             {!canEditPreparation ? (

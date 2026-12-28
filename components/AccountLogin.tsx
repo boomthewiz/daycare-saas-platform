@@ -167,14 +167,14 @@ export default function AccountLogin({ demoStaff = false }: { demoStaff?: boolea
         <button disabled={busy || (method === "password" && passwordRemaining > 0) || (method === "email" && ((sent && ![6, 8].includes(code.length)) || (!sent && remaining > 0)))} className="mt-5 w-full py-4 rounded-xl font-semibold text-white bg-teal-700 disabled:opacity-50">{busy ? "Please wait…" : method === "password" ? "Sign in with password" : sent ? "Sign in" : remaining > 0 ? `Try again in ${remaining}s` : "Send sign-in code"}</button>
       </form>
       {sent && <div className="mt-5 flex flex-col gap-3 text-center text-sm">
-        <button disabled={busy || remaining > 0} onClick={() => void sendCode()} className="text-teal-800 underline disabled:text-slate-400">{remaining > 0 ? `Send another code in ${remaining}s` : "Send another code"}</button>
-        <button disabled={busy} onClick={() => { setSent(false); setCode(""); setError(""); setResendAt(0) }} className="text-slate-600 underline">Use a different email</button>
+        <button disabled={busy || remaining > 0} onClick={() => void sendCode()} className="rj-button rj-button-secondary rj-button-action rounded-full">{remaining > 0 ? `Send another code in ${remaining}s` : "Send another code"}</button>
+        <button disabled={busy} onClick={() => { setSent(false); setCode(""); setError(""); setResendAt(0) }} className="rj-button rj-button-secondary rj-button-action rounded-full">Use a different email</button>
       </div>}
       {!demoStaff && <div className="mt-5 flex flex-col gap-3 text-center text-sm">
-        <button type="button" disabled={busy} onClick={swapMethod} className="text-teal-800 underline">{method === "email" ? "Use password instead" : "Use email code instead"}</button>
-        {method === "password" && <button type="button" disabled={busy} onClick={() => { swapMethod(); setRecovery(true) }} className="text-slate-600 underline">Forgot password or haven’t set one up?</button>}
+        <button type="button" disabled={busy} onClick={swapMethod} className="rj-button rj-button-secondary rj-button-action rounded-full">{method === "email" ? "Use password instead" : "Use email code instead"}</button>
+        {method === "password" && <button type="button" disabled={busy} onClick={() => { swapMethod(); setRecovery(true) }} className="rj-button rj-button-secondary rj-button-action rounded-full">Forgot password or haven’t set one up?</button>}
       </div>}
-      {demoStaff ? <div className="mt-8 text-center text-sm"><Link href="/login" className="font-semibold text-teal-800 underline">Back to demo welcome</Link></div> : <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="inline-block mt-2 font-semibold text-teal-800 underline">Create a workspace</Link></div>}
+      {demoStaff ? <div className="mt-8 text-center text-sm"><Link href="/login" className="rj-button rj-button-secondary rj-button-action rounded-full">Back to demo welcome</Link></div> : <div className="mt-8 text-center text-sm text-slate-600"><p>New to ReJoyce?</p><Link href="/onboarding-owner" className="rj-button rj-button-secondary rj-button-action rounded-full mt-2">Create a workspace</Link></div>}
     </section>
     <style jsx>{`
       @property --rejoyce-login-angle {

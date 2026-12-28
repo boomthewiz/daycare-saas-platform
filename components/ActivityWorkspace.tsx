@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -48,15 +50,15 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
   }, [load])
   return <section className="rj-card mx-auto max-w-2xl space-y-4 break-words p-5">
     {conflictReview.dialog}
-    <Link href={caps?.sessions ? "/schedule/activities" : "/my-sessions"} className="underline">Back to schedule</Link>
+    <Link href={caps?.sessions ? "/schedule/activities" : "/my-sessions"} className="rj-button rj-button-secondary rj-button-action">Back to schedule</Link>
     <header className="rj-workspace-banner"><h1 className="rj-heading-1">{activity?.group_activity ? "Group activity" : "Ordinary activity"}</h1></header>
     {scheduleClock.error&&<p role="status">{scheduleClock.error}</p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status" className="rj-feedback">{notice}</p>}
-    <button className="underline" disabled={busy} onClick={() => void load()}>Refresh activity</button>
+    <button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={() => void load()}>Refresh activity</button>
     {activity && <><h2 className="rj-heading-2">{activity.child_name}</h2><p>{activity.group_activity ? "Assigned staff" : "Assigned team member"}: {activity.provider_name || "Assigned staff"}</p><p>Activity scheduled · {activity.session_type.replaceAll("_", " ")} · {activity.status.replaceAll("_", " ")}</p>
       <p>{zonedLabel(activity.scheduled_start,scheduleClock.timezone)} – {zonedLabel(activity.scheduled_end,scheduleClock.timezone)} · {activity.location || "No location"}</p>
       <p>No treatment targets, clinical execution or clinical note required. This schedule does not record attendance or workforce hours.</p>
-      {activity.group_activity && <section className="space-y-3"><p>Class: {activity.class_name} · {activity.children?.length} children</p><h3 className="font-semibold">Activity roster</h3><ul>{activity.children?.map(child=><li key={child.id}>{child.name}</li>)}</ul><p className="text-sm">This roster was reviewed when scheduled. Later class edits do not change it.</p>{caps?.clients && <Link className="underline" href="/classes">View classes</Link>}</section>}
+      {activity.group_activity && <section className="space-y-3"><p>Class: {activity.class_name} · {activity.children?.length} children</p><div className="flex items-center gap-1"><h3 className="font-semibold">Activity roster</h3><ContextTooltip label="About the activity roster">Reviewed at scheduling; later class edits do not change it.</ContextTooltip></div><p className="text-sm">Saved roster · not current class membership</p><ul>{activity.children?.map(child=><li key={child.id}>{child.name}</li>)}</ul>{caps?.clients && <Link className="rj-button rj-button-secondary rj-button-action" href="/classes">View classes</Link>}</section>}
       {caps?.sessions && !activity.group_activity && <SessionTags sessionId={sessionId} />}
       {!editing && caps?.sessions && <Link className="rj-button rj-button-secondary" href={activity.group_activity ? `/activity/${sessionId}?edit=1` : `/sessions/${sessionId}/edit`}>Edit activity schedule</Link>}
       {editing && caps?.sessions && <form className="space-y-3" onSubmit={async event => {

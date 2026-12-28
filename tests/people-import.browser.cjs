@@ -64,6 +64,9 @@ const session = { access_token:token, refresh_token:'synthetic', expires_at:Math
     const open=async()=>{await page.goto(base+'/team-management/import');await page.getByRole('heading',{name:'Import people',exact:true}).waitFor()}
     const load=async(text)=>{await page.getByLabel('Paste spreadsheet cells').fill(text);await page.getByRole('button',{name:'Load pasted rows',exact:true}).click()}
     await open()
+    const backToPeople=page.getByRole("link",{name:"Back to People",exact:true})
+    assert.equal(await backToPeople.getAttribute("href"),"/team-management")
+    assert.ok(await backToPeople.evaluate(el=>el.classList.contains("rj-button-action")&&!el.classList.contains("underline")),"Import return is a visible action")
     assert.equal(await page.getByLabel('Branch for this list').locator('option').filter({hasText:'Retired'}).count(),0)
     for(const method of ['api','sftp']){
       await page.getByRole('combobox',{name:/^Method/}).selectOption(method)

@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { usePortal } from "@/components/PortalProvider"
 
@@ -274,9 +275,7 @@ export default function ReviewsPage() {
               </span>
             </div>
 
-            <h1 className="rj-heading-1 mt-4">{t("Session Reviews")}</h1>
-
-            <p className="rj-body mt-2 max-w-2xl text-[var(--rj-text-secondary)]">{t("Review submitted session documentation, return notes for correction, approve documentation, and finalize completed records.")}</p>
+            <div className="mt-4 flex items-center gap-1"><h1 className="rj-heading-1">{t("Session Reviews")}</h1><ContextTooltip label="About session reviews">Review, return, approve or finalize notes.</ContextTooltip></div>
           </div>
 
           <button
@@ -372,7 +371,7 @@ export default function ReviewsPage() {
       </section>
 
       {/* Filters */}
-      <p className="rj-caption">Counts and search cover the {reviews.length} loaded notes.</p>
+      <p className="rj-caption">{reviews.length} loaded notes · counts and search cover loaded notes only.</p>
       {moreAvailable && <button className="rj-button rj-button-secondary" disabled={refreshing} onClick={() => loadReviews(true, reviews.length)}>Load older notes</button>}
       <section className="rj-card p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

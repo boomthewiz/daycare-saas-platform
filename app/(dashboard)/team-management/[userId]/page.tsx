@@ -1,5 +1,7 @@
 "use client"
 
+import { ContextTooltip } from "@/components/ContextHelp"
+
 import { usePortal } from "@/components/PortalProvider"
 
 import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
@@ -1194,13 +1196,11 @@ export default function ManageTeamMemberPage() {
                   Permissions
                 </p>
 
-                <h2 className="rj-heading-2 mt-1">
-                  Administrative access
-                </h2>
+                <div className="mt-1 flex items-center gap-1"><h2 className="rj-heading-2">Administrative access</h2><ContextTooltip label="About administrative grants">Grants supplement the account’s role.</ContextTooltip></div>
               </div>
             </div>
 
-            <p className="rj-caption mt-3">{t("These grants supplement the user’s role. An owner or administrator decides who may change permission grants for other team members.")}</p>
+            <p className="rj-caption mt-3">{t("An owner or administrator decides who may change permission grants for other team members.")}</p>
 
             {!accountLocked && !callerCanDelegatePermissions && (
               <p className="rj-caption mt-3">

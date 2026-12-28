@@ -65,7 +65,7 @@ export default function DemoGuestLogin() {
         {busy && <p className="mt-3 text-sm text-slate-700" role="status">Preparing your private workspace…</p>}
         {error && <>
           <p className="mt-3 text-sm font-semibold text-red-800" role="alert">{error}</p>
-          <Link className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline" href="/demo">Open a walkthrough instead</Link>
+          <Link className="mt-2 rj-button rj-button-secondary rj-button-action rounded-full" href="/demo#tour-daily">Watch the daily checklist walkthrough</Link>
         </>}
         <p className="mt-5 text-sm text-slate-600">Use fictional information only. Sessions last up to 30 minutes and end after 5 minutes of inactivity.</p>
       </section>

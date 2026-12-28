@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 import { deepFocusRepeatEvent, deepFocusTarget, mealFocusToken, parseTaskDate, taskFocusToken, workspacePage } from "@/lib/deep-focus"
 import { useQueueMotion } from "@/lib/use-queue-motion"
 import { mealPlanState, mealPlanNeedsAttention, outcomeNeedsAttention, type ServiceQueue } from "@/lib/work-queues"
@@ -61,7 +62,7 @@ export default function MealsWorkspace() {
   const paid = !!subscription && (!subscription.classroomPlan || subscription.classroomPlan.tier === "paid")
   return <PaidMeals.Provider value={paid}><div className="mx-auto max-w-6xl space-y-4">
     <header className="rj-workspace-banner"><h1 className="rj-heading-1">Meals</h1></header>
-    {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card p-4">Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available. <Link href="/billing" className="underline">View plan</Link></aside>}
+    {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card space-y-2 p-4"><p>Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available.</p><Link href="/billing" className="rj-button rj-button-secondary rj-button-action">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
       caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal, revision])}
@@ -181,7 +182,7 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
         <div className="flex flex-wrap gap-2">
           {([{id:"all",label:"All services",count:data.plans.length},{id:"attention",label:"Needs attention",count:attention.length},{id:"recorded",label:"Recorded services",count:recorded.length}] as {id:ServiceQueue;label:string;count:number}[]).map(item=><button type="button" key={item.id} aria-pressed={queue===item.id} className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}
         </div>
-        <p role="status" className="text-sm">Showing {displayedPlans.length} of {data.plans.length} services on this page. Today’s services without a known planned time are not assumed overdue. Counts are operational, not a claim or certification.</p>
+        <p role="status" className="text-sm">Showing {displayedPlans.length} of {data.plans.length} services on this page. Operational counts only; no claim or certification.</p><ContextTooltip label="About meal service queues">No known planned time today ≠ overdue.</ContextTooltip>
       </fieldset>
       {data.plans.length>0 && displayedPlans.length===0 && <p>No services match this queue on this page.</p>}
       <ul className="grid gap-3 lg:grid-cols-2">
@@ -367,13 +368,13 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
       </div>}
     </header>
     {!children.length && <p>No children on the saved serving roster.</p>}
-    <p className="text-sm">Unrecorded children appear first. Saved outcomes stay below for review and correction.</p>
+    <div className="flex items-center gap-1"><span className="text-sm">Saved outcomes remain available.</span><ContextTooltip label="About participant order">Unrecorded children first.</ContextTooltip></div>
     <fieldset className="rj-card space-y-2 p-3">
       <legend className="font-semibold">Participant queue</legend>
       <div className="flex flex-wrap gap-2">
         {([{id:"all",label:"All children",count:children.length},{id:"attention",label:"Needs attention",count:missing+uncertain},{id:"recorded",label:"Recorded outcomes",count:record.results.length}] as {id:ServiceQueue;label:string;count:number}[]).map(item=><button type="button" key={item.id} aria-pressed={queue===item.id} className={`rj-button ${queue===item.id?"rj-button-primary":"rj-button-secondary"}`} onClick={()=>setQueue(item.id)}>{item.label} ({item.count})</button>)}
       </div>
-      <p role="status" className="text-sm">Showing {filteredChildren.length} of {children.length} children. Needs attention includes unrecorded and unable-to-confirm results; a recorded outcome is not automatically a reviewed meal.</p>
+      <p role="status" className="text-sm">Showing {filteredChildren.length} of {children.length} children. Outcome ≠ meal review.</p><ContextTooltip label="About participant queues">Needs attention: unrecorded or unable to confirm.</ContextTooltip>
     </fieldset>
     {children.length>0 && filteredChildren.length===0 && <p>No children match this queue.</p>}
     <ul ref={rosterQueue} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -622,7 +623,7 @@ function TexasExport({ scope, context, today }: { scope: Scope; context: MealCon
 
   return <section className="rj-card space-y-3 p-4 sm:p-5">
     <h2 className="rj-heading-2">Texas meal records</h2>
-    <p className="text-sm">Export H1535 working data for up to 31 days. Each row covers one participant and serving. Staff and non-program counts repeat for the same serving ID. Keep the signed form and eligibility review with your reporting records.</p>
+    <div className="flex items-start gap-1"><p className="text-sm">H1535 working data, up to 31 days. Staff/non-program counts repeat per serving ID. Keep signed form and eligibility review.</p><ContextTooltip label="About Texas meal CSV rows">One participant per serving.</ContextTooltip></div>
     <form className="space-y-3" onSubmit={download}>
       <div className="grid gap-3 sm:grid-cols-3">
         <label>Site<select className="rj-input" required value={branch} onChange={event => setBranch(event.currentTarget.value)}>

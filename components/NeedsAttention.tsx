@@ -1,4 +1,5 @@
 "use client"
+import { ContextTooltip } from "@/components/ContextHelp"
 
 import { useEffect, useState } from "react"
 import { ClipboardList, LogOut, Utensils } from "lucide-react"
@@ -68,24 +69,24 @@ function HandoffQueue({caps}: { caps: Access }) {
   const mealText=summary?.date===reportingToday ? summary?.mealText : null
   return <section className="space-y-3" aria-labelledby="handoff-queue-title">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h2 id="handoff-queue-title" className="rj-heading-2">Needs attention</h2><p className="text-sm text-[var(--rj-text-secondary)]">Review open work before handing off to the next staff member.</p></div>
+      <div className="flex flex-wrap items-center gap-1"><h2 id="handoff-queue-title" className="rj-heading-2">Needs attention</h2><ContextTooltip label="About the handoff overview">Review open work before handoff.</ContextTooltip></div>
       <button type="button" className="rj-button rj-button-secondary" disabled={loading || !reportingToday} onClick={()=>setRetry(value=>value+1)}>Refresh handoff overview</button>
     </div>
     {loading && <p role="status" className="text-sm">Checking available work counts…</p>}
     <ul className="grid gap-3 md:grid-cols-3">
       <li className="rj-card flex min-w-0 flex-col gap-3 p-4"><h3 className="flex items-center gap-2 font-semibold"><ClipboardList size={20} aria-hidden="true" /> Task handoff</h3>
-        <p className="flex-1 text-sm">{taskText ?? "Review pending tasks and check who is assigned."}</p>
+        <p className="flex-1 text-sm">{taskText ?? "No verified summary count"}</p>
         <DeepFocusLink className="rj-button rj-button-secondary" href={`/tasks?queue=attention${reportingToday?`&date=${encodeURIComponent(reportingToday)}`:""}`} focus="task-list">Review pending tasks</DeepFocusLink>
       </li>
       {attendance && <li className="rj-card flex min-w-0 flex-col gap-3 p-4"><h3 className="flex items-center gap-2 font-semibold"><LogOut size={20} aria-hidden="true" /> Attendance</h3>
-        <p className="flex-1 text-sm">Check earlier open visits in your authorized branch. An open visit is not verified presence.</p>
+        <p className="flex-1 text-sm">Open visit ≠ verified presence.</p>
         <DeepFocusLink className="rj-button rj-button-secondary" href="/attendance?queue=attention" focus="attendance-filters">Review earlier open visits</DeepFocusLink>
       </li>}
       {meals && <li className="rj-card flex min-w-0 flex-col gap-3 p-4"><h3 className="flex items-center gap-2 font-semibold"><Utensils size={20} aria-hidden="true" /> Food service</h3>
-        <p className="flex-1 text-sm">{mealText ?? "Check the selected class for outstanding meal records."}</p>
+        <p className="flex-1 text-sm">{mealText ?? "No verified summary count"}</p>
         <DeepFocusLink className="rj-button rj-button-secondary" href="/meals?queue=attention" focus="meal-services">Review meal queue</DeepFocusLink>
       </li>}
     </ul>
-    <p className="text-xs text-[var(--rj-text-secondary)]">This is a work queue, not a signed handoff or complete compliance report. Review the original records before marking work done.</p>
+    <p className="text-xs text-[var(--rj-text-secondary)]">Work queue only — not a signed handoff or compliance report. Review source records.</p>
   </section>
 }

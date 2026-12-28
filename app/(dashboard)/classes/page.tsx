@@ -1,4 +1,6 @@
 "use client"
+
+import { ContextTooltip } from "@/components/ContextHelp"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import PlanLimitsNotice from "@/components/PlanLimitsNotice"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -27,14 +29,13 @@ export default function ClassesPage() {
  }, [load])
  const edit = (item: ActivityClass | null) => { setEditing(item); setName(item?.name || ""); setBranch(item?.branch_id || ""); setChildren(item?.child_ids || []); setStaff(item?.staff_ids || []); setActive(item?.active ?? true); setError(""); setNotice("") }
  return <div className="mx-auto max-w-5xl space-y-5">
-  <header className="rj-workspace-banner"><h1 className="rj-heading-1">Classes</h1></header><PlanLimitsNotice />
-  <p>Build reusable child rosters and suggested staff for group activities. Classes organize scheduling; attendance is recorded separately.</p>
+  <header className="rj-workspace-banner"><div className="flex items-center gap-1"><h1 className="rj-heading-1">Classes</h1><ContextTooltip label="About classes">Reusable rosters for group activities.</ContextTooltip></div><p className="text-xs">Scheduling rosters · not attendance</p></header><PlanLimitsNotice />
   {caps?.sessions && <DeepFocusLink focus="schedule-form" href="/schedule/activities?group=1" className="rj-button rj-button-primary mr-3">Schedule group activity</DeepFocusLink>}
   {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
   <button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={() => { if (!editing || window.confirm("Reload classes? Unsaved edits will be cleared.")) { edit(null); void load() } }}>Reload classes</button>
   {!context && !error && <p role="status">Checking class access…</p>}
   {context && <div className="grid min-w-0 gap-6 lg:grid-cols-2"><section className="rj-card min-w-0 space-y-4 p-5">
-   <h2 className="rj-heading-2">Reusable groups</h2>
+   <div className="flex items-center gap-1"><h2 className="rj-heading-2">Reusable groups</h2><ContextTooltip label="About reusable groups">Saved activities keep their reviewed rosters.</ContextTooltip></div>
    <label className="block">Find a class<input className="rj-input" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search classes" /></label>
    {context.classes.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item => <article key={item.id} className="min-w-0 space-y-2 break-words rounded-xl border p-4">
     <h3 className="font-semibold">{item.name}{!item.active && " · Archived"}</h3><p>{context.branches.find(location => location.id === item.branch_id)?.name} · {item.child_ids.length} {item.child_ids.length === 1 ? "child" : "children"} · {item.staff_ids.length} suggested staff</p>

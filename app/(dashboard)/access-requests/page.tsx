@@ -4,8 +4,10 @@ import { useEffect, useState } from "react"
 import { supabase } from "@/lib/supabase"
 import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
 
+type AccessRequest = { id: string; full_name: string; email: string; daycare_name: string; status: string; phone?: string | null; staff_size?: string | number | null; message?: string | null }
+
 export default function AccessRequestsPage() {
-  const [requests, setRequests] = useState<any[]>([])
+  const [requests, setRequests] = useState<AccessRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [processingId, setProcessingId] = useState<string | null>(null)
 
@@ -26,7 +28,7 @@ export default function AccessRequestsPage() {
   }
 
   // Approve Request → full onboarding pipeline
-  const handleApprove = async (request: any) => {
+  const handleApprove = async (request: AccessRequest) => {
     setProcessingId(request.id)
 
     try {
@@ -61,9 +63,10 @@ export default function AccessRequestsPage() {
       alert("Owner approved successfully ✨ Invite email sent.")
 
       fetchRequests()
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error)
-      alert(error.message || "Something went wrong")
+      const message = typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : ""
+      alert(message || "Something went wrong")
     }
 
     setProcessingId(null)
@@ -121,13 +124,7 @@ export default function AccessRequestsPage() {
     <div className="mx-auto max-w-5xl space-y-5">
 
       <header className="rj-workspace-banner">
-        <h1 className="rj-heading-1">
-          Access Requests
-        </h1>
-
-        <p className="text-gray-500 mt-2">
-          Review and approve new organization access requests
-        </p>
+        <h1 className="rj-heading-1">Access Requests</h1>
       </header>
 
       {/* Empty State */}
@@ -137,9 +134,6 @@ export default function AccessRequestsPage() {
             No pending requests
           </h2>
 
-          <p className="text-gray-500">
-            New access requests will appear here
-          </p>
         </div>
       )}
 

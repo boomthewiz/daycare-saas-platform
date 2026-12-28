@@ -64,7 +64,7 @@ export default function ReusableBehaviorPicker({ clientId, organizationId, assig
 
   if (!loading && !allowed && !error) return null
   return <div className="space-y-3 border-b border-[var(--rj-border)] p-6">
-    {error && <p role="alert">{error} <button type="button" className="underline" disabled={saving} onClick={() => setAttempt(value => value + 1)}>Reload behaviors</button></p>}
+    {error && <p role="alert">{error} <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={saving} onClick={() => setAttempt(value => value + 1)}>Reload behaviors</button></p>}
     {message && <p role="status">{message}</p>}
     {loading ? <p className="rj-caption">Loading existing behaviors…</p> : allowed && <SubscriptionWriteControls>
       <label htmlFor="reusable-behavior" className="rj-label">Select an existing behavior</label>

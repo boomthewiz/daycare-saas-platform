@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Synthetic CommonJS browser fixture. */
 // Synthetic browser acceptance: never writes to or emails a real organization.
 const {chromium}=require('playwright'),assert=require('node:assert/strict')
 const base=process.env.TEST_BASE_URL||'http://127.0.0.1:3017'
@@ -68,6 +69,10 @@ const token=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base6
   assert.equal(new URL(page.url()).pathname,'/team-management')
   await page.goto(base+'/team-management/invite')
   assert.equal(await page.locator('button[type=submit]').isDisabled(),true)
+  const roleGuide=page.getByRole("link",{name:/Role and access guide/})
+  assert.equal(await roleGuide.getAttribute("href"),"/resources/workspace-help#roles-permissions")
+  assert.equal(await roleGuide.getAttribute("target"),"_blank")
+  assert.ok(await roleGuide.evaluate(el=>el.classList.contains("rj-button-action")),"Invitation guide is a visible action")
   await page.goto(base+'/sessions')
   assert.equal(await page.locator('button[type=submit]').isDisabled(),true)
   assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).isEnabled(),true)
