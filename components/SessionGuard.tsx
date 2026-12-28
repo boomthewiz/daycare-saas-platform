@@ -8,6 +8,7 @@ import type { DeviceState } from "@/lib/device-session-server"
 import SubscriptionBanner from "@/components/SubscriptionBanner"
 import MobilePinPad from "@/components/MobilePinPad"
 import { isDemoEnvironment } from "@/lib/demo-environment"
+import { directorResourcePaths } from "@/lib/director-resources"
 
 const IDLE = 5 * 60 * 1000
 const HEARTBEAT = 60 * 1000
@@ -19,7 +20,7 @@ function subscribeMobilePin(onChange: () => void) {
   query.addEventListener("change", onChange)
   return () => query.removeEventListener("change", onChange)
 }
-const publicPaths = new Set(["/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/resources/workspace-help", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner"])
+const publicPaths = new Set(["/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/resources/workspace-help", "/login", "/set-pin", "/request-access", "/onboarding", "/onboarding-owner", ...directorResourcePaths])
 type Screen = DeviceState["state"] | "checking" | "offline"
 
 export default function SessionGuard({ children }: { children: React.ReactNode }) {

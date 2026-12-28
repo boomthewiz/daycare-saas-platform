@@ -7,7 +7,7 @@ const loadTs = require("./helpers/load-ts.cjs")
 const { getPublicSearchPolicy: policy, publicSearchPaths } = loadTs("lib/public-search.ts")
 
 test("allowlists exactly the public pages and the declared brand logo on the primary host", () => {
-  assert.deepEqual(publicSearchPaths, ["/", "/product", "/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist"])
+  assert.deepEqual(publicSearchPaths, ["/", "/product", "/demo", "/demo/aba", "/resources/daycare-shift-handoff-checklist", "/resources", "/resources/daycare-daily-operations-binder", "/resources/texas-daycare-inspection-readiness-checklist", "/resources/daycare-teacher-training-checklist"])
   for (const path of publicSearchPaths) {
     assert.deepEqual(policy("www.rejoyceapp.com", path), { allowIndex: true, serveSitemap: true, redirectPath: undefined })
     assert.equal(policy("m.rejoyceapp.com", path).redirectPath, path)
@@ -18,7 +18,7 @@ test("allowlists exactly the public pages and the declared brand logo on the pri
   for (const host of ["demo.rejoyceapp.com", "preview.vercel.app", "m.rejoyceapp.com"]) {
     assert.equal(policy(host, "/icon-512.png").allowIndex, false)
   }
-  for (const path of ["/manifest.json", "/login", "/support", "/onboarding-owner", "/demo/unknown", "/schedule/aba", "/marketing/demo.html", "/api/account-password"]) {
+  for (const path of ["/manifest.json", "/login", "/support", "/onboarding-owner", "/demo/unknown", "/resources/workspace-help", "/resources/unknown", "/schedule/aba", "/marketing/demo.html", "/api/account-password"]) {
     assert.equal(policy("www.rejoyceapp.com", path).allowIndex, false)
     assert.equal(policy("m.rejoyceapp.com", path).redirectPath, undefined)
   }
@@ -42,5 +42,6 @@ test("homepage signals the ReJoyce brand and canonical URL without executable Ja
   assert.match(html, /<p class="intro">The ReJoyce App/)
   assert.match(html, /href="\/resources\/daycare-shift-handoff-checklist"/)
   assert.match(html, /href="\/product">ReJoyce App features/)
+  assert.match(html, /href="\/resources">Explore free daycare director resources/)
   assert.match(html, /rel="canonical" href="https:\/\/www\.rejoyceapp\.com\/"/)
 })

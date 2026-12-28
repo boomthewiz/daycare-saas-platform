@@ -25,6 +25,10 @@ async function main() {
     ["/", 'id="hero-title"'], ["/product", 'id="product-title"'],
     ["/demo", "Explore ReJoyce features and the free plan"], ["/demo/aba", "1. Example session"],
     ["/resources/daycare-shift-handoff-checklist", "Daycare shift handoff checklist"],
+    ["/resources", "Free daycare director resources"],
+    ["/resources/daycare-daily-operations-binder", "Daycare daily operations binder"],
+    ["/resources/texas-daycare-inspection-readiness-checklist", "Texas daycare inspection readiness checklist"],
+    ["/resources/daycare-teacher-training-checklist", "First-week daycare teacher training checklist"],
   ]
   assert.equal([...sitemap.body.matchAll(/<loc>/g)].length, pages.length)
   for (const [path, visible] of pages) {
@@ -39,7 +43,7 @@ async function main() {
   assert.equal(logo.status, 200)
   assert.match(logo.headers["content-type"], /image\/png/)
   assert.doesNotMatch(logo.headers["x-robots-tag"] || "", /noindex/)
-  for (const path of ["/manifest.json", "/login", "/onboarding-owner", "/support", "/schedule/aba", "/marketing/demo.html"]) {
+  for (const path of ["/manifest.json", "/login", "/onboarding-owner", "/support", "/resources/workspace-help", "/resources/unknown", "/schedule/aba", "/marketing/demo.html"]) {
     assert.match((await get(path)).headers["x-robots-tag"], /noindex/, path)
   }
   const mobile = await get("/demo?ref=example", "m.rejoyceapp.com")
@@ -49,12 +53,13 @@ async function main() {
   assert.equal(raw.status, 308)
   assert.equal(raw.headers.location, `https://${primary}/product`)
   for (const host of ["preview.vercel.app", "demo.rejoyceapp.com"]) {
-    assert.match((await get("/demo/aba", host)).headers["x-robots-tag"], /noindex/)
+    for (const [path] of pages) assert.match((await get(path, host)).headers["x-robots-tag"], /noindex/, `${host}${path}`)
     assert.match((await get("/icon-512.png", host)).headers["x-robots-tag"], /noindex/)
     assert.doesNotMatch((await get("/robots.txt", host)).body, /Sitemap:/)
     assert.equal((await get("/sitemap.xml", host)).status, 404)
   }
   assert.match((await get("/")).body, /Get the free daycare shift handoff checklist/)
+  assert.match((await get("/")).body, /href="\/resources">Explore free daycare director resources/)
   const product = await get("/product")
   assert.match(product.body, /Does ReJoyce replace our parent communication app/)
   assert.match(product.body, /href="https:\/\/demo\.rejoyceapp\.com\/"/)
