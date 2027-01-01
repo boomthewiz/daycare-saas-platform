@@ -15,9 +15,11 @@
 .toast {
   position: fixed;
   z-index: 50;
-  inset: 76px 12px auto auto;
+  inset: max(76px, calc(env(safe-area-inset-top) + 76px)) max(12px, env(safe-area-inset-right)) auto auto;
   width: min(22rem, calc(100vw - 24px));
-  max-height: calc(100dvh - 88px);
+  max-height: calc(100dvh - 76px - max(12px, env(safe-area-inset-bottom)) - env(safe-area-inset-top));
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   color: var(--rj-text-primary);
   border: 1px solid var(--rj-border);
@@ -26,11 +28,11 @@
   padding: .85rem;
   animation: handoff-drop .28s cubic-bezier(.16,1,.3,1) both;
 }
-.panel[open] { animation: handoff-drop .28s cubic-bezier(.16,1,.3,1) both; }
+.panel { --workspace-popup-offset: 0 -14px; }
 @keyframes handoff-drop {
   from { opacity: 0; transform: translateY(-14px) scale(.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toast, .panel[open] { animation: none; }
+  .toast { animation: none; }
 }

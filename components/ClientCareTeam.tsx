@@ -8,7 +8,8 @@ import CareTeamPicker from "@/components/CareTeamPicker"
 import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
 
 export default function ClientCareTeam({ clientId, onSaved }: { clientId: string; onSaved?: (primary: string) => void }) {
-  const { branches } = useBranches()
+  const { branches,status:branchStatus,error:branchError,canUseBranches,reload:retryBranches,selectedBranchName } = useBranches()
+  const branchVisible=branchStatus==="verified"||(branchStatus==="stale"&&selectedBranchName!==null)
   const [context, setContext] = useState<CareContext | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [primary, setPrimary] = useState("")
@@ -51,7 +52,7 @@ export default function ClientCareTeam({ clientId, onSaved }: { clientId: string
   const activeLocations = context?.location_ids.filter(id => branches.some(branch => branch.id === id && branch.active)) || []
   const invalid = selected.some(id => !context?.staff.some(person => person.id === id && eligibleStaff(person, activeLocations)))
   async function save() {
-    if (!context || invalid) return
+    if (!context || invalid || !allowed || !canUseBranches(activeLocations)) return
     setSaving(true); setError(""); setMessage("")
     try {
       const result = await supabase.rpc("set_client_care_team", { p_client_id: clientId, p_member_ids: selected, p_primary_id: primary || null, p_expected_version: context.version })
@@ -67,11 +68,12 @@ export default function ClientCareTeam({ clientId, onSaved }: { clientId: string
     {error && <div role="alert" className="text-red-700">{error} Your draft is retained. <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={saving} onClick={() => {
       if (!context || window.confirm("Reload the saved care team? Unsaved assignment changes will be discarded.")) setAttempt(value => value + 1)
     }}>Reload saved assignments</button></div>}
+    {branchError&&<p role="alert">{branchError} <button type="button" className="rj-button rj-button-secondary" onClick={()=>void retryBranches()}>Retry branches</button></p>}
     {message && <p role="status" className="text-green-700">{message}</p>}
-    {loading ? <p>Loading care team…</p> : context && <SubscriptionWriteControls>
-      <CareTeamPicker context={context} locationIds={activeLocations} selected={selected} primaryId={primary} disabled={saving || !allowed}
+    {loading ? <p>Loading care team…</p> : context && branchVisible && <SubscriptionWriteControls>
+      <CareTeamPicker context={context} locationIds={activeLocations} selected={selected} primaryId={primary} disabled={saving || !allowed || branchStatus!=="verified"}
         onChange={(ids, primaryId) => { setSelected(ids); setPrimary(primaryId); setMessage("") }} />
-      <button type="button" className="rj-button rj-button-primary mt-4" disabled={saving || invalid || !allowed} onClick={() => void save()}>{saving ? "Saving…" : "Save care team"}</button>
+      <button type="button" className="rj-button rj-button-primary mt-4" disabled={saving || invalid || !allowed || branchStatus!=="verified"} onClick={() => void save()}>{saving ? "Saving…" : "Save care team"}</button>
     </SubscriptionWriteControls>}
   </section>
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { Bell, CalendarDays, ClipboardCheck, ListChecks, RefreshCw, Users, Utensils } from "lucide-react"
 import { ContextTooltip } from "@/components/ContextHelp"
@@ -16,6 +16,11 @@ import styles from "./TeacherMyDay.module.css"
 type Read<T> = { state: "loading" | "failed" } | { state: "ready"; value: T }
 const loading = { state: "loading" } as const
 const failed = { state: "failed" } as const
+function confirmed<T>(previous: Read<T>, value: T): Read<T> {
+  // Unchanged verified results preserve the existing preview snapshot.
+  return previous.state === "ready" && JSON.stringify(previous.value) === JSON.stringify(value)
+    ? previous : { state: "ready", value }
+}
 const readFailed = (what: string) => <p className={styles.muted} role="status">{what} couldn’t be verified. Refresh My Day.</p>
 const readLoading = (what: string) => <p className={styles.muted} role="status">Checking {what}…</p>
 
@@ -36,7 +41,8 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
   const [attendanceAccess, setAttendanceAccess] = useState<Read<boolean>>(loading)
   const [tasks, setTasks] = useState<Read<TaskPreview>>(loading)
   const [schedule, setSchedule] = useState<Read<SchedulePreview>>(loading)
-  const [revision, setRevision] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const manualRefresh = useRef<(() => void) | null>(null)
   const [scheduleScope, setScheduleScope] = useState("")
   const [now, setNow] = useState(() => new Date().toISOString())
   const date = myDayReportingDate(reportingToday, reportingTimezone, now)
@@ -46,39 +52,41 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
     let live = true, active = true, generation = 0, currentTaskRequest = 0
     const scope = { organizationId, userId }
     const invalidate = () => {
-      generation++; currentTaskRequest++; setRoster(loading); setAttendanceAccess(loading); setTasks(loading); setSchedule(loading); setScheduleScope("")
+      generation++; currentTaskRequest++; setRoster(loading); setAttendanceAccess(loading); setTasks(loading); setSchedule(loading); setScheduleScope(""); setRefreshing(false)
     }
-    const readTasks = () => {
-      if (!live || !active || document.hidden) return
+    const readTasks = (): Promise<void> => {
+      if (!live || !active || document.hidden) return Promise.resolve()
       const request = ++currentTaskRequest
       const instant = new Date().toISOString()
       setNow(instant)
-      if (!date || myDayReportingDate(date, reportingTimezone, instant) !== date) { setTasks(failed); return }
-      void Promise.resolve(supabase.rpc("task_workspace", { p_date: date, p_page: 0 })).then(result => {
+      if (!date || myDayReportingDate(date, reportingTimezone, instant) !== date) { setTasks(failed); return Promise.resolve() }
+      return Promise.resolve(supabase.rpc("task_workspace", { p_date: date, p_page: 0 })).then(result => {
         if (!live || !active || request !== currentTaskRequest) return
         if (result.error || myDayReportingDate(date, reportingTimezone, new Date().toISOString()) !== date) throw new Error("Unverified task day")
         const value = myDayTasks(result.data, scope, date)
-        setTasks({ state: "ready", value })
+        setTasks(previous => confirmed(previous, value))
       }).catch(() => { if (live && active && request === currentTaskRequest) setTasks(failed) })
     }
     const load = () => {
       if (!live || !active || document.hidden) return
       const request = ++generation
-      readTasks()
+      const reads: Promise<void>[] = [readTasks()]
       if (attendance) {
-        void Promise.resolve(supabase.rpc("attendance_context")).then(result => {
+        reads.push(Promise.resolve(supabase.rpc("attendance_context")).then(result => {
           if (!live || !active || request !== generation) return
           if (result.error) throw result.error
-          setAttendanceAccess({ state: "ready", value: myDayAttendance(result.data, scope) })
-        }).catch(() => { if (live && active && request === generation) setAttendanceAccess(failed) })
-      } else setAttendanceAccess({ state: "ready", value: false })
-      void Promise.resolve(supabase.rpc("my_day_classrooms", { p_org: organizationId, p_user: userId })).then(result => {
+          const value = myDayAttendance(result.data, scope)
+          setAttendanceAccess(previous => confirmed(previous, value))
+        }).catch(() => { if (live && active && request === generation) setAttendanceAccess(failed) }))
+      } else setAttendanceAccess(previous => confirmed(previous, false))
+      reads.push(Promise.resolve(supabase.rpc("my_day_classrooms", { p_org: organizationId, p_user: userId })).then(result => {
         if (!live || !active || request !== generation) return
         if (result.error) throw result.error
-        setRoster({ state: "ready", value: myDayRoster(result.data, scope) })
-      }).catch(() => { if (live && active && request === generation) setRoster(failed) })
-      if (!timezone) { setSchedule(failed); setScheduleScope(""); return }
-      void Promise.resolve().then(async () => {
+        const value = myDayRoster(result.data, scope)
+        setRoster(previous => confirmed(previous, value))
+      }).catch(() => { if (live && active && request === generation) setRoster(failed) }))
+      if (!timezone) { setSchedule(failed); setScheduleScope("") }
+      else reads.push(Promise.resolve().then(async () => {
         const range = myDayScheduleWindow(new Date().toISOString(), timezone)
         // The individual RLS reader is explicitly constrained to the current
         // account, current organization and overlapping scheduling-local day.
@@ -94,20 +102,32 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
         ])
         if (!live || !active || request !== generation) return
         if (individual.error || group.error) throw new Error("Unverified schedule")
-        setSchedule({ state: "ready", value: myDaySchedule(individual.data, group.data, range, clinical) })
+        const value = myDaySchedule(individual.data, group.data, range, clinical)
+        setSchedule(previous => confirmed(previous, value))
         setScheduleScope(JSON.stringify([organizationId, userId, timezone, clinical, range.date]))
-      }).catch(() => { if (live && active && request === generation) { setSchedule(failed); setScheduleScope("") } })
+      }).catch(() => { if (live && active && request === generation) { setSchedule(failed); setScheduleScope("") } }))
+      void Promise.all(reads).then(() => { if (live && active && request === generation) setRefreshing(false) })
     }
     const onDevice = (event: Event) => {
       active = (event as CustomEvent<string>).detail === "unlocked"
       if (active) load()
       else invalidate()
     }
-    const onVisibility = () => { if (document.hidden) invalidate(); else load() }
+    const onVisibility = () => {
+      // Pausing a background tab is not a security or account-scope change.
+      // Discard pending requests, not the last confirmed screen. Revalidate
+      // on return; lock, sign-out and scope-change handlers still clear.
+      if (document.hidden) { generation++; currentTaskRequest++ }
+      else load()
+    }
     const onScope = () => { invalidate(); load() }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || !session || session.user.id !== userId) { active = false; invalidate() }
     })
+    manualRefresh.current = () => {
+      if (!live || !active || document.hidden) return
+      setRefreshing(true); load()
+    }
     const initial = window.setTimeout(load, 0)
     const timer = window.setInterval(load, 60_000)
     window.addEventListener("focus", load)
@@ -117,7 +137,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
     window.addEventListener("rejoyce:branches-changed", onScope)
     document.addEventListener("visibilitychange", onVisibility)
     return () => {
-      live = false; generation++; currentTaskRequest++; subscription.unsubscribe()
+      live = false; generation++; currentTaskRequest++; manualRefresh.current = null; subscription.unsubscribe()
       window.clearTimeout(initial); window.clearInterval(timer)
       window.removeEventListener("focus", load)
       window.removeEventListener("rejoyce:capabilities-changed", onScope)
@@ -126,7 +146,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       window.removeEventListener("rejoyce:branches-changed", onScope)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [organizationId, userId, date, reportingTimezone, timezone, clinical, attendance, revision])
+  }, [organizationId, userId, date, reportingTimezone, timezone, clinical, attendance])
 
   const roomPreview = roster.state === "ready" ? roster.value : null
   const showAttendance = attendance && attendanceAccess.state === "ready" && attendanceAccess.value === true
@@ -142,7 +162,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       <div className={styles.heroTop}>
         <div><h1 className={styles.title} id="my-day-title">My Day</h1>
           <p className={styles.welcome}>Welcome back{name ? ", " + name : ""}.</p></div>
-        <button type="button" className="rj-button rj-button-secondary" onClick={() => { setRoster(loading); setAttendanceAccess(loading); setTasks(loading); setSchedule(loading); setScheduleScope(""); setRevision(value => value + 1) }}><RefreshCw size={17} aria-hidden="true" /> Refresh My Day</button>
+        <button type="button" className="rj-button rj-button-secondary" aria-busy={refreshing} disabled={refreshing} onClick={() => manualRefresh.current?.()}><RefreshCw size={17} aria-hidden="true" /> Refresh My Day</button>
       </div>
       {date && <p className={styles.date}><ContextTooltip text={date} label={date + " · reporting timezone"}>{reportingTimezone || "Reporting date"}</ContextTooltip></p>}
       <nav aria-label="My Day quick actions" className={styles.quick}>

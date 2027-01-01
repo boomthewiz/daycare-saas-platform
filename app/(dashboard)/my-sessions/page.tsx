@@ -31,6 +31,7 @@ import {
 } from "lucide-react"
 
 import { supabase } from "@/lib/supabase"
+import { isTransientWorkspaceRead, workspaceReadError } from "@/lib/background-workspace-read"
 
 type SessionStatus =
   | "scheduled"
@@ -83,10 +84,10 @@ export default function MySessionsPage() {
       <button type="button" className="rj-button rj-button-secondary" onClick={() => void refresh()}>Retry access check</button>
     </div>
   }
-  return <VerifiedMySessions key={JSON.stringify([access.organizationId, access.userId])} userId={access.userId} />
+  return <VerifiedMySessions key={JSON.stringify([access.organizationId, access.userId,access.clinical,access.owner,access.clients,access.sessions])} userId={access.userId} clinical={access.clinical} />
 }
 
-function VerifiedMySessions({ userId }: { userId: string }) {
+function VerifiedMySessions({ userId,clinical }: { userId: string;clinical:boolean }) {
   const { t } = usePortal()
   const {data:clock}=useSchedulingTimezone()
   const timezone=clock?.timezone||""
@@ -96,6 +97,8 @@ function VerifiedMySessions({ userId }: { userId: string }) {
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [hasSnapshot,setHasSnapshot]=useState(false)
+  const [stale,setStale]=useState(false)
 
   const [pageError, setPageError] =
     useState<string | null>(null)
@@ -106,7 +109,8 @@ function VerifiedMySessions({ userId }: { userId: string }) {
 
   const loadSessions = useCallback(
     async (showRefreshState = false) => {
-      if (!unlocked.current || pending.current) return
+      if (!unlocked.current) return
+      if(pending.current){if(showRefreshState)setRefreshing(true);return}
       const request = ++generation.current
       pending.current = true
       if (showRefreshState) setRefreshing(true)
@@ -118,7 +122,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
         } = await supabase.auth.getUser()
 
         if (request !== generation.current) return
-        if (userError) throw userError
+        if (userError) throw new Error("Unable to verify the current account.")
         if (user?.id !== userId) {
           throw Object.assign(new Error("Sign in again to see your sessions."), { status: 401 })
         }
@@ -160,29 +164,28 @@ function VerifiedMySessions({ userId }: { userId: string }) {
             ascending: true,
           }).order("id")
         if (request !== generation.current) return
-        if (result.error) throw Object.assign(new Error(result.error.message), { status: result.status })
-
-        const assigned = [...(result.data || []), ...await readGroupActivities({assigned:true})] as unknown as AssignedSession[]
+        if (result.error) throw workspaceReadError(result.error,result.status)
+        if(!Array.isArray(result.data))throw new Error("Unable to verify your assigned sessions.")
+        const groups=await readGroupActivities({assigned:true})
         if (request !== generation.current) return
+        const raw=[...result.data,...groups] as unknown as AssignedSession[]
+        if(raw.some(row=>!row||typeof row.id!=="string"||typeof row.status!=="string"||typeof row.session_type!=="string"||(!row.group_activity&&(row.provider_id!==userId||(row.workflow_intent!=="clinical"&&row.workflow_intent!=="activity")))))throw new Error("Unable to verify your assigned sessions.")
+        const assigned=raw.filter(row=>clinical||row.workflow_intent==="activity"||row.group_activity===true)
         assigned.sort((a, b) =>
           new Date(a.scheduled_start || 0).getTime() - new Date(b.scheduled_start || 0).getTime() || a.id.localeCompare(b.id))
         verified.current = true
+        setHasSnapshot(true);setStale(false);setNow(new Date())
         setSessions(previous => JSON.stringify(previous) === JSON.stringify(assigned) ? previous : assigned)
         setPageError(null)
       } catch (error) {
         if (request !== generation.current) return
-        const status = error && typeof error === "object" && "status" in error ? error.status : undefined
-        if (status === 401 || status === 403) {
-          verified.current = false
-          setSessions([])
+        if(verified.current&&isTransientWorkspaceRead(error)){
+          setStale(true)
+          setPageError("Last verified assignments shown. Refresh failed; recheck before opening work.")
+        }else{
+          verified.current=false;setHasSnapshot(false);setStale(false);setSessions([])
+          setPageError("Unable to verify your assigned sessions. Retry access.")
         }
-        if (!showRefreshState && verified.current) return
-
-        setPageError(
-          error instanceof Error
-            ? error.message
-            : "Unable to load your sessions."
-        )
       } finally {
         if (request === generation.current) {
           pending.current = false
@@ -191,43 +194,37 @@ function VerifiedMySessions({ userId }: { userId: string }) {
         }
       }
     },
-    [userId]
+    [userId,clinical]
   )
 
   const [now,setNow]=useState(()=>new Date())
   useEffect(() => {
-    const counter = generation
-    const inFlight = pending
-    const refresh = () => {
-      if (document.hidden || !unlocked.current) return
-      setNow(new Date())
-      void loadSessions()
+    const counter=generation,inFlight=pending
+    let active=true
+    const refresh=()=>{if(active&&!document.hidden&&unlocked.current)void loadSessions()}
+    const invalidate=()=>{
+      counter.current++;inFlight.current=false;verified.current=false
+      setSessions([]);setHasSnapshot(false);setStale(false);setPageError(null);setLoading(true);setRefreshing(false)
     }
-    const onDevice = (event: Event) => {
-      unlocked.current = (event as CustomEvent<string>).detail === "unlocked"
-      if (unlocked.current) { refresh(); return }
-      counter.current++
-      inFlight.current = false
-      verified.current = false
-      setSessions([])
-      setPageError(null)
-      setLoading(true)
-      setRefreshing(false)
+    const onDevice=(event:Event)=>{
+      unlocked.current=(event as CustomEvent<string>).detail==="unlocked"
+      if(unlocked.current){refresh();return}
+      invalidate()
     }
+    const capabilityChanged=()=>{invalidate();refresh()}
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(!active)return
+      if(event==="SIGNED_OUT"||!session||session.user.id!==userId){unlocked.current=false;invalidate();return}
+      if(event!=="INITIAL_SESSION")window.setTimeout(refresh,0)
+    })
     void loadSessions()
-    const timer = window.setInterval(refresh, 60_000)
-    window.addEventListener("focus", refresh)
-    document.addEventListener("visibilitychange", refresh)
-    window.addEventListener("rejoyce:device-state", onDevice)
-    return () => {
-      counter.current++
-      inFlight.current = false
-      window.clearInterval(timer)
-      window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", refresh)
-      window.removeEventListener("rejoyce:device-state", onDevice)
-    }
-  }, [loadSessions])
+    const timer=window.setInterval(refresh,60000)
+    window.addEventListener("focus",refresh)
+    document.addEventListener("visibilitychange",refresh)
+    window.addEventListener("rejoyce:device-state",onDevice)
+    window.addEventListener("rejoyce:capabilities-changed",capabilityChanged)
+    return()=>{active=false;counter.current++;inFlight.current=false;subscription.unsubscribe();clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("rejoyce:device-state",onDevice);window.removeEventListener("rejoyce:capabilities-changed",capabilityChanged)}
+  },[loadSessions,userId])
 
   const activeSession = useMemo(
     () =>
@@ -373,7 +370,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
           </header>
 
           {pageError && (
-            <div className="rounded-[var(--rj-radius-md)] bg-[var(--rj-danger-soft)] p-4">
+            <div role="alert" className="rounded-[var(--rj-radius-md)] bg-[var(--rj-danger-soft)] p-4">
               <div className="flex gap-3">
                 <CircleAlert
                   size={21}
@@ -382,7 +379,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
 
                 <div>
                   <p className="font-bold text-[var(--rj-danger)]">
-                    Unable to load everything
+                    {stale?"Refresh unavailable":"Assignments unavailable"}
                   </p>
 
                   <p className="rj-caption mt-1">
@@ -393,6 +390,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
             </div>
           )}
 
+          {hasSnapshot?<>
           {/* Daily count */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <MobileStatCard
@@ -430,7 +428,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
 
             {nextSession ? (
               <FeaturedSessionCard
-                session={nextSession}
+                session={nextSession} stale={stale}
               />
             ) : (
               <div className="rj-card p-7 text-center">
@@ -439,10 +437,10 @@ function VerifiedMySessions({ userId }: { userId: string }) {
                 </div>
 
                 <h3 className="rj-heading-3 mt-4">
-                  You are caught up
+                  {stale?"No next assignment in last verified view":"You are caught up"}
                 </h3>
 
-                <p className="rj-caption mx-auto mt-2 max-w-sm">{t("Your next assigned session will appear here when it is scheduled.")}</p>
+                <p className="rj-caption mx-auto mt-2 max-w-sm">{stale?"Recheck before relying on this list.":t("Your next assigned session will appear here when it is scheduled.")}</p>
               </div>
             )}
           </section>
@@ -455,7 +453,7 @@ function VerifiedMySessions({ userId }: { userId: string }) {
               (session) =>
                 session.id !== nextSession?.id
             )}
-            emptyMessage="No other sessions remain today."
+            emptyMessage="No other sessions remain today." stale={stale}
           />
 
           {/* Upcoming sessions */}
@@ -470,18 +468,19 @@ function VerifiedMySessions({ userId }: { userId: string }) {
                   now,timezone
                 )
             )}
-            emptyMessage="No additional sessions are scheduled."
+            emptyMessage="No additional sessions are scheduled." stale={stale}
           />
 
           {/* Completed */}
-          <Link href="/my-sessions/history" className="rj-button rj-button-secondary">{t("Browse all session history")}</Link>
+          <Link href={stale?"#":"/my-sessions/history"} aria-disabled={stale} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined} className="rj-button rj-button-secondary">{t("Browse all session history")}</Link>
           <SessionSection
             title="Recently Completed"
             description={t("Open a completed session to finish or review its note")}
             sessions={completedSessions.slice(0, 5)}
-            emptyMessage="Completed sessions will appear here."
+            emptyMessage="Completed sessions will appear here." stale={stale}
             completed
           />
+          </>:<p role="status">No verified assignment list is available. Refresh to check.</p>}
         </div>
       </div>
     </main>
@@ -489,9 +488,9 @@ function VerifiedMySessions({ userId }: { userId: string }) {
 }
 
 function FeaturedSessionCard({
-  session,
+  session,stale,
 }: {
-  session: AssignedSession
+  session: AssignedSession;stale:boolean
 }) {
   const { t } = usePortal()
   const {data:clock}=useSchedulingTimezone()
@@ -509,7 +508,7 @@ function FeaturedSessionCard({
   )
 
   return (
-    session.workflow_intent === "activity" ? <article className="rj-card p-5"><h3 className="rj-heading-3">{session.activity_title || getClientName(session.clients)}</h3><p>Activity scheduled · {formatLabel(session.session_type)}</p><p>No clinical targets or note required. Attendance is separate.</p><Link className="rj-button rj-button-primary mt-3" href={`/activity/${session.id}`}>View activity</Link></article> : <article className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-teal-100)] bg-white p-6 shadow-[var(--rj-shadow-medium)]">
+    session.workflow_intent === "activity" ? <article className="rj-card p-5"><h3 className="rj-heading-3">{session.activity_title || getClientName(session.clients)}</h3><p>Activity scheduled · {formatLabel(session.session_type)}</p><p>No clinical targets or note required. Attendance is separate.</p><Link className={`rj-button mt-3 ${stale?"rj-button-secondary opacity-55":"rj-button-primary"}`} href={stale?"#":`/activity/${session.id}`} aria-disabled={stale} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined}>View activity</Link></article> : <article className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-teal-100)] bg-white p-6 shadow-[var(--rj-shadow-medium)]">
       <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[var(--rj-teal-100)] opacity-65" />
 
       <div className="relative">
@@ -569,16 +568,16 @@ function FeaturedSessionCard({
 
         <Link
           href={
-            session.status === "completed"
+            stale?"#":session.status === "completed"
               ? `/session/${session.id}/complete`
               : `/session/${session.id}`
           }
           className={`rj-button mt-6 w-full ${
-            prepared || active
+            !stale&&(prepared || active)
               ? "rj-button-primary"
               : "rj-button-secondary pointer-events-none opacity-55"
           }`}
-          aria-disabled={!prepared && !active}
+          aria-disabled={stale||(!prepared && !active)} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined}
         >
           {active ? (
             <Play size={20} />
@@ -602,13 +601,13 @@ function SessionSection({
   description,
   sessions,
   emptyMessage,
-  completed = false,
+  completed = false,stale,
 }: {
   title: string
   description: string
   sessions: AssignedSession[]
   emptyMessage: string
-  completed?: boolean
+  completed?: boolean;stale:boolean
 }) {
   return (
     <section>
@@ -619,7 +618,7 @@ function SessionSection({
       {sessions.length === 0 ? (
         <div className="rj-card p-5 text-center">
           <p className="rj-caption">
-            {emptyMessage}
+            {stale?"No entries in the last verified list.":emptyMessage}
           </p>
         </div>
       ) : (
@@ -628,7 +627,7 @@ function SessionSection({
             <CompactSessionCard
               key={session.id}
               session={session}
-              completed={completed}
+              completed={completed} stale={stale}
             />
           ))}
         </div>
@@ -639,10 +638,10 @@ function SessionSection({
 
 function CompactSessionCard({
   session,
-  completed,
+  completed,stale,
 }: {
   session: AssignedSession
-  completed: boolean
+  completed: boolean;stale:boolean
 }) {
   const { t } = usePortal()
   const {data:clock}=useSchedulingTimezone()
@@ -658,11 +657,11 @@ function CompactSessionCard({
   return (
     <Link
       href={
-        session.workflow_intent === "activity" ? `/activity/${session.id}` : completed
+        stale?"#":session.workflow_intent === "activity" ? `/activity/${session.id}` : completed
           ? `/session/${session.id}/complete`
           : `/session/${session.id}`
       }
-      className="rj-card rj-card-interactive block p-5"
+      aria-disabled={stale} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined} className={`rj-card block p-5 ${stale?"":"rj-card-interactive"}`}
     >
       <div className="flex items-center gap-4">
         <div

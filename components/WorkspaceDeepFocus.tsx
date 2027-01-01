@@ -80,6 +80,8 @@ export default function WorkspaceDeepFocus() {
     // The checklist dialog lives in the header, outside main.
     const header = document.querySelector("header")
     if (header && !workspace.contains(header)) observer.observe(header, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] })
+    const drawer = document.getElementById("mobile-navigation")
+    if (drawer) observer.observe(drawer, { attributes: true, attributeFilter: ["open"] })
     for (const event of cancelEvents) document.addEventListener(event, stop, { capture: true, passive: true })
     timer = window.setTimeout(stop, 12000)
     queue()

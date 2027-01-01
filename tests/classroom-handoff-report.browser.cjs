@@ -9,7 +9,7 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const receiver=randomUUID(),receiverDevice=randomUUID(),task=randomUUID()
  const errors=[],calls=[],contexts=[]
- let queue=Promise.resolve(),gate=null,gateReached=null,failNextRead=false
+ let queue=Promise.resolve(),gate=null,gateReached=null,gateActor=null,failReportActor=null,failNextRead=false
  const serial=action=>{const work=queue.then(action);queue=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
  try{
@@ -36,6 +36,7 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
      return route.continue()
     }
     if(url.origin!=='https://workflow-test.supabase.co')return route.abort()
+    if(name==='classroom_handoff_report'&&id===failReportActor){failReportActor=null;return route.fulfill({status:503,json:{message:'Synthetic unavailable',code:'UNAVAILABLE'}})}
     try{
      const data=await serial(async()=>{
       await actor(db,id,device)
@@ -52,7 +53,7 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
       for(const [key,value] of url.searchParams)if(value.startsWith('eq.'))rows=rows.filter(row=>String(row[key])===value.slice(3))
       return (request.headers().accept||'').includes('vnd.pgrst.object')?rows[0]||null:rows
      })
-     if(name==='classroom_handoff_report'&&id===receiver&&gate){const held=gate;gate=null;gateReached?.();await held}
+     if(name==='classroom_handoff_report'&&id===(gateActor||receiver)&&gate){const held=gate;gate=null;gateReached?.();await held}
      await route.fulfill({json:data})
     }catch(cause){if(!cause.code)errors.push(cause.message);await route.fulfill({status:400,json:{message:cause.message,code:cause.code||'FIXTURE'}})}
    })
@@ -97,10 +98,45 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   await panel.getByLabel('Original classroom').selectOption(classroom)
   await panel.getByRole('button',{name:'Run handoff report'}).click()
   await panel.getByText(/Page 1 · 100 receipts/).waitFor()
+  // Same-filter foreground refresh keeps current rows, filter labels and
+  // keyboard focus while the actual PostgreSQL read is held in flight.
+  let resumeRead;gateActor=ids.owner
+  const refreshEntered=new Promise(resolve=>{gateReached=resolve})
+  gate=new Promise(resolve=>{resumeRead=resolve})
+  const runButton=panel.getByRole('button',{name:'Run handoff report'})
+  await runButton.focus()
+  const firstRow=panel.getByRole('table').locator('tbody tr').first()
+  const beforeRefresh=await firstRow.innerText()
+  await owner.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await refreshEntered
+  assert.equal(await firstRow.innerText(),beforeRefresh)
+  assert.equal(await panel.getByLabel('Original branch').inputValue(),ids.north)
+  assert.equal(await panel.getByLabel('Original classroom').inputValue(),classroom)
+  assert.equal(await runButton.evaluate(el=>document.activeElement===el),true)
+  assert.equal(await runButton.isDisabled(),false,'routine refresh does not replace or disable the report action')
+  const delivered=owner.waitForResponse(response=>response.url().endsWith('/rpc/classroom_handoff_report')&&response.ok())
+  resumeRead();gateActor=null
+  await delivered
+  await owner.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  failReportActor=ids.owner
+  await owner.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await panel.getByText('Last verified receipts shown. Refresh failed; recheck before exporting.').waitFor()
+  assert.equal(await firstRow.innerText(),beforeRefresh)
+  assert.equal(await panel.getByLabel('Original branch').inputValue(),ids.north)
+  assert.equal(await panel.getByRole('button',{name:'Export this page as CSV'}).isDisabled(),true)
+  await panel.getByRole('button',{name:'Recheck this page'}).click()
+  await panel.getByRole('button',{name:'Run handoff report'}).waitFor()
+  assert.equal(await panel.getByRole('button',{name:'Export this page as CSV'}).isDisabled(),false)
   await owner.emulateMedia({reducedMotion:'reduce'})
   for(const width of [320,390,1280]){
    await owner.setViewportSize({width,height:850})
-   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'report fits '+width)
+   const fit=await owner.evaluate(()=>{
+    const width=innerWidth,scroll=document.documentElement.scrollWidth
+    const header=document.querySelector('header'),measure=el=>{if(!el)return null;const r=el.getBoundingClientRect(),s=getComputedStyle(el);return {tag:el.tagName,class:String(el.className).slice(0,180),left:r.left,right:r.right,width:r.width,display:s.display,grid:s.gridTemplateColumns,padding:s.padding,margin:s.margin,gap:s.gap,minWidth:s.minWidth,maxWidth:s.maxWidth,flex:s.flex,scroll:el.scrollWidth}}
+    return {width,scroll,header:scroll>width?measure(header):null,headerChildren:scroll>width&&header?[...header.children].map(measure):[],offenders:scroll>width?[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>width+1&&getComputedStyle(el).display!=='none').slice(0,20).map(el=>({tag:el.tagName,classes:String(el.className).slice(0,180),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width,scroll:el.scrollWidth})):[]}
+   })
+   if(fit.scroll>fit.width)console.log('report overflow diagnostic',JSON.stringify(fit))
+   assert.equal(fit.scroll>fit.width,false,'report fits '+width)
    if(width<768){const cards=panel.getByRole('list',{name:'Mobile handoff receipt cards'});assert.ok(await cards.isVisible());assert.ok(await cards.getByText('Acknowledged receipt',{exact:true}).isVisible(),'mobile receipt status is visible without horizontal scroll');assert.ok(await cards.getByText('Acknowledged',{exact:true}).isVisible());assert.ok(await cards.getByText('Published',{exact:true}).first().isVisible())} 
   }
   await panel.getByRole('button',{name:'Run handoff report'}).focus();await owner.keyboard.press('Tab');assert.equal(await panel.getByRole('button',{name:'Export this page as CSV'}).evaluate(el=>document.activeElement===el),true,'export is keyboard reachable')
@@ -120,6 +156,6 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   await admin.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
   release();await panel.waitFor({state:'hidden'});assert.equal(downloads,0,'late export does not download after lock')
   assert.deepEqual(errors,[])
-  console.log('Classroom handoff report browser passed: actual Reports entry, receipt status, 100-row pages, branch/class filter, escaped CSV, revoked grant, locked response and responsive layout.')
+  console.log('Classroom handoff report browser passed: actual Reports entry, same-scope retained refresh/focus, transient stale/export block, receipt status, 100-row pages, branch/class filter, escaped CSV, revoked grant, locked response and responsive layout.')
  }finally{for(const c of contexts)await c.close();await browser.close();await db.close()}
 })().catch(cause=>{console.error(cause);process.exitCode=1})
