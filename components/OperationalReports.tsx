@@ -16,7 +16,7 @@ import { handoffReportAvailable } from "@/lib/handoff-report"
 
 export default function OperationalReports() {
   const { data: capabilities, loading: checking, error: accessError, refresh } = useEffectiveCapabilities()
-  const { branches, error: branchError } = useBranches()
+  const { branches,status:branchStatus,error:branchError,canUseBranches,listKey:branchListKey,reload:retryBranches,selectedBranchName } = useBranches()
   const { t } = usePortal()
   const [handoffSelected, setHandoffSelected] = useState(false)
   const [selected, setSelected] = useState<ReportId | null>(null)
@@ -37,15 +37,27 @@ export default function OperationalReports() {
   const definition = available.find(item => item.id === report)
   const start = from || capabilities?.reportingToday || ""
   const end = to || capabilities?.reportingToday || ""
-  const key = JSON.stringify([capabilities?.userId, capabilities?.organizationId, capabilities?.reportingTimezone, report, branch, status, search, start, end, page])
+  const branchFilterAvailable=!!branchListKey&&(!branch||branches.some(item=>item.id===branch))
+  const branchReadAllowed=branchStatus==="verified"&&branchFilterAvailable
+  const branchDisplayAllowed=branchFilterAvailable&&(branchReadAllowed||branchStatus==="stale"&&selectedBranchName!==null)
+  const key = JSON.stringify([branchListKey,capabilities?.userId, capabilities?.organizationId, capabilities?.reportingTimezone, report, branch, status, search, start, end, page])
   const busy = busyScope !== null && busyScope.capabilities === capabilities && busyScope.key === key
-  const current = result?.key === key ? result.data : null
+  const current = branchDisplayAllowed && result?.key === key ? result.data : null
   useEffect(() => {
     const counter = requests
     // Permission/identity changes invalidate pending screen and download work.
     counter.current++
     return () => { counter.current++ }
   }, [capabilities])
+  useEffect(()=>{
+    // A changed authorized list cannot resurrect an old report (including an
+    // All-branches snapshot after a grant is removed and later restored).
+    requests.current++;setBusyScope(null);setResult(null)
+  },[branchListKey])
+  useEffect(()=>{
+    requests.current++;setBusyScope(null)
+    if(!branchDisplayAllowed)setResult(null)
+  },[branchDisplayAllowed,branchReadAllowed])
   useEffect(() => {
     const counter = requests
     const device = (event: Event) => { if ((event as CustomEvent<string>).detail !== "unlocked") counter.current++ }
@@ -53,16 +65,16 @@ export default function OperationalReports() {
     return () => window.removeEventListener("rejoyce:device-state", device)
   }, [])
   const run = async (download = false, requestedPage = page) => {
-    if (!report || !reportAvailable(report, capabilities)) return
+    if (!report || !reportAvailable(report, capabilities) || !canUseBranches(branch?[branch]:[],false,branchListKey)) return
     const request = ++requests.current
-    const responseKey = JSON.stringify([capabilities?.userId, capabilities?.organizationId, capabilities?.reportingTimezone, report, branch, status, search, start, end, requestedPage])
+    const responseKey = JSON.stringify([branchListKey,capabilities?.userId, capabilities?.organizationId, capabilities?.reportingTimezone, report, branch, status, search, start, end, requestedPage])
     setBusyScope({ capabilities, key: responseKey }); setError(""); setNotice(""); setResult(null)
     try {
       const { data, error: failure } = await supabase.rpc("operational_report", {
         p_report: report, p_from: report === "D3" ? start || null : null, p_to: report === "D3" ? end || null : null,
         p_branch: branch || null, p_status: status || null, p_search: search, p_page: requestedPage,
       })
-      if (request !== requests.current) return
+      if (request !== requests.current || !canUseBranches(branch?[branch]:[],false,branchListKey)) return
       if (failure) throw new Error(failure.message)
       if (!data || data.report !== report || !Array.isArray(data.rows) || data.rows.length>100 || typeof data.hasMore !== "boolean") throw new Error("Unexpected report response. Please retry.")
       const next = data as ReportResult
@@ -109,19 +121,20 @@ export default function OperationalReports() {
         {report === "D3" && !capabilities.reportingTimezone && <p role="status">A schedule manager must configure the organization reporting timezone before this report can run.</p>}
       </section>
       <form className="rj-card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3" data-tour="reports-filters" onSubmit={event => { event.preventDefault(); void run() }}>
-        <label>Current branch membership<select className="mt-1 block min-h-11 w-full rounded border p-2" value={branch} onChange={event => change(() => setBranch(event.target.value))}><option value="">All current branches</option>{branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Current branch membership<select className="mt-1 block min-h-11 w-full rounded border p-2" value={branch} disabled={branchStatus!=="verified"} onChange={event => change(() => setBranch(event.target.value))}><option value="">All current branches</option>{branch&&!branches.some(item=>item.id===branch)&&<option value={branch} disabled>Unavailable branch — choose another</option>}{branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Name contains<input type="search" maxLength={100} className="mt-1 block min-h-11 w-full rounded border p-2" value={search} onChange={event => change(() => setSearch(event.target.value))} /></label>
         <label>{report === "D3" ? "Recorded activity status" : "Current status"}<select className="mt-1 block min-h-11 w-full rounded border p-2" value={status} onChange={event => change(() => setStatus(event.target.value))}><option value="">All statuses</option>{(report === "D3" ? ["scheduled", "confirmed", "in_progress", "paused", "completed", "canceled", "client_absent", "provider_absent", "no_show"] : report === "D2" ? ["active", "inactive", "invited", "disabled", "locked"] : ["active", "inactive", "archived"]).map(value => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select></label>
         {report === "D3" && <><label>From local date<input type="date" required className="mt-1 block min-h-11 w-full rounded border p-2" value={start} onChange={event => change(() => setFrom(event.target.value))} /></label><label>Through local date<input type="date" required className="mt-1 block min-h-11 w-full rounded border p-2" value={end} onChange={event => change(() => setTo(event.target.value))} /></label></>}
-        <div className="flex flex-wrap items-end gap-3"><button className="rj-button rj-button-primary" disabled={busy || (report === "D3" && !capabilities.reportingTimezone)}>{busy ? "Working…" : "Run report"}</button><button type="button" data-tour="reports-export" className="rj-button rj-button-secondary" disabled={busy || !current || current.rows.length === 0} onClick={() => void run(true)}>Export this page as CSV</button><ContextTooltip label="What does the CSV export include?">This filtered page only, up to 100 rows.</ContextTooltip></div>
+        <div className="flex flex-wrap items-end gap-3"><button className="rj-button rj-button-primary" disabled={busy || !branchReadAllowed || (report === "D3" && !capabilities.reportingTimezone)}>{busy ? "Working…" : "Run report"}</button><button type="button" data-tour="reports-export" className="rj-button rj-button-secondary" disabled={busy || !branchReadAllowed || !current || current.rows.length === 0} onClick={() => void run(true)}>Export this page as CSV</button><ContextTooltip label="What does the CSV export include?">This filtered page only, up to 100 rows.</ContextTooltip></div>
       </form>
-      {branchError && <p role="alert">Branch options could not be loaded. Retry your branch connection before selecting a branch.</p>}
+      {branchError&&<p role="alert">{branchError} <button className="rj-button rj-button-secondary" type="button" onClick={()=>void retryBranches()}>Retry branches</button></p>}
+      {branchStatus==="verified"&&!branchFilterAvailable&&<p role="alert">Choose an available branch before running the report.</p>}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       <section className="rj-card space-y-3 p-5" data-tour="reports-results" aria-busy={busy} aria-label="Report results">
         {!current ? <p role="status">Choose filters and run the report. Changing filters clears the displayed results.</p> : <>
           <div className="flex flex-wrap items-center gap-1"><span>Page {current.page+1} · {current.rows.length} records on this page · </span><ContextTooltip label="Generated: report generation time" text="Generated">{new Intl.DateTimeFormat("en-US",{timeZone:current.timezone||"UTC",dateStyle:"medium",timeStyle:"long"}).format(new Date(current.asOf))}</ContextTooltip><span> · {current.timezone || "Current snapshot"}</span></div>
           {current.rows.length === 0 ? <p>No matching records. This is not evidence of attendance or completed setup.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">{definition?.title}, page {page+1}</caption><thead><tr>{reportColumns[current.report].map(column => <th key={column.key} scope="col" className="border-b p-3">{t(column.label)}</th>)}</tr></thead><tbody>{current.rows.map(row => <tr key={String(row.id)}>{reportColumns[current.report].map(column => <td key={column.key} className="border-b p-3">{reportCell(row[column.key], column.key, current.timezone)}</td>)}</tr>)}</tbody></table></div>}
-          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-secondary" disabled={busy || page === 0} onClick={() => { setPage(page-1); void run(false,page-1) }}>Previous page</button><button className="rj-button rj-button-secondary" disabled={busy || !current.hasMore} onClick={() => { setPage(page+1); void run(false,page+1) }}>Next page</button></div><p className="text-sm">Fresh snapshots; records may change between pages.</p>
+          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-secondary" disabled={busy || !branchReadAllowed || page === 0} onClick={() => { setPage(page-1); void run(false,page-1) }}>Previous page</button><button className="rj-button rj-button-secondary" disabled={busy || !branchReadAllowed || !current.hasMore} onClick={() => { setPage(page+1); void run(false,page+1) }}>Next page</button></div><p className="text-sm">Fresh snapshots; records may change between pages.</p>
         </>}
       </section>
     </>}

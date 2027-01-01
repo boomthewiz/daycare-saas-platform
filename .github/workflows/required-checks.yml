@@ -42,6 +42,7 @@ jobs:
       - run: npx eslint components/TeacherMyDay.tsx "app/(dashboard)/dashboard/page.tsx" lib/my-day.ts tests/teacher-my-day.test.cjs tests/teacher-my-day.browser.cjs
       - run: npx eslint components/AttendanceActivation.tsx tests/attendance-context.browser.cjs components/TaskAssignmentAccessReview.tsx lib/task-assignment-access.ts tests/task-assignment-access.test.cjs tests/task-assignment-access.browser.cjs tests/demo-teacher-handoff.test.cjs
       - run: npx eslint lib/verified-snapshot.ts tests/verified-snapshot.test.cjs
+      - run: npx eslint lib/branch-snapshot.ts components/BranchProvider.tsx components/BranchSelector.tsx components/ClientBranches.tsx components/ClientCareTeam.tsx tests/branch-snapshot.test.cjs tests/operational-reports.browser.cjs tests/people-import.browser.cjs
       - run: npx eslint components/useWorkspaceMotion.ts components/WorkspaceDeepFocus.tsx components/BranchSelector.tsx components/ProfileDisclosure.tsx components/ProductTours.tsx
       - run: npx next build --webpack
       - run: npx playwright install --with-deps chromium
