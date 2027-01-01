@@ -8,7 +8,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const contexts=[],errors=[],calls=[]
- let pending=Promise.resolve(),failRoster=false,failAttendance=false
+ let pending=Promise.resolve(),failRoster=false,failAttendance=false,rosterGate=null,rosterReached=null
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
  const task=randomUUID(),hiddenTask=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
@@ -52,6 +52,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
      return route.continue()
     }
     if(url.origin!=='https://workflow-test.supabase.co')return route.abort()
+    let response
     try{
      const data=await serial(async()=>{
       await actor(db,userId,device)
@@ -71,8 +72,16 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
       for(const [key,value] of url.searchParams)if(value.startsWith('eq.'))rows=rows.filter(row=>String(row[key])===value.slice(3))
       return (req.headers().accept||'').includes('vnd.pgrst.object')?rows[0]||null:rows
      })
-     await route.fulfill({json:data})
-    }catch(cause){if(!cause.code)errors.push(cause.message);await route.fulfill({status:cause.code==='OFFLINE'?503:400,json:{message:cause.message,code:cause.code||'FIXTURE'}})}
+     if(name==='my_day_classrooms'&&userId===ids.staff&&rosterGate){
+      const held=rosterGate
+      rosterReached?.()
+      await held
+     }
+     response={json:data}
+    }catch(cause){if(!cause.code)errors.push(cause.message);response={status:cause.code==='OFFLINE'?503:400,json:{message:cause.message,code:cause.code||'FIXTURE'}}}
+    // Fulfill exactly once; a routing failure must never attempt a second
+    // terminal action on an already handled response.
+    try{await route.fulfill(response)}catch(cause){errors.push(cause.message)}
    })
    const page=await ctx.newPage();page.setDefaultTimeout(30000);page.on('pageerror',cause=>errors.push(cause.message))
    await page.goto(base+'/dashboard')
@@ -109,6 +118,57 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
     const box=await element.boundingBox();assert.ok(box&&box.height>=44&&box.x>=0&&box.x+box.width<=width,`usable quick action at ${width}px`)
    }
   }
+  // Hold a real roster read while the verified screen is visible. A routine
+  // refresh or return from a background tab must not unmount its DOM.
+  const stableRoom=await day.getByText('Sunshine Classroom',{exact:true}).elementHandle()
+  const stableTask=await day.getByRole('link',{name:'Check art supplies'}).elementHandle()
+  const refreshButton=day.getByRole('button',{name:'Refresh My Day'})
+  async function holdRoster(trigger,check){
+   let release, timeout
+   rosterGate=new Promise(resolve=>{release=resolve})
+   const reached=new Promise(resolve=>{rosterReached=resolve})
+   try{
+    await trigger()
+    await Promise.race([reached,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Roster refresh did not reach the response gate')),30000)})])
+    clearTimeout(timeout)
+    await check()
+    const completed=teacher.waitForResponse(response=>response.url().endsWith('/rpc/my_day_classrooms')&&response.ok())
+    rosterGate=null;rosterReached=null;release()
+    await completed
+   }finally{clearTimeout(timeout);rosterGate=null;rosterReached=null;release()}
+  }
+  async function assertStable(){
+   assert.equal(await stableRoom.evaluate(node=>node.isConnected),true,'confirmed roster stays mounted')
+   assert.equal(await stableTask.evaluate(node=>node.isConnected),true,'confirmed task stays mounted')
+   assert.equal(await day.getByText('Sunshine Classroom',{exact:true}).count(),1)
+   assert.equal(await actions.getByRole('link',{name:'Attendance'}).count(),1)
+   assert.equal(await day.getByText('Checking classroom rosters…',{exact:true}).count(),0)
+  }
+  await holdRoster(()=>teacher.evaluate(()=>window.dispatchEvent(new Event('focus'))),async()=>{
+   await assertStable()
+   assert.equal(await refreshButton.getAttribute('aria-busy'),'false','routine refresh is quiet')
+  })
+  await assertStable()
+  // Simulate the document visibility boundary without changing identities or
+  // permissions; the return revalidates while the confirmed DOM is retained.
+  await teacher.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:true})
+   document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await assertStable()
+  await holdRoster(()=>teacher.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:false})
+   document.dispatchEvent(new Event('visibilitychange'))
+   delete document.hidden
+  }),assertStable)
+  await assertStable()
+  await holdRoster(()=>refreshButton.click(),async()=>{
+   await assertStable()
+   assert.equal(await refreshButton.getAttribute('aria-busy'),'true')
+   assert.equal(await refreshButton.isEnabled(),false)
+  })
+  await teacher.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.includes('Refresh My Day')&&button.getAttribute('aria-busy')==='false'&&!button.disabled))
+  await assertStable()
   await teacher.evaluate(()=>window.addEventListener('rejoyce:open-handoffs',()=>{window.__myDayOpenHandoff=true}))
   await actions.getByRole('button',{name:'Open handoffs'}).click()
   assert.equal(await teacher.evaluate(()=>window.__myDayOpenHandoff),true)
@@ -168,8 +228,15 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await teacher.locator('#desktop-navigation a[href="/attendance"]').waitFor({state:'hidden'})
   await day.getByText('Attendance needs an active branch assignment.',{exact:true}).waitFor({state:'hidden'})
   await day.getByText('0 pending on first assigned task page',{exact:true}).waitFor()
-  await teacher.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
-  await day.waitFor({state:'hidden'})
+  // An already-started read must not repopulate the screen after lock,
+  // even if its (synthetic backend) response is still a successful read.
+  await holdRoster(()=>teacher.evaluate(()=>window.dispatchEvent(new Event('focus'))),async()=>{
+   await teacher.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
+   await day.waitFor({state:'hidden'})
+   assert.equal(await teacher.getByText('Moonlight Classroom',{exact:true}).count(),0)
+  })
+  await teacher.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await day.count(),0,'late pre-lock roster response cannot restore My Day')
   assert.equal(await teacher.getByText('Moonlight Classroom',{exact:true}).count(),0)
   assert.deepEqual(errors,[])
   console.log('My Day: teacher-only roster labels, own task focus/completion, scheduling timezone, permission loss, lock, refresh failure, 320/390/1280 layouts and admin preservation passed.')

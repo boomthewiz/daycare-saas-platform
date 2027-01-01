@@ -19,6 +19,7 @@ import { useOrganizationWriteAccess } from "@/components/SubscriptionWriteContro
 import { supabase } from "@/lib/supabase"
 import { addDays, localDate, parseLocalDate, placeEvents, weekStart } from "@/lib/calendar"
 import { readCalendarSessions, type CalendarSession } from "@/lib/calendar-data"
+import { isTransientWorkspaceRead } from "@/lib/background-workspace-read"
 
 function subscribeMobile(callback: () => void) {
   const media = window.matchMedia("(max-width: 639px)")
@@ -32,6 +33,9 @@ const terminalStatuses = ["canceled", "client_absent", "provider_absent", "no_sh
 const eventStatus = (event: CalendarSession) => event.status.replaceAll("_", " ")
 const eventTone = (event: CalendarSession) => event.status === "completed" ? "complete" : terminalStatuses.includes(event.status) ? "inactive" : "active"
 const eventKind = (event: CalendarSession) => scheduleKind(event) || "other"
+const noSessions:CalendarSession[]=[]
+type CalendarSnapshot={scope:string;rows:CalendarSession[]}
+type CalendarReadState={scope:string;loading:boolean;error:string;stale:boolean}
 
 export default function ScheduleCalendar({ page = "calendar" }: { page?: "calendar" | "staff" }) {
   const staffView = page === "staff"
@@ -65,12 +69,13 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const dateStrip = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState(() => localDate(new Date()))
   const [rangeEnd, setRangeEnd] = useState(() => localDate(addDays(new Date(), 6)))
-  const [sessions, setSessions] = useState<CalendarSession[]>([])
-  const [canSchedule, setCanSchedule] = useState(false)
-  const [permissionError, setPermissionError] = useState("")
-  const [typeNames, setTypeNames] = useState<Record<string, string>>({})
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(true)
+  const [snapshot,setSnapshot]=useState<CalendarSnapshot|null>(null)
+  const lastSnapshot=useRef<CalendarSnapshot|null>(null)
+  const readGeneration=useRef(0)
+  const [readState,setReadState]=useState<CalendarReadState>({scope:"",loading:true,error:"",stale:false})
+  const [permissions,setPermissions]=useState<{scope:string;allowed:boolean;error:string}|null>(null)
+  const [types,setTypes]=useState<{scope:string;names:Record<string,string>}|null>(null)
+  const [locked,setLocked]=useState(false)
   const [revision, setRevision] = useState(0)
   const [activeSlot, setActiveSlot] = useState({ day: 0, slot: 18 })
   const scroller = useRef<HTMLDivElement>(null)
@@ -84,50 +89,86 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const startKey = start ? localDate(start) : ""
   const endKey = last ? localDate(addDays(last, 1)) : ""
   const days = useMemo(() => !rangeError && startKey ? Array.from({ length: dayCount }, (_, index) => addDays(parseLocalDate(startKey)!, index)) : [], [rangeError, startKey, dayCount])
+  const orgId=caps?.organizationId,userId=caps?.userId
+  const identityReady=!!caps&&!!account&&caps.organizationId===account.organizationId&&caps.userId===account.userId&&!locked
+  const permissionScope=identityReady?JSON.stringify([caps!.organizationId,caps!.userId,caps!.owner,caps!.sessions,caps!.clients,caps!.clinical,account!.model]):""
+  const readScope=permissionScope&&timezone&&!rangeError&&!branch.loading&&!branch.error?JSON.stringify([permissionScope,branch.selectedBranchId,startKey,endKey,timezone]):""
+  const currentSnapshot=readScope&&snapshot?.scope===readScope?snapshot:null
+  const sessions=currentSnapshot?.rows||noSessions
+  const status=readScope&&readState.scope===readScope?readState:null
+  const loading=!!readScope&&(!status||status.loading)
+  const stale=status?.stale===true
+  const error=status?.error||""
+  const hasCalendarSnapshot=!!currentSnapshot
+  const dataReady=hasCalendarSnapshot&&!stale&&!error
+  const canSchedule=!!permissionScope&&permissions?.scope===permissionScope&&permissions.allowed&&caps?.sessions===true
+  const permissionError=permissions?.scope===permissionScope?permissions.error:""
+  const typeNames=types?.scope===permissionScope?types.names:{}
+
   const staffQuery = staffView ? assignedStaff.trim().toLocaleLowerCase() : ""
-  const visibleSessions = useMemo(() => accountScope && timezone ? sessions.filter(event =>
-    matchesFocus(event, focus) && (!staffQuery || [event.provider?.full_name, event.provider?.email]
-      .some(value => value?.toLocaleLowerCase().includes(staffQuery)))) : [], [accountScope, timezone, sessions, focus, staffQuery])
+  const visibleSessions = useMemo(() => readScope ? sessions.filter(event =>
+    (caps?.clinical||scheduleKind(event)!=="clinical")&&matchesFocus(event, focus) && (!staffQuery || [event.provider?.full_name, event.provider?.email]
+      .some(value => value?.toLocaleLowerCase().includes(staffQuery)))) : [], [readScope,caps?.clinical,sessions,focus,staffQuery])
   const clockChange=useMemo(()=>!!timezone&&days.some(day=>{try{const date=localDate(day);return Date.parse(dayBoundary(nextCivilDate(date),timezone))-Date.parse(dayBoundary(date,timezone))!==86400000}catch{return true}}),[days, timezone])
   const agenda = mode === "agenda" || clockChange || dayCount > 7 || (mobile && dayCount > 1)
   const currentCivil = timezone ? zonedCivil(now, timezone) : ""
   const todayKey = currentCivil.slice(0, 10)
   const currentMinute = Number(currentCivil.slice(11, 13))*60 + Number(currentCivil.slice(14, 16))
-  const detailScope = JSON.stringify([accountScope, branch.selectedBranchId, startKey, endKey, focus, staffQuery, timezone])
-  const selectedEvent = eventSelection?.scope === detailScope && !loading && !branch.loading && !branch.error && !error ? visibleSessions.find(event => event.id === eventSelection.id) : undefined
+  const detailScope = JSON.stringify([readScope,focus,staffQuery])
+  const selectedEvent = eventSelection?.scope===detailScope&&currentSnapshot&&!branch.loading&&!branch.error? visibleSessions.find(event => event.id === eventSelection.id) : undefined
   const placedDays = useMemo(() => timezone ? days.map(day => placeEvents(visibleSessions, day, timezone)) : [], [days, timezone, visibleSessions])
   const hourHeight = mobile ? 88 : 64
-  const editable = !!timezone && !!account && canSchedule && allowed && !loading && !branch.loading && !branch.error && !error
+  const editable=!!timezone&&!!account&&canSchedule&&allowed&&dataReady&&!loading&&!branch.loading&&!branch.error&&!permissionError
 
-  useEffect(() => {
-    let current = true
-    void supabase.rpc("can_manage_sessions").then(({ data, error }) => {
-      if (!current) return
-      setCanSchedule(!error && data === true)
-      setPermissionError(error ? "Unable to check scheduling permissions. Try refreshing." : "")
+  useEffect(()=>{
+    if(!permissionScope||!orgId)return
+    let active=true
+    const scope=permissionScope,org=orgId
+    void supabase.rpc("can_manage_sessions").then(({data,error})=>{
+      if(!active)return
+      const next={scope,allowed:!error&&data===true,error:error?"Unable to check scheduling permissions. Try refreshing.":""}
+      setPermissions(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     })
-    void supabase.from("session_types").select("code,name").then(({ data }) => {
-      if (current && data) setTypeNames(Object.fromEntries(data.map(type => [type.code, type.name])))
+    void supabase.from("session_types").select("code,name").eq("organization_id",org).then(({data,error})=>{
+      if(!active)return
+      const next=error||!Array.isArray(data)?null:{scope,names:Object.fromEntries(data.map(type=>[type.code,type.name]))}
+      setTypes(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     })
-    return () => { current = false }
-  }, [revision])
+    return()=>{active=false}
+  },[revision,permissionScope,orgId])
 
-  useEffect(() => {
-    let current = true
-    setSessions([])
-    setLoading(true)
-    setError("")
-    if (!timezone || rangeError || branch.loading || branch.error) { setLoading(false); return }
-    void Promise.resolve().then(()=>readCalendarSessions(new Date(dayBoundary(startKey,timezone)),new Date(dayBoundary(endKey,timezone)),branch.selectedBranchId)).then(rows => {
-      if (current) setSessions(rows)
-    }).catch(cause => {
-      if (current) setError(cause instanceof Error ? cause.message : "Unable to load your calendar.")
-    }).finally(() => { if (current) setLoading(false) })
-    return () => { current = false }
-  }, [startKey, endKey, rangeError, branch.selectedBranchId, branch.loading, branch.error, revision, timezone])
+  useEffect(()=>{
+    const request=++readGeneration.current
+    let active=true
+    if(!readScope||lastSnapshot.current?.scope!==readScope){
+      lastSnapshot.current=null;setSnapshot(null)
+      setReadState({scope:readScope,loading:!!readScope,error:"",stale:false})
+    }
+    if(!readScope||!orgId||!userId)return()=>{active=false}
+    const org=orgId,user=userId
+    void Promise.resolve().then(async()=>{
+      const identity=await supabase.auth.getUser()
+      if(identity.error)throw identity.error
+      if(identity.data.user?.id!==user)throw Object.assign(new Error("Calendar account changed."),{status:401})
+      return readCalendarSessions(new Date(dayBoundary(startKey,timezone)),new Date(dayBoundary(endKey,timezone)),branch.selectedBranchId,org)
+    }).then(rows=>{
+      if(!active||request!==readGeneration.current)return
+      const previous=lastSnapshot.current
+      const next=previous?.scope===readScope&&JSON.stringify(previous.rows)===JSON.stringify(rows)?previous:{scope:readScope,rows}
+      lastSnapshot.current=next;setSnapshot(next)
+      setReadState(previous=>previous.scope===readScope&&!previous.loading&&!previous.error&&!previous.stale?previous:{scope:readScope,loading:false,error:"",stale:false})
+    }).catch(cause=>{
+      if(!active||request!==readGeneration.current)return
+      const retained=lastSnapshot.current?.scope===readScope&&isTransientWorkspaceRead(cause)
+      if(!retained){lastSnapshot.current=null;setSnapshot(null)}
+      setReadState({scope:readScope,loading:false,stale:!!retained,error:retained?"Last verified scheduled work shown. Refresh failed; recheck before opening work.":"Unable to verify scheduled work. Try refreshing."})
+    })
+    return()=>{active=false}
+  },[readScope,startKey,endKey,revision,timezone,branch.selectedBranchId,orgId,userId])
 
   useEffect(()=>{if(timezone){const today=civilDate(new Date().toISOString(),timezone);const parameters=new URLSearchParams(window.location.search);const date=parameters.get("date")||"",event=parameters.get("event")||"";const validDate=parseLocalDate(date);setAnchor(validDate?date:today);setRangeEnd(localDate(addDays(validDate||parseLocalDate(today)!,6)));if(validDate){setMode("day");if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event))setReturnTarget({date,event})}}},[timezone])
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date().toISOString()), 30_000); return () => window.clearInterval(timer) }, [])
+  useEffect(()=>{setSelection(null);setDraft(null)},[readScope])
   useEffect(() => {
     const dialog = detailsDialog.current
     if (selectedEvent && dialog && !dialog.open) dialog.showModal()
@@ -140,7 +181,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     const outer=strip.getBoundingClientRect(), inner=selected.getBoundingClientRect()
     if(inner.left<outer.left || inner.right>outer.right) strip.scrollLeft += inner.left-outer.left-(outer.width-inner.width)/2
   }, [anchor, mobile, view])
-  useEffect(() => { if (!agenda && scroller.current) scroller.current.scrollTop = 7 * hourHeight }, [agenda, startKey, endKey, hourHeight])
+  useEffect(() => { if (!agenda && scroller.current) scroller.current.scrollTop = 7 * hourHeight }, [agenda, startKey, endKey, hourHeight,hasCalendarSnapshot])
   useEffect(() => {
     if (!returnTarget || loading || branch.loading || error || branch.error || anchor !== returnTarget.date) return
     const token = `${returnTarget.date}:${returnTarget.event}`
@@ -151,11 +192,25 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     target.focus({preventScroll:true})
     target.scrollIntoView({block:"center", inline:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"})
   },[returnTarget, loading, branch.loading, branch.error, error, anchor, placedDays, agenda])
-  useEffect(() => {
-    const refresh = () => setRevision(value => value + 1)
-    window.addEventListener("rejoyce:schedule-changed", refresh)
-    return () => window.removeEventListener("rejoyce:schedule-changed", refresh)
-  }, [])
+  useEffect(()=>{
+    let active=true
+    const refresh=()=>{if(active)setRevision(value=>value+1)}
+    const invalidate=()=>{
+      readGeneration.current++;lastSnapshot.current=null;setSnapshot(null);setPermissions(null);setTypes(null)
+      setReadState({scope:"",loading:true,error:"",stale:false});setEventSelection(null);setDraft(null);setSelection(null)
+      refresh()
+    }
+    const device=(event:Event)=>{const isLocked=(event as CustomEvent<string>).detail!=="unlocked";setLocked(isLocked);if(isLocked)invalidate();else refresh()}
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(!active)return
+      if(event==="SIGNED_OUT"||!session||session.user.id!==userId)invalidate()
+      else if(event!=="INITIAL_SESSION")window.setTimeout(refresh,0)
+    })
+    window.addEventListener("rejoyce:schedule-changed",refresh)
+    window.addEventListener("rejoyce:capabilities-changed",invalidate)
+    window.addEventListener("rejoyce:device-state",device)
+    return()=>{active=false;readGeneration.current++;subscription.unsubscribe();window.removeEventListener("rejoyce:schedule-changed",refresh);window.removeEventListener("rejoyce:capabilities-changed",invalidate);window.removeEventListener("rejoyce:device-state",device)}
+  },[userId])
 
   function createAt(day: Date, minutes: number, endMinutes?: number) {
     if (!editable) return
@@ -163,7 +218,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     if(endMinutes!==undefined)params.set("end",addCivilMinutes(localDate(day)+"T00:00",endMinutes))
     const kind = focus === "classes" ? "group" : focus === "sessions" ? "clinical" : focus === "activities" ? null : defaults.kind
     if (kind) openDraft(params.toString(), kind)
-    else setDraft({scope:accountScope,params:params.toString()})
+    else setDraft({scope:readScope,params:params.toString()})
   }
   function openDraft(query: string, kind: SchedulingKind) {
     if (!editable) return
@@ -180,6 +235,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const eventHref = (event: CalendarSession) => event.group_activity ? `/activity/${event.id}` : canSchedule ? `/sessions/${event.id}` : event.workflow_intent === "activity" ? `/activity/${event.id}` : `/session/${event.id}`
   const serviceName = (session: CalendarSession) => typeNames[session.session_type] || session.session_type
   function previewEvent(click: MouseEvent<HTMLAnchorElement>, event: CalendarSession) {
+    if(stale){click.preventDefault();if(click.button===0&&!click.metaKey&&!click.ctrlKey&&!click.shiftKey&&!click.altKey)setEventSelection({id:event.id,scope:detailScope});return}
     if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return
     click.preventDefault()
     setEventSelection({ id: event.id, scope: detailScope })
@@ -191,7 +247,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     if (view === "range") setRangeEnd(localDate(addDays(last, direction * dayCount)))
   }
   const refresh = () => { window.dispatchEvent(new Event("rejoyce:schedule-changed")); void branch.reload(); void refreshAccount(); void refreshClock() }
-  const message = rangeError || branch.error || error || permissionError || accountError || clockError || (clock&&!timezone?"Confirm the organization scheduling timezone in Setup before using the calendar.":"")
+  const message = rangeError || branch.error || error || permissionError || accountError || clockError || (clock&&!timezone?"Confirm the organization scheduling timezone in Setup before using the calendar.":"") || (!identityReady?"Calendar access is not verified.":"")
 
   return <section ref={calendarRoot} aria-label={staffView ? "Staff schedule" : "Schedule calendar"} className="rj-calendar rj-calendar-refresh min-w-0 rounded-2xl">
     <div className="rj-calendar-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rj-border)] p-3 sm:p-4">
@@ -227,7 +283,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
       <div className="flex flex-wrap items-center gap-1 text-xs text-[var(--rj-text-secondary)]"><span>Times in {timezone || "Not confirmed"}</span><ContextTooltip label="Using the calendar">{editable ? "Drag or tap a time slot to schedule." : "Select scheduled work to view details."}</ContextTooltip></div>
     </div>
     {clockChange&&<p className="p-3 text-sm">Clock-change dates use an agenda so repeated or missing hours stay clear. Each event shows its timezone offset.</p>}
-    {draft?.scope === accountScope && editable && <div className="space-y-3 border-b border-[var(--rj-border)] p-4" role="region" aria-label="Choose scheduling type" data-checklist-block><p>Choose the type of scheduled work. Your selected start and end times will be kept.</p><div className="flex flex-wrap gap-2">{(caps?.clinical ? ["clinical","individual","group"] as const : ["individual","group"] as const).map(kind => <button type="button" className="rj-button rj-button-secondary" key={kind} onClick={() => openDraft(draft.params,kind)}>{kind === "clinical" ? "ABA session" : kind === "group" ? "Group Activity" : "Individual Activity"}</button>)}<button type="button" onClick={()=>setDraft(null)}>Cancel</button></div></div>}
+    {draft?.scope === readScope && editable && <div className="space-y-3 border-b border-[var(--rj-border)] p-4" role="region" aria-label="Choose scheduling type" data-checklist-block><p>Choose the type of scheduled work. Your selected start and end times will be kept.</p><div className="flex flex-wrap gap-2">{(caps?.clinical ? ["clinical","individual","group"] as const : ["individual","group"] as const).map(kind => <button type="button" className="rj-button rj-button-secondary" key={kind} onClick={() => openDraft(draft.params,kind)}>{kind === "clinical" ? "ABA session" : kind === "group" ? "Group Activity" : "Individual Activity"}</button>)}<button type="button" onClick={()=>setDraft(null)}>Cancel</button></div></div>}
     {staffView && <div className="border-b border-[var(--rj-border)] p-3 sm:p-4">
       <div className="flex items-center gap-1"><p className="rj-caption">Scheduled work · not shifts or timecards</p><ContextTooltip label="About staff schedules">Assigned activities and sessions.</ContextTooltip></div>
       <label className="mt-2 block max-w-sm text-sm font-semibold">Search assigned staff
@@ -237,13 +293,13 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     </div>}
     {message && <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm text-red-700">{message}{!rangeError && <button className="rj-button rj-button-secondary rj-button-action" onClick={refresh}>Try again</button>}</div>}
     {(loading || branch.loading) && <p role="status" className="px-4 py-2 text-sm text-[var(--rj-text-secondary)]">{"Loading scheduled work…"}</p>}
-    {!message && !loading && !branch.loading && visibleSessions.length === 0 && <p role="status" className="px-4 py-2 text-sm text-[var(--rj-text-secondary)]">{"No scheduled work in this view and date range."}{editable ? t(" Select a time slot to schedule one.") : ""}</p>}
-    {!rangeError && (agenda ? <div key={`agenda-${startKey}-${endKey}`} className="rj-calendar-period max-h-[70dvh] overflow-y-auto" aria-label="Calendar agenda">
+    {!message && dataReady && !loading && !branch.loading && visibleSessions.length === 0 && <p role="status" className="px-4 py-2 text-sm text-[var(--rj-text-secondary)]">{"No scheduled work in this view and date range."}{editable ? t(" Select a time slot to schedule one.") : ""}</p>}
+    {!rangeError && currentSnapshot && (agenda ? <div key={`agenda-${startKey}-${endKey}`} className="rj-calendar-period max-h-[70dvh] overflow-y-auto" aria-label="Calendar agenda">
       {days.map((day, dayIndex) => {
         const events = [...(placedDays[dayIndex] || [])].sort((a,b)=>Date.parse(a.event.scheduled_start||"")-Date.parse(b.event.scheduled_start||""))
         return <section key={localDate(day)} className="border-b border-[var(--rj-border)] p-4 last:border-b-0">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold" aria-current={localDate(day)===todayKey?"date":undefined}>{day.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}{localDate(day)===todayKey&&<span className="ml-2 text-xs text-[var(--rj-text-secondary)]">Today</span>}</h2>{editable && <button aria-label={`Schedule on ${localDate(day)}`} onClick={() => createAt(day, 9 * 60)} className="rj-calendar-icon"><Plus size={18} /></button>}</div>
-          {events.length ? <ul className="mt-2 space-y-2">{events.map(({ event }) => <li key={event.id}><Link href={eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} className="rj-calendar-event block p-3 text-sm"><span className="font-bold">{clientName(event)}</span><span className="rj-calendar-event-status ml-2">{eventStatus(event)}</span><span className="block">{event.scheduled_start && zonedTime(event.scheduled_start)} – {event.scheduled_end && zonedTime(event.scheduled_end)}</span><span className="block text-[var(--rj-text-secondary)]">{event.group_activity ? `${event.child_count || 0} children · ` : ""}{event.provider?.full_name || "Assigned team member"} · {scheduleLabel(event)} · {serviceName(event)}</span></Link></li>)}</ul> : <p className="text-sm text-[var(--rj-text-secondary)]">{"No scheduled work"}</p>}
+          {events.length ? <ul className="mt-2 space-y-2">{events.map(({ event }) => <li key={event.id}><Link href={stale?"#":eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} className="rj-calendar-event block p-3 text-sm"><span className="font-bold">{clientName(event)}</span><span className="rj-calendar-event-status ml-2">{eventStatus(event)}</span><span className="block">{event.scheduled_start && zonedTime(event.scheduled_start)} – {event.scheduled_end && zonedTime(event.scheduled_end)}</span><span className="block text-[var(--rj-text-secondary)]">{event.group_activity ? `${event.child_count || 0} children · ` : ""}{event.provider?.full_name || "Assigned team member"} · {scheduleLabel(event)} · {serviceName(event)}</span></Link></li>)}</ul> : <p className="text-sm text-[var(--rj-text-secondary)]">{stale?"No scheduled work in last verified view.":"No scheduled work"}</p>}
         </section>
       })}
     </div> : <div key={`grid-${startKey}-${endKey}`} ref={scroller} className="rj-calendar-period max-h-[70dvh] min-h-[360px] overflow-auto" tabIndex={0} aria-label="Calendar time grid">
@@ -296,7 +352,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
         <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="rj-caption flex items-center gap-2"><CalendarDays size={16} aria-hidden="true" /> Scheduled work</p><h2 id="rj-calendar-detail-heading" className="rj-heading-2 mt-2 break-words">{clientName(selectedEvent)}</h2></div><button type="button" className="rj-calendar-icon shrink-0" aria-label="Close event details" onClick={()=>detailsDialog.current?.close()}><X size={20} /></button></div>
         <div className="rj-calendar-event p-4" data-event-kind={eventKind(selectedEvent)} data-event-tone={eventTone(selectedEvent)}><p className="font-semibold">{scheduleLabel(selectedEvent)} · {serviceName(selectedEvent)}</p><p className="rj-calendar-event-status mt-1">{eventStatus(selectedEvent)}</p></div>
         <dl className="space-y-3 break-words"><div><dt className="rj-caption">Starts</dt><dd>{selectedEvent.scheduled_start ? `${civilDate(selectedEvent.scheduled_start,timezone)} · ${zonedTime(selectedEvent.scheduled_start)}` : "Not scheduled"}</dd></div><div><dt className="rj-caption">Ends</dt><dd>{selectedEvent.scheduled_end ? `${civilDate(selectedEvent.scheduled_end,timezone)} · ${zonedTime(selectedEvent.scheduled_end)}` : "Not specified"}</dd></div><div><dt className="rj-caption">Assigned team member</dt><dd>{selectedEvent.provider?.full_name || "Assigned team member"}</dd></div>{selectedEvent.group_activity&&<div><dt className="rj-caption">Children</dt><dd>{selectedEvent.child_count || 0}</dd></div>}<div><dt className="rj-caption">Location</dt><dd>{selectedEvent.location || "Not specified"}</dd></div></dl>
-        <Link href={eventHref(selectedEvent)} className="rj-calendar-primary w-full justify-center">Open full details <ArrowUpRight size={18} aria-hidden="true" /></Link>
+        {stale?<><p role="alert" className="text-sm font-semibold">Last verified event. Recheck before opening details.</p><button type="button" className="rj-button rj-button-secondary" onClick={refresh}>Recheck event</button></>:<Link href={eventHref(selectedEvent)} className="rj-calendar-primary w-full justify-center">Open full details <ArrowUpRight size={18} aria-hidden="true" /></Link>}
       </div>}
     </dialog>
   </section>

@@ -114,6 +114,11 @@
   .heroTop > button { min-block-size: var(--rj-touch-target); }
   .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quick > * { padding: 0.625rem 0.45rem; gap: 0.25rem; font-size: 0.875rem; }
+  .heroTop > * { min-inline-size: 0; max-inline-size: 100%; }
+}
+@media (max-width: 359px) {
+  .quick > * { flex-wrap: wrap; align-content: center; }
+  .hero { padding-inline: .875rem; }
 }
 @media (hover: hover) {
   .rowLink:hover { border-color: var(--rj-teal-700); }

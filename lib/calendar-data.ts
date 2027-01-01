@@ -1,5 +1,6 @@
 import { readGroupActivities } from "@/lib/activity-groups"
 import { supabase } from "@/lib/supabase"
+import { workspaceReadError } from "@/lib/background-workspace-read"
 
 export type CalendarSession = {
   activity_title?: string
@@ -16,7 +17,7 @@ export type CalendarSession = {
   provider: { full_name: string | null; email: string | null } | null
 }
 
-export async function readCalendarSessions(start: Date, end: Date, branchId: string): Promise<CalendarSession[]> {
+export async function readCalendarSessions(start: Date, end: Date, branchId: string,organizationId?:string): Promise<CalendarSession[]> {
   const rows: CalendarSession[] = []
   const size = 500
   for (let offset = 0; ; offset += size) {
@@ -28,11 +29,18 @@ export async function readCalendarSessions(start: Date, end: Date, branchId: str
       .lt("scheduled_start", end.toISOString())
       .or(`scheduled_end.gt.${start.toISOString()},and(scheduled_end.is.null,scheduled_start.gte.${start.toISOString()})`)
       .order("scheduled_start").order("id")
+    if(organizationId)query=query.eq("organization_id",organizationId)
     if (branchId) query = query.eq("clients.client_locations.location_id", branchId)
-    const { data, error } = await query.range(offset, offset + size - 1)
-    if (error) throw new Error(error.message)
-    const page = (data || []) as unknown as CalendarSession[]
+    const {data,error,status}=await query.range(offset,offset+size-1)
+    if(error)throw workspaceReadError(error,status)
+    if(!Array.isArray(data))throw new Error("Unable to verify calendar response.")
+    const page=data as unknown as CalendarSession[]
+    if(page.some(row=>!row||typeof row.id!=="string"||typeof row.status!=="string"||typeof row.session_type!=="string"))throw new Error("Unable to verify calendar response.")
     rows.push(...page)
-    if (page.length < size) return [...rows, ...await readGroupActivities({from:start.toISOString(),to:end.toISOString(),branch:branchId})]
+    if(page.length<size){
+      const groups=await readGroupActivities({from:start.toISOString(),to:end.toISOString(),branch:branchId}) as CalendarSession[]
+      if(groups.some(row=>!row||typeof row.id!=="string"||typeof row.status!=="string"||typeof row.session_type!=="string"))throw new Error("Unable to verify group calendar response.")
+      return [...rows,...groups]
+    }
   }
 }
