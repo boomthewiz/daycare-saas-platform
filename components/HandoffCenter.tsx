@@ -8,6 +8,7 @@ import DeepFocusLink from "@/components/DeepFocusLink"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
+import { useTaskAssignmentAlerts } from "@/components/useTaskAssignmentAlerts"
 import { mealFocusToken, parseTaskDate, taskFocusToken } from "@/lib/deep-focus"
 import styles from "./AdminDailyChecklist.module.css"
 import handoffStyles from "./HandoffCenter.module.css"
@@ -50,10 +51,13 @@ export default function HandoffCenter() {
   const { data } = useEffectiveCapabilities()
   // Older deployments do not have the migrations or RPCs; do not call them.
   return data?.handoffs === true ? <HandoffControl key={JSON.stringify([data.organizationId, data.userId])}
-    organization={data.organizationId} user={data.userId} /> : null
+    organization={data.organizationId} user={data.userId} showAssignments={!data.owner} /> : null
 }
 
-function HandoffControl({ organization, user }: { organization: string; user: string }) {
+function HandoffControl({ organization, user, showAssignments }: { organization: string; user: string; showAssignments: boolean }) {
+  const assignments = useTaskAssignmentAlerts(organization, user, showAssignments)
+  const assignmentDescription = useId()
+  const [panelOpen, setPanelOpen] = useState(false)
   const id = useId(), title = useId(), classroomInput = useId(), recipientInput = useId()
   const panel = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null), bell = useRef<HTMLButtonElement>(null)
   const generation = useRef(0), active = useRef(true), mutating = useRef(false), navigating = useRef(false)
@@ -153,10 +157,17 @@ function HandoffControl({ organization, user }: { organization: string; user: st
   // Closing the dialog or dismissing a toast never acknowledges a receipt.
   function open() {
     const dialog = panel.current
-    if (!dialog || dialog.open) return
-    setToast(false); setNotice(""); setData(null); setPreview(null)
-    dialog.showModal(); heading.current?.focus({ preventScroll: true }); void load(true)
+    if (!active.current || !dialog || dialog.open) return
+    setToast(false); assignments.recheck(); setNotice(""); setData(null); setPreview(null)
+    dialog.showModal(); setPanelOpen(true); heading.current?.focus({ preventScroll: true }); void load(true)
   }
+
+  // My Day can open the same verified panel rather than creating another inbox.
+  useEffect(() => {
+    const openFromMyDay = () => open()
+    window.addEventListener("rejoyce:open-handoffs", openFromMyDay)
+    return () => window.removeEventListener("rejoyce:open-handoffs", openFromMyDay)
+  })
 
   function resetSelection() { publishOperation.current = null; publishSourceToken.current = null; setPreview(null); setPreviewError(false); setNotice(""); setSelected([]) }
   async function publish() {
@@ -259,11 +270,13 @@ function HandoffControl({ organization, user }: { organization: string; user: st
             </section>}
           </li>
 
+  const badgeCount = (data?.pending ?? 0) + assignments.unread.length
   return <>
-    <button ref={bell} type="button" title="Classroom handoffs" aria-label={data?.pending ? `Classroom handoffs: ${data.pending} awaiting acknowledgment` : "Classroom handoffs"}
+    <span id={assignmentDescription} className="sr-only">{assignments.unread.length > 0 ? `${assignments.unread.length} task alerts to review` : ""}</span>
+    <button ref={bell} type="button" title={showAssignments ? "Classroom handoffs and task assignments" : "Classroom handoffs"} aria-label={data?.pending ? `Classroom handoffs: ${data.pending} awaiting acknowledgment` : "Classroom handoffs"} aria-describedby={assignments.unread.length ? assignmentDescription : undefined}
       aria-haspopup="dialog" aria-controls={id} className={`${styles.entry} ${handoffStyles.bell} relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2`} onClick={open}>
       <Bell aria-hidden="true" size={19} />
-      {!!data?.pending && <span aria-hidden="true" className={handoffStyles.badge}>{data.pending > 99 ? "99+" : data.pending}</span>}
+      {badgeCount > 0 && <span aria-hidden="true" className={handoffStyles.badge}>{badgeCount > 99 ? "99+" : badgeCount}</span>}
     </button>
     {toast && !!data?.pending && <div className={`${styles.menu} ${handoffStyles.toast}`}>
       <div className="flex items-start justify-between gap-2">
@@ -273,8 +286,16 @@ function HandoffControl({ organization, user }: { organization: string; user: st
       <p className="text-sm">Review it now or reopen Classroom handoffs from the bell.</p>
       <button type="button" className="rj-button rj-button-primary mt-2" onClick={open}>Review handoffs</button>
     </div>}
+    {!(toast && data?.pending) && assignments.toast && assignments.unread.length > 0 && !panelOpen && <div className={`${styles.menu} ${handoffStyles.toast}`}>
+      <div className="flex items-start justify-between gap-2">
+        <p role="status" className="font-semibold">Assigned work is ready for you.</p>
+        <button type="button" aria-label="Dismiss task notification" className={`${styles.dismiss} grid size-11 shrink-0 place-items-center rounded-full`} onClick={assignments.dismiss}><X aria-hidden="true" size={18} /></button>
+      </div>
+      <p className="text-sm">Review today’s personal tasks from the notification bell.</p>
+      <button type="button" className="rj-button rj-button-primary mt-2" onClick={open}>Review assigned work</button>
+    </div>}
     <dialog ref={panel} id={id} aria-labelledby={title} className={`${styles.panel} ${handoffStyles.panel}`} data-workspace-popup
-      onClose={() => { if (!navigating.current) bell.current?.focus({ preventScroll: true }); navigating.current = false }}>
+      onClose={() => { setPanelOpen(false); assignments.dismiss(); if (!navigating.current) bell.current?.focus({ preventScroll: true }); navigating.current = false }}>
       <header className={`${styles.banner} rj-workspace-wash`}>
         <div className="min-w-0"><div className="flex items-center gap-1"><h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2">Classroom handoffs</h2><ContextTooltip label="About classroom handoffs">Dismissed alerts remain here.</ContextTooltip></div>
           <p className="text-sm">Receipt ≠ task completion.</p>
@@ -285,6 +306,22 @@ function HandoffControl({ organization, user }: { organization: string; user: st
         {!data && !failed && <p role="status">Checking handoffs…</p>}
         {failed && <div role="alert" className="space-y-2"><p>Handoff access or connection could not be verified.</p><button className="rj-button rj-button-secondary" onClick={() => void load(true)}>Try again</button></div>}
         <p aria-live="polite" className="text-sm">{notice}</p>
+        {assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
+          <div className="flex items-center gap-1"><h3 className="rj-heading-3">Assigned work today</h3><ContextTooltip label="About task alerts">Personal pending tasks only. Review status stays in this tab.</ContextTooltip></div>
+          {assignments.failed ? <p role="alert">Task alerts could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={assignments.recheck}>Retry task alerts</button></p> : !assignments.data ? <p role="status">Checking task alerts…</p> : <>
+            <p className="text-sm">{assignments.unread.length} to review · {assignments.data.items.length} pending{assignments.data.partial ? " in checked pages" : ""} · {assignments.data.date}</p>
+            {assignments.data.partial && <Link className="rj-button rj-button-secondary" href={"/tasks?date=" + assignments.data.date + "&queue=attention"} onNavigate={closeForNavigation}>More tasks may be available</Link>}
+            {!assignments.data.items.length && <p className="text-sm">No personal pending tasks found in this view.</p>}
+            <ul className="space-y-2">{[...assignments.data.items].sort((a,b)=>Number(assignments.reviewed.has(a.key))-Number(assignments.reviewed.has(b.key))).map(item => <li key={item.key} className="rj-card space-y-2 p-2 break-words">
+              <p className="font-medium">{item.title}</p>
+              <p className="text-xs">{assignments.reviewed.has(item.key) ? "Reviewed on this tab" : "Needs review"}</p>
+              <div className="flex flex-wrap gap-2">
+                <DeepFocusLink className="rj-button rj-button-secondary" href={item.href} focus={item.focus} onNavigate={closeForNavigation}>Open assigned task</DeepFocusLink>
+                {!assignments.reviewed.has(item.key) && <button type="button" className="rj-button rj-button-secondary" onClick={()=>assignments.markReviewed(item.key)}>Mark reviewed</button>}
+              </div>
+            </li>)}</ul>
+          </>}
+        </section>}
         {data && <>
           <p className="font-semibold">{data.pending} awaiting your acknowledgment</p>
           {!data.canWrite && <p>Editing is currently unavailable. You can review authorized receipts but cannot send or acknowledge them.</p>}
