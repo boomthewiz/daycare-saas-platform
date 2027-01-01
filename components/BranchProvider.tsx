@@ -88,8 +88,9 @@ export function BranchProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("rejoyce:device-state",device)
     window.addEventListener("focus",refresh)
     document.addEventListener("visibilitychange",refresh)
+    const timer=window.setInterval(refresh,60_000)
     return()=>{
-      live=false;generation.current++;pending.current=null;subscription.unsubscribe()
+      live=false;generation.current++;pending.current=null;window.clearInterval(timer);subscription.unsubscribe()
       window.removeEventListener("rejoyce:branches-changed",refresh)
       window.removeEventListener("rejoyce:capabilities-changed",accessChanged)
       window.removeEventListener("rejoyce:device-state",device)
