@@ -116,7 +116,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
     verifiedContext.current = null
     autoLoadPending.current = false
     markContextStale(false);markRowsStale(false)
-    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
+    setContext(null); setData(null); setEditing(null);setHistory([]);setReason("");setStart("");setEnd("");setCorrectBranch(""); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
   }, [markContextStale,markRowsStale])
   const loadContext = useCallback(async (background = false) => {
     const request = ++contextGeneration.current
@@ -139,7 +139,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       const scopeChanged = previous && attendanceScope(previous) !== attendanceScope(next)
       if (scopeChanged) {
         generation.current++;markRowsStale(false)
-        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
+        setData(null); setEditing(null);setHistory([]);setReason("");setStart("");setEnd("");setCorrectBranch(""); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
       }
       verifiedContext.current = next
       setContext(next)
@@ -222,7 +222,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       }
       if(result.error)throw new Error(result.error.message)
       const next=result.data as ReadResult
-      if(!next||!Array.isArray(next.rows)||!Array.isArray(next.children)||next.timezone!==context.timezone)throw new Error("Unexpected attendance response.")
+      if(!next||!Array.isArray(next.rows)||!Array.isArray(next.children)||next.timezone!==context.timezone||typeof next.asOf!=="string"||!Number.isFinite(Date.parse(next.asOf)))throw new Error("Unexpected attendance response.")
       if(!exportPage){
         markRowsStale(false)
         setData(previous => {

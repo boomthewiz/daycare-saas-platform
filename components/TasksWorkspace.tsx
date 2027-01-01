@@ -48,13 +48,17 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
   if(!background){setBusy(true);setAssigning(null);editing.current=false}
   try{
    const result=await supabase.rpc("task_workspace",{p_date:date||null,p_page:page})
-   if(request!==generation.current||!active.current||(background&&(document.hidden||editing.current)))return
+   if(request!==generation.current||!active.current)return
    if(result.error && keepCurrent && verified.current && transientReadFailure(result.status,result.error.code)){
     unverified.current=true;setStale(true);setError("Last verified tasks shown. Refresh before changing them");return
    }
    if(result.error||!result.data||!Array.isArray(result.data.rows))throw new Error(result.error?.message||"Unexpected task response")
    if(result.data.organizationId!==caps?.organizationId||result.data.userId!==caps?.userId)throw new Error("Account changed; reload access")
+   if(typeof result.data.date!=="string"||!parseTaskDate(result.data.date)||(date&&result.data.date!==date))throw new Error("Task date was not verified")
    const next=result.data as Result
+   const scopeChanged=!!verified.current&&(verified.current.manager!==next.manager||verified.current.canWrite!==next.canWrite)
+   if(background&&(document.hidden||editing.current)&&!scopeChanged)return
+   if(scopeChanged){editing.current=false;setAssigning(null)}
    verified.current=verified.current ? retainVerifiedSnapshot(verified.current,next):next
    setData(verified.current);unverified.current=false;setStale(false);setError("")
   }catch(cause){if(request===generation.current){verified.current=null;unverified.current=false;setStale(false);setData(null);editing.current=false;setAssigning(null);setError(cause instanceof Error?cause.message:"Unable to load tasks")}}
