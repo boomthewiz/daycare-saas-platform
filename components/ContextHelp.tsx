@@ -142,7 +142,7 @@ export function ContextTooltip({ label, children, text, symbol }: { label: strin
       {text ?? <span aria-hidden="true">{symbol ?? <span className="grid size-[17px] place-items-center rounded-full border border-current text-xs font-bold leading-none">i</span>}</span>}
     </button>
     {open && target ? createPortal(<span id={id} ref={popup} role="tooltip" popover="manual"
-      className="fixed inset-auto z-[10000] m-0 block w-max overflow-auto rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] bg-[var(--rj-surface)] px-3 py-2 text-left text-sm font-normal leading-relaxed text-[var(--rj-text-primary)] shadow-lg whitespace-normal break-words"
+      className="rj-tooltip-enter fixed inset-auto z-[10000] m-0 block w-max overflow-auto rounded-[var(--rj-radius-md)] border border-[var(--rj-border)] bg-[var(--rj-surface)] px-3 py-2 text-left text-sm font-normal leading-relaxed text-[var(--rj-text-primary)] shadow-lg whitespace-normal break-words"
       style={{visibility:"hidden"}}
       onPointerEnter={() => { hoverTip.current = true; clearTimer() }} onPointerLeave={() => { hoverTip.current = false; leave() }}>{children}</span>, target) :
       <span id={id} className="sr-only">{children}</span>}

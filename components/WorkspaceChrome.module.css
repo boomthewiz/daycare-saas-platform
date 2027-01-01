@@ -115,7 +115,8 @@
   --workspace-popup-offset: -100% 0;
   inline-size: min(22rem, calc(100% - 2.5rem));
   overscroll-behavior: contain;
-  background: var(--workspace-glass);
+  background: var(--rj-surface);
+  background: var(--workspace-glass), linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent), color-mix(in srgb, var(--rj-surface) 75%, transparent));
   backdrop-filter: var(--workspace-glass-filter);
   border-inline-end: 1px solid var(--rj-glass-edge, rgb(255 255 255 / 70%));
   border-start-end-radius: var(--rj-radius-lg);
@@ -204,12 +205,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @supports not ((transition-behavior: allow-discrete) and (overlay: auto)) {
-    .menu[open] {
-      animation: mobileDrawerEnter var(--rj-duration-slow) var(--rj-ease-standard);
-    }
-  }
-
   .mobileNav .navItem:active {
     scale: 0.98;
   }
@@ -226,9 +221,52 @@
   }
 }
 
-@keyframes mobileDrawerEnter {
-  from {
-    opacity: 0;
-    translate: var(--workspace-popup-offset);
+
+/* The topbar owns its layout instead of competing with utility display and
+   spacing declarations. Desktop keeps the established flexible alignment. */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: .5rem;
+}
+.brand, .actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: .25rem;
+  min-inline-size: 0;
+}
+.actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  position: relative;
+}
+.actions :global(.sr-only) { inset-inline-start: 0; }
+@media (min-width: 640px) {
+  .topbar { gap: 1rem; padding-inline: 1rem; }
+  .brand { gap: .5rem; }
+  .actions { gap: .75rem; }
+}
+
+/* On phones reserve both control groups, then the branch gets exactly the
+   remaining width. Explicit narrow tracks prevent native summary/menu
+   intrinsic widths or clipped screen-reader labels from widening the page. */
+@media (max-width: 639px) {
+  .topbar { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; }
+  .topbar > details { min-inline-size: 0; max-inline-size: 100%; inline-size: 100%; }
+  .actions { justify-self: end; margin-inline-start: 0; }
+}
+@media (max-width: 359px) {
+  .topbar {
+    grid-template-columns: minmax(0, 8.125rem) minmax(0, 1fr) minmax(0, 6.25rem);
+    column-gap: .25rem;
+    padding-inline: .25rem;
   }
+  .brand { gap: .125rem; }
+  .wordmark, .homeLink { inline-size: 5.25rem; }
+  .actions { max-inline-size: 100%; }
 }

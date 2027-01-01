@@ -3,6 +3,7 @@
   inset: var(--checklist-top, 76px) var(--checklist-right, 12px) auto auto;
   margin: 0;
   padding: 0;
+  --workspace-popup-offset: 0 -14px;
   width: min(510px, calc(100% - var(--checklist-right, 12px) - 12px));
   max-width: none;
   max-height: calc(100dvh - var(--checklist-top, 76px) - max(12px, env(safe-area-inset-bottom)));
@@ -21,17 +22,7 @@
 .panel:not([open]) {
   display: none;
 }
-.panel[open] {
-  animation: drop-in 280ms cubic-bezier(.16, 1, .3, 1) both;
-}
-:global([data-workspace-motion]) .panel[open] {
-  animation: none;
-}
 .panel::backdrop { background: rgb(19 40 45 / .16); }
-@keyframes drop-in {
-  from { opacity: 0; transform: translateY(-18px) scale(.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 .banner {
   display: flex;
   justify-content: space-between;
@@ -48,9 +39,10 @@
 }
 .footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: .75rem;
+  gap: .5rem;
   padding: .625rem clamp(.75rem, 3.5vw, 1.25rem);
   border-top: 1px solid var(--rj-border);
 }

@@ -29,6 +29,8 @@
 }
 
 .rj-card {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--rj-border);
   border-radius: var(--rj-radius-lg);
   background: var(--rj-surface);
@@ -65,6 +67,10 @@
 
 .rj-button {
   display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   min-height: var(--rj-touch-target);
   align-items: center;
   justify-content: center;
@@ -82,6 +88,8 @@
     box-shadow var(--rj-duration-normal) var(--rj-ease-standard);
 }
 
+
+.rj-button > svg { flex-shrink: 0; }
 
 .rj-button:disabled {
   cursor: not-allowed;
@@ -148,6 +156,8 @@ details[open] > .rj-disclosure-button::before { transform: rotate(45deg); }
 
 .rj-input {
   width: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   min-height: var(--rj-touch-target);
   border: 1px solid var(--rj-border);
   border-radius: var(--rj-radius-md);
@@ -209,4 +219,49 @@ details[open] > .rj-disclosure-button::before { transform: rotate(45deg); }
 .rj-badge-danger {
   background: var(--rj-danger-soft);
   color: var(--rj-danger);
+}
+
+/* Same high-opacity, theme-aware glass used by the workspace notification
+   center. Opaque fallback remains readable without backdrop-filter support. */
+.rj-glass-popup,
+.rj-portal dialog:not([data-workspace-popup]):not(.rj-calendar-details),
+.rj-portal .rj-calendar-details {
+  color: var(--rj-text-primary);
+  background: var(--rj-surface);
+  border-color: var(--rj-border);
+  box-shadow: var(--rj-shadow-medium);
+  overflow-wrap: anywhere;
+}
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white 75%, transparent)) {
+  .rj-glass-popup {
+    background:
+      var(--workspace-glass, linear-gradient(155deg,
+        color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+        color-mix(in srgb, var(--rj-surface) 60%, transparent))),
+      linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent),
+        color-mix(in srgb, var(--rj-surface) 75%, transparent));
+    backdrop-filter: var(--workspace-glass-filter, blur(14px) saturate(145%));
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 70%)), var(--rj-shadow-medium);
+  }
+  /* Native workspace modals can contain fixed-position tooltips on browsers
+     without the Popover API. Filtering the dialog itself would change their
+     containing block. Put blur behind the modal and keep its themed surface
+     opaque so the fallback uses true viewport coordinates. */
+  .rj-portal dialog:not([data-workspace-popup]):not(.rj-calendar-details),
+  .rj-portal .rj-calendar-details {
+    background:
+      var(--workspace-glass, linear-gradient(155deg,
+        color-mix(in srgb, var(--rj-mint-50) 72%, transparent),
+        color-mix(in srgb, var(--rj-surface) 60%, transparent))),
+      var(--rj-surface);
+    box-shadow: inset 0 1px var(--rj-glass-edge, rgb(255 255 255 / 70%)), var(--rj-shadow-medium);
+  }
+  .rj-portal dialog:not([data-workspace-popup])::backdrop {
+    backdrop-filter: blur(6px) saturate(120%);
+  }
+}
+
+[data-rj-branch-picker][open] > summary > svg:last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-rj-branch-picker] > summary > svg:last-child { transition: transform var(--rj-duration-normal) var(--rj-ease-standard); }
 }
