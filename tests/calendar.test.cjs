@@ -34,30 +34,35 @@ test('overnight and missing-end sessions clip to day; boundary end does not dupl
 test('calendar data paginates all records and constrains sessions through client branches', async () => {
   const queries = []
   let failure = false
-  const rows = Array.from({length:1003}, (_,id)=>({id:String(id)}))
+  const rows = Array.from({length:1003}, (_,id)=>({id:String(id),status:'scheduled',session_type:'care'}))
+  const workspaceErrors=require('./helpers/load-ts.cjs')('lib/background-workspace-read.ts')
   const mock = { from: table => {
     const query = {table}; queries.push(query)
     const builder = {}
-    for (const method of ['select','lt','or','eq']) builder[method] = (...args)=>{query[method]=args;return builder}
+    for (const method of ['select','lt','or']) builder[method] = (...args)=>{query[method]=args;return builder}
+    builder.eq=(...args)=>{(query.equals||=[]).push(args);return builder}
     builder.order = (...args)=>{(query.order ||= []).push(args);return builder}
-    builder.range = async (start,end)=>{query.range=[start,end];return failure?{error:{message:'interrupted'},data:null}:{error:null,data:rows.slice(start,end+1)}}
+    builder.range = async (start,end)=>{query.range=[start,end];return failure?{error:{message:'interrupted',code:'UNAVAILABLE'},status:503,data:null}:{error:null,data:rows.slice(start,end+1)}}
     return builder
   }}
   const source = fs.readFileSync(require('node:path').join(__dirname,'../lib/calendar-data.ts'),'utf8')
   const output = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   const mod = {exports:{}}
-  new Function('require','module','exports',output)(name=>name==='@/lib/supabase'?{supabase:mock}:name==='@/lib/activity-groups'?{readGroupActivities:async filters=>{assert.equal(filters.branch,'north');assert.equal(filters.from,'2026-10-12T05:00:00.000Z');return [{id:'group',group_activity:true}]}}:require(name),mod,mod.exports)
+  new Function('require','module','exports',output)(name=>name==='@/lib/supabase'?{supabase:mock}:name==='@/lib/activity-groups'?{readGroupActivities:async filters=>{assert.equal(filters.branch,'north');assert.equal(filters.from,'2026-10-12T05:00:00.000Z');return [{id:'group',group_activity:true,status:'scheduled',session_type:'care'}]}}:name==='@/lib/background-workspace-read'?workspaceErrors:require(name),mod,mod.exports)
   const {readCalendarSessions}=mod.exports
   const start=new Date('2026-10-12T05:00:00Z'),end=new Date('2026-10-13T05:00:00Z')
-  const result=await readCalendarSessions(start,end,'north')
+  const result=await readCalendarSessions(start,end,'north','org-test')
   assert.equal(result.length,1004)
   assert.equal(result.filter(row=>row.id==='group').length,1)
   assert.deepEqual(queries.map(query=>query.range),[[0,499],[500,999],[1000,1499]])
   assert.ok(queries.every(query=>query.select[0].includes('clients!inner')&&query.select[0].includes('client_locations!inner')))
-  assert.deepEqual(queries[0].eq,['clients.client_locations.location_id','north'])
+  assert.deepEqual(queries[0].equals,[['organization_id','org-test'],['clients.client_locations.location_id','north']])
   assert.deepEqual(queries[0].lt,['scheduled_start',end.toISOString()])
   assert.ok(queries[0].or[0].includes('scheduled_end.gt.'+start.toISOString()))
   assert.deepEqual(queries[0].order,[['scheduled_start'],['id']])
   failure=true
-  await assert.rejects(readCalendarSessions(start,end,''),/interrupted/)
+  await assert.rejects(readCalendarSessions(start,end,''),cause=>cause.message==='interrupted'&&cause.status===503&&cause.code==='UNAVAILABLE'&&workspaceErrors.isTransientWorkspaceRead(cause))
+  assert.equal(workspaceErrors.isTransientWorkspaceRead(workspaceErrors.workspaceReadError({message:'denied',code:'42501'},503)),false)
+  failure=false;rows[0]={id:'unverified'}
+  await assert.rejects(readCalendarSessions(start,end,'north'),/Unable to verify calendar response/)
 })
