@@ -27,6 +27,11 @@ function harness(selectedBranchId = "north") {
       if (!(slot in values)) values[slot] = typeof initial === "function" ? initial() : initial
       return [values[slot], value => { values[slot] = typeof value === "function" ? value(values[slot]) : value }]
     },
+    useRef(initial) {
+      const slot=index++
+      if(!(slot in values))values[slot]={current:initial}
+      return values[slot]
+    },
     useMemo(fn, deps) {
       const slot = index++
       if (!same(memos[slot]?.deps, deps)) memos[slot] = { deps, value: fn() }
@@ -38,7 +43,9 @@ function harness(selectedBranchId = "north") {
       if (!same(effectDeps[slot],deps)) { effectDeps[slot] = deps; effects.push(fn) }
     },
   }
-  const context = { branches, selectedBranchId, loading:false, error:null }
+  const context = { branches, selectedBranchId, loading:false, error:null,status:"verified",listKey:"synthetic-tenant-branches",
+    get selectedBranchName(){return this.selectedBranchId?branches.find(item=>item.id===this.selectedBranchId)?.name??null:"All branches"},
+    canUseBranches(ids=[],activeOnly=true,expectedList){return context.status==="verified"&&(expectedList===undefined||expectedList===context.listKey)&&ids.every(id=>branches.some(item=>item.id===id&&(!activeOnly||item.active)))} }
   const calls = []; const routes = []
   const supabase = {
     from(table) {
@@ -129,3 +136,21 @@ test("stale, inactive, or foreign saved defaults are ignored and preferences are
   assert.notEqual(branchHelpers.branchStorageKey("user-a","org-a"),branchHelpers.branchStorageKey("user-b","org-a"))
   assert.notEqual(branchHelpers.branchStorageKey("user-a","org-a"),branchHelpers.branchStorageKey("user-a","org-b"))
 })
+
+ test("previously verified client branch draft cannot submit while branch reads are stale or selected IDs unavailable", async()=>{
+ const h=harness()
+ let tree=await h.ready();h.add(tree);tree=await h.ready()
+ const form=h.all(tree,n=>n.type==="form")[0]
+ h.all(form,n=>n.type==="input")[0].props.onChange({target:{value:"Synthetic"}})
+ h.context.status="stale";h.context.error="Last verified branch selection shown"
+ tree=h.render()
+ assert.deepEqual(h.picker(tree).props.value,["north"])
+ assert.equal(h.all(tree,n=>n.type==="button"&&n.props.type==="submit")[0].props.disabled,true)
+ await h.all(tree,n=>n.type==="form")[0].props.onSubmit({preventDefault(){}})
+ assert.equal(h.calls.filter(c=>c.name==="create_client_with_care_team").length,0,"handler rechecks current branch status")
+ h.context.status="verified";h.context.error=null
+ tree=await h.ready()
+ h.picker(tree).props.onChange(["old"]);tree=h.render()
+ await h.all(tree,n=>n.type==="form")[0].props.onSubmit({preventDefault(){}})
+ assert.equal(h.calls.filter(c=>c.name==="create_client_with_care_team").length,0,"inactive branch cannot be submitted")
+ })
