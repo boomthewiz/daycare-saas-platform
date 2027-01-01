@@ -57,22 +57,27 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
     mode.current = next; setScreen(next)
     window.dispatchEvent(new CustomEvent("rejoyce:device-state", { detail: next }))
   }, [])
-  const check = useCallback(async (action = "status", enteredPin?: string) => {
+  const check = useCallback(async (action = "status", enteredPin?: string, forcePolicy = false) => {
     if (signingOut.current || ((action === "status" || action === "activity") && pending.current !== null)) return
     const current = ++generation.current
     pending.current = current
     const started = performance.now()
+    let wasDisabled = false
     try {
       let cached = policyCache.current
-      if (!cached || performance.now() - cached.checkedAt >= 60000) {
+      const preview = new URL(window.location.href).searchParams.get("session-policy-preview") === "1"
+      wasDisabled = cached?.enabled === false && !preview
+      if (forcePolicy || !cached || performance.now() - cached.checkedAt >= HEARTBEAT) {
         const response = await fetch("/api/session-policy", { cache: "no-store" })
         const policy = await response.json()
         if (!response.ok || typeof policy.enabled !== "boolean") throw new Error("Unable to check session protection.")
+        if (generation.current !== current) return
         cached = { enabled: policy.enabled, checkedAt: performance.now() }
         policyCache.current = cached
       }
       const active = cached.enabled || new URL(window.location.href).searchParams.get("session-policy-preview") === "1"
       if (generation.current !== current) return
+      if (active && wasDisabled) show("checking")
       setEnabled(active)
       if (!active) { setMounted(true); return }
       const state = await sessionRequest(action, enteredPin)
@@ -92,6 +97,9 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
       if (state.state === "setup") window.location.assign("/set-pin")
     } catch (e) {
       if (generation.current !== current) return
+      // A forced policy recheck failure makes the old disabled decision
+      // unverified. Cover the workspace and require a fresh policy result.
+      if (forcePolicy || wasDisabled) { policyCache.current = null; setEnabled(null) }
       setError(e instanceof Error ? e.message : "Unable to connect. Please try again.")
       if (action !== "unlock") show("offline")
     } finally {
@@ -146,6 +154,23 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
       } else {
         const hiddenFor = hiddenAt.current === null ? 0 : performance.now()-hiddenAt.current
         hiddenAt.current = null
+        const cached = policyCache.current
+        const preview = new URL(window.location.href).searchParams.get("session-policy-preview") === "1"
+        if (cached?.enabled === false && !preview) {
+          // The disabled policy has no device lease/deadline. Applying the
+          // enabled-policy deadline (initially zero) emitted a false lock
+          // and discarded verified screens on every tab return.
+          if (performance.now() - cached.checkedAt >= HEARTBEAT) {
+            // A stale disabled decision is no longer current authority.
+            setEnabled(null); show("checking")
+          }
+          // Revalidate even a fresh disabled policy on foreground return.
+          // A newly enabled policy covers the page before its device check;
+          // a failed recheck also fails closed.
+          void check("status", undefined, true)
+          setCurtain(false)
+          return
+        }
         if (hiddenFor >= IDLE || performance.now() >= deadline.current) lock()
         else void check()
         setCurtain(false)

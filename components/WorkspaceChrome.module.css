@@ -222,29 +222,51 @@
 }
 
 
-/* An explicit mobile grid reserves the two control groups first, then gives
-   the branch control the remaining width. It cannot grow the header beyond
-   the viewport even if a native summary/menu has large intrinsic content. */
+/* The topbar owns its layout instead of competing with utility display and
+   spacing declarations. Desktop keeps the established flexible alignment. */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: .5rem;
+}
+.brand, .actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: .25rem;
+  min-inline-size: 0;
+}
+.actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  position: relative;
+}
+.actions :global(.sr-only) { inset-inline-start: 0; }
+@media (min-width: 640px) {
+  .topbar { gap: 1rem; padding-inline: 1rem; }
+  .brand { gap: .5rem; }
+  .actions { gap: .75rem; }
+}
+
+/* On phones reserve both control groups, then the branch gets exactly the
+   remaining width. Explicit narrow tracks prevent native summary/menu
+   intrinsic widths or clipped screen-reader labels from widening the page. */
 @media (max-width: 639px) {
-  .topbar {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-  .topbar > details {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    inline-size: 100%;
-  }
-  .topbar .actions {
-    position: relative;
-    justify-self: end;
-    margin-inline-start: 0;
-  }
+  .topbar { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; }
+  .topbar > details { min-inline-size: 0; max-inline-size: 100%; inline-size: 100%; }
+  .actions { justify-self: end; margin-inline-start: 0; }
 }
 @media (max-width: 359px) {
-  .topbar { column-gap: .25rem; padding-inline: .25rem; }
-  .topbar .brand { gap: .125rem; }
+  .topbar {
+    grid-template-columns: minmax(0, 8.125rem) minmax(0, 1fr) minmax(0, 6.25rem);
+    column-gap: .25rem;
+    padding-inline: .25rem;
+  }
+  .brand { gap: .125rem; }
   .wordmark, .homeLink { inline-size: 5.25rem; }
+  .actions { max-inline-size: 100%; }
 }

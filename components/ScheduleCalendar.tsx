@@ -92,12 +92,15 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const orgId=caps?.organizationId,userId=caps?.userId
   const identityReady=!!caps&&!!account&&caps.organizationId===account.organizationId&&caps.userId===account.userId&&!locked
   const permissionScope=identityReady?JSON.stringify([caps!.organizationId,caps!.userId,caps!.owner,caps!.sessions,caps!.clients,caps!.clinical,account!.model]):""
-  const readScope=permissionScope&&timezone&&!rangeError&&!branch.loading&&!branch.error?JSON.stringify([permissionScope,branch.selectedBranchId,startKey,endKey,timezone]):""
+  const branchReadAllowed=branch.status==="verified"
+  const branchDisplayAllowed=branchReadAllowed||(branch.status==="stale"&&branch.selectedBranchName!==null)
+  const {canUseBranches,listKey:branchListKey}=branch
+  const readScope=permissionScope&&timezone&&!rangeError&&branchDisplayAllowed&&branchListKey?JSON.stringify([permissionScope,branchListKey,branch.selectedBranchId,startKey,endKey,timezone]):""
   const currentSnapshot=readScope&&snapshot?.scope===readScope?snapshot:null
   const sessions=currentSnapshot?.rows||noSessions
   const status=readScope&&readState.scope===readScope?readState:null
-  const loading=!!readScope&&(!status||status.loading)
-  const stale=status?.stale===true
+  const loading=branchReadAllowed&&!!readScope&&(!status||status.loading)
+  const stale=status?.stale===true||branch.status==="stale"
   const error=status?.error||""
   const hasCalendarSnapshot=!!currentSnapshot
   const dataReady=hasCalendarSnapshot&&!stale&&!error
@@ -115,10 +118,10 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const todayKey = currentCivil.slice(0, 10)
   const currentMinute = Number(currentCivil.slice(11, 13))*60 + Number(currentCivil.slice(14, 16))
   const detailScope = JSON.stringify([readScope,focus,staffQuery])
-  const selectedEvent = eventSelection?.scope===detailScope&&currentSnapshot&&!branch.loading&&!branch.error? visibleSessions.find(event => event.id === eventSelection.id) : undefined
+  const selectedEvent = eventSelection?.scope===detailScope&&currentSnapshot&&branchDisplayAllowed? visibleSessions.find(event => event.id === eventSelection.id) : undefined
   const placedDays = useMemo(() => timezone ? days.map(day => placeEvents(visibleSessions, day, timezone)) : [], [days, timezone, visibleSessions])
   const hourHeight = mobile ? 88 : 64
-  const editable=!!timezone&&!!account&&canSchedule&&allowed&&dataReady&&!loading&&!branch.loading&&!branch.error&&!permissionError
+  const editable=!!timezone&&!!account&&canSchedule&&allowed&&dataReady&&!loading&&branchReadAllowed&&!permissionError
 
   useEffect(()=>{
     if(!permissionScope||!orgId)return
@@ -145,15 +148,21 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
       lastSnapshot.current=null;setSnapshot(null)
       setReadState({scope:readScope,loading:!!readScope,error:"",stale:false})
     }
-    if(!readScope||!orgId||!userId)return()=>{active=false}
+    if(!branchReadAllowed&&readScope&&lastSnapshot.current?.scope===readScope){
+      // Retain the branch outage state through directory recovery until the
+      // calendar itself has been successfully re-read in the verified scope.
+      setReadState(previous=>previous.scope===readScope&&previous.stale?previous:{scope:readScope,loading:false,stale:true,error:"Last verified scheduled work shown. Recheck before opening work."})
+    }
+    if(!readScope||!orgId||!userId||!branchReadAllowed)return()=>{active=false}
     const org=orgId,user=userId
     void Promise.resolve().then(async()=>{
       const identity=await supabase.auth.getUser()
       if(identity.error)throw new Error("Unable to verify the current calendar account.")
       if(identity.data.user?.id!==user)throw Object.assign(new Error("Calendar account changed."),{status:401})
+      if(!canUseBranches(branch.selectedBranchId?[branch.selectedBranchId]:[],true,branchListKey))throw new Error("Calendar branch access changed.")
       return readCalendarSessions(new Date(dayBoundary(startKey,timezone)),new Date(dayBoundary(endKey,timezone)),branch.selectedBranchId,org)
     }).then(rows=>{
-      if(!active||request!==readGeneration.current)return
+      if(!active||request!==readGeneration.current||!canUseBranches(branch.selectedBranchId?[branch.selectedBranchId]:[],true,branchListKey))return
       const previous=lastSnapshot.current
       const next=previous?.scope===readScope&&JSON.stringify(previous.rows)===JSON.stringify(rows)?previous:{scope:readScope,rows}
       lastSnapshot.current=next;setSnapshot(next)
@@ -165,7 +174,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
       setReadState({scope:readScope,loading:false,stale:!!retained,error:retained?"Last verified scheduled work shown. Refresh failed; recheck before opening work.":"Unable to verify scheduled work. Try refreshing."})
     })
     return()=>{active=false}
-  },[readScope,startKey,endKey,revision,timezone,branch.selectedBranchId,orgId,userId])
+  },[readScope,startKey,endKey,revision,timezone,branch.selectedBranchId,orgId,userId,branchReadAllowed,canUseBranches,branchListKey])
 
   useEffect(()=>{if(timezone){const today=civilDate(new Date().toISOString(),timezone);const parameters=new URLSearchParams(window.location.search);const date=parameters.get("date")||"",event=parameters.get("event")||"";const validDate=parseLocalDate(date);setAnchor(validDate?date:today);setRangeEnd(localDate(addDays(validDate||parseLocalDate(today)!,6)));if(validDate){setMode("day");if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event))setReturnTarget({date,event})}}},[timezone])
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date().toISOString()), 30_000); return () => window.clearInterval(timer) }, [])
@@ -214,7 +223,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   },[userId])
 
   function createAt(day: Date, minutes: number, endMinutes?: number) {
-    if (!editable) return
+    if (!editable||!canUseBranches(branch.selectedBranchId?[branch.selectedBranchId]:[],true,branchListKey)) return
     const params = new URLSearchParams({start:addCivilMinutes(localDate(day)+"T00:00",minutes),timezone})
     if(endMinutes!==undefined)params.set("end",addCivilMinutes(localDate(day)+"T00:00",endMinutes))
     const kind = focus === "classes" ? "group" : focus === "sessions" ? "clinical" : focus === "activities" ? null : defaults.kind
@@ -222,7 +231,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     else setDraft({scope:readScope,params:params.toString()})
   }
   function openDraft(query: string, kind: SchedulingKind) {
-    if (!editable) return
+    if (!editable||!canUseBranches(branch.selectedBranchId?[branch.selectedBranchId]:[],true,branchListKey)) return
     const params = new URLSearchParams(query)
     params.set("intent",kind === "clinical" ? "clinical" : "activity")
     if (kind === "group") params.set("group","1")
@@ -236,7 +245,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
   const eventHref = (event: CalendarSession) => event.group_activity ? `/activity/${event.id}` : canSchedule ? `/sessions/${event.id}` : event.workflow_intent === "activity" ? `/activity/${event.id}` : `/session/${event.id}`
   const serviceName = (session: CalendarSession) => typeNames[session.session_type] || session.session_type
   function previewEvent(click: MouseEvent<HTMLAnchorElement>, event: CalendarSession) {
-    if(stale){click.preventDefault();if(click.button===0&&!click.metaKey&&!click.ctrlKey&&!click.shiftKey&&!click.altKey)setEventSelection({id:event.id,scope:detailScope});return}
+    if(stale||!canUseBranches(branch.selectedBranchId?[branch.selectedBranchId]:[],true,branchListKey)){click.preventDefault();if(click.button===0&&!click.metaKey&&!click.ctrlKey&&!click.shiftKey&&!click.altKey)setEventSelection({id:event.id,scope:detailScope});return}
     if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return
     click.preventDefault()
     setEventSelection({ id: event.id, scope: detailScope })
@@ -300,7 +309,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
         const events = [...(placedDays[dayIndex] || [])].sort((a,b)=>Date.parse(a.event.scheduled_start||"")-Date.parse(b.event.scheduled_start||""))
         return <section key={localDate(day)} className="border-b border-[var(--rj-border)] p-4 last:border-b-0">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold" aria-current={localDate(day)===todayKey?"date":undefined}>{day.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}{localDate(day)===todayKey&&<span className="ml-2 text-xs text-[var(--rj-text-secondary)]">Today</span>}</h2>{editable && <button aria-label={`Schedule on ${localDate(day)}`} onClick={() => createAt(day, 9 * 60)} className="rj-calendar-icon"><Plus size={18} /></button>}</div>
-          {events.length ? <ul className="mt-2 space-y-2">{events.map(({ event }) => <li key={event.id}><Link href={stale?"#":eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} className="rj-calendar-event block p-3 text-sm"><span className="font-bold">{clientName(event)}</span><span className="rj-calendar-event-status ml-2">{eventStatus(event)}</span><span className="block">{event.scheduled_start && zonedTime(event.scheduled_start)} – {event.scheduled_end && zonedTime(event.scheduled_end)}</span><span className="block text-[var(--rj-text-secondary)]">{event.group_activity ? `${event.child_count || 0} children · ` : ""}{event.provider?.full_name || "Assigned team member"} · {scheduleLabel(event)} · {serviceName(event)}</span></Link></li>)}</ul> : <p className="text-sm text-[var(--rj-text-secondary)]">{stale?"No scheduled work in last verified view.":"No scheduled work"}</p>}
+          {events.length ? <ul className="mt-2 space-y-2">{events.map(({ event }) => <li key={event.id}><Link href={stale?"#":eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} className="rj-calendar-event block p-3 text-sm"><span className="font-bold">{clientName(event)}</span><span className="rj-calendar-event-status ml-2">{eventStatus(event)}</span><span className="block">{event.scheduled_start && zonedTime(event.scheduled_start)} – {event.scheduled_end && zonedTime(event.scheduled_end)}</span><span className="block text-[var(--rj-text-secondary)]">{event.group_activity ? `${event.child_count || 0} children · ` : ""}{event.provider?.full_name || "Assigned team member"} · {scheduleLabel(event)} · {serviceName(event)}</span></Link></li>)}</ul> : <p className="text-sm text-[var(--rj-text-secondary)]">{!currentSnapshot?"Scheduled work not verified.":stale?"No scheduled work in last verified view.":"No scheduled work"}</p>}
         </section>
       })}
     </div> : <div key={`grid-${startKey}-${endKey}`} ref={scroller} className="rj-calendar-period max-h-[70dvh] min-h-[360px] overflow-auto" tabIndex={0} aria-label="Calendar time grid">
@@ -341,7 +350,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
             }} onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } createAt(day, slot * 30) }} className={`rj-calendar-slot absolute left-0 w-full border-t text-left focus-visible:z-10 ${slot % 2 ? "border-dashed" : ""} ${editable ? "cursor-pointer" : "cursor-default"}`} style={{ top: slot * hourHeight / 2, height: hourHeight / 2 }} />
           })}
           {selection?.day === dayIndex && <div className="rj-calendar-selection pointer-events-none absolute left-0 z-20 w-full rounded-lg border-2" style={{ top: Math.min(selection.first, selection.last) * hourHeight / 2, height: (Math.abs(selection.last - selection.first) + 1) * hourHeight / 2 }} />}
-          {(placedDays[dayIndex] || []).map(({ event, start, end, column, columns }) => <Link key={event.id} href={eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} aria-label={`${clientName(event)}, ${event.scheduled_start && zonedTime(event.scheduled_start)}, ${event.status.replaceAll("_", " ")}`} className="rj-calendar-event absolute z-10 overflow-hidden p-1.5 text-xs leading-tight focus-visible:z-30 focus-visible:outline-2 focus-visible:outline-offset-1" style={{ top: start * hourHeight / 60, height: Math.max(mobile ? 44 : 22, (end - start) * hourHeight / 60 - 2), left: `calc(${column * 100 / columns}% + 2px)`, width: `calc(${100 / columns}% - 4px)` }}>
+          {(placedDays[dayIndex] || []).map(({ event, start, end, column, columns }) => <Link key={event.id} href={stale?"#":eventHref(event)} onClick={click=>previewEvent(click,event)} aria-haspopup="dialog" data-calendar-event={event.id} data-calendar-returned={anchor===returnTarget?.date&&event.id===returnTarget.event ? "true" : undefined} data-event-kind={eventKind(event)} data-event-tone={eventTone(event)} aria-label={`${clientName(event)}, ${event.scheduled_start && zonedTime(event.scheduled_start)}, ${event.status.replaceAll("_", " ")}`} className="rj-calendar-event absolute z-10 overflow-hidden p-1.5 text-xs leading-tight focus-visible:z-30 focus-visible:outline-2 focus-visible:outline-offset-1" style={{ top: start * hourHeight / 60, height: Math.max(mobile ? 44 : 22, (end - start) * hourHeight / 60 - 2), left: `calc(${column * 100 / columns}% + 2px)`, width: `calc(${100 / columns}% - 4px)` }}>
             <span className="block truncate font-bold">{clientName(event)}</span><span className="flex min-w-0 items-center gap-1"><span className="rj-calendar-event-status shrink-0">{eventStatus(event)}</span><span aria-hidden="true">·</span><span className="min-w-0 truncate">{scheduleLabel(event)}</span></span><span className="block truncate">{event.scheduled_start && zonedTime(event.scheduled_start)}</span><span className="block truncate">{event.provider?.full_name || "Assigned team member"}</span><span className="block truncate">{event.group_activity ? `${event.child_count || 0} children · ` : ""}{serviceName(event)}</span>
           </Link>)}
           {localDate(day)===todayKey && Number.isFinite(currentMinute) && <div aria-hidden="true" className="rj-calendar-now" data-calendar-now={currentCivil.slice(0,16)} style={{top: currentMinute*hourHeight/60}}><span /></div>}

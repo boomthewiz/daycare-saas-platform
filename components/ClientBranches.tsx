@@ -12,7 +12,8 @@ import ClientBranchPicker from "@/components/ClientBranchPicker"
 export default function ClientBranches({ clientId }: { clientId: string }) {
   const { t } = usePortal()
 
-  const { branches, loading: branchLoading, error: branchError, reload } = useBranches()
+  const { branches, loading: branchLoading, status:branchStatus, error: branchError, reload,canUseBranches,selectedBranchName } = useBranches()
+  const branchVisible=branchStatus==="verified"||(branchStatus==="stale"&&selectedBranchName!==null)
   const [selected, setSelected] = useState<string[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -48,6 +49,7 @@ export default function ClientBranches({ clientId }: { clientId: string }) {
 
   async function save() {
     if (!selected.length) { setError("Choose at least one branch."); return }
+    if(!canEdit||!ready||!canUseBranches(selected)){setError("Verify the selected active branches before saving.");return}
     setSaving(true); setError(null); setMessage("")
     try {
       const { error: saveError } = await supabase.rpc("set_client_locations", { p_client_id: clientId, p_location_ids: selected })
@@ -64,10 +66,10 @@ export default function ClientBranches({ clientId }: { clientId: string }) {
       {error || branchError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => { setAttempt(value => value + 1); void reload() }}>Retry</button>
     </div>}
     {message && <p role="status" className="text-sm text-teal-800">{message}</p>}
-    {loading || branchLoading ? <p>Loading branches…</p> : <>
-      <SubscriptionWriteControls><ClientBranchPicker branches={branches} value={selected} disabled={!canEdit || saving || !!branchError}
+    {loading || branchLoading ? <p>Loading branches…</p> : branchVisible && <>
+      <SubscriptionWriteControls><ClientBranchPicker branches={branches} value={selected} disabled={!canEdit || saving || branchStatus!=="verified"}
         onChange={ids => { setSelected(ids); setMessage(""); setError(null) }} /></SubscriptionWriteControls>
-      {canEdit && <SubscriptionWriteControls><button type="button" onClick={() => void save()} disabled={saving || !selected.length || !!branchError || !ready}
+      {canEdit && <SubscriptionWriteControls><button type="button" onClick={() => void save()} disabled={saving || !selected.length || branchStatus!=="verified" || !selected.every(id=>branches.some(item=>item.id===id&&item.active)) || !ready}
         className="rj-button rj-button-primary">{saving ? "Saving…" : "Save branches"}</button></SubscriptionWriteControls>}
     </>}
   </section>

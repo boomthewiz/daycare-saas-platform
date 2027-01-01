@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 import Link from "next/link"
@@ -74,6 +75,11 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
   const readiness = useStaffReadiness()
 
   const branchContext = useBranches()
+  const {canUseBranches,listKey,selectedBranchName,status:branchStatus}=branchContext
+  const [clientListKey,setClientListKey]=useState("")
+  const peopleGeneration=useRef(0),loadedPeople=useRef(false),peoplePending=useRef(false)
+  const branchVisible=branchStatus==="verified"||(branchStatus==="stale"&&selectedBranchName!==null)
+  const clientViewReady=branchVisible&&!!listKey&&clientListKey===listKey
   const [clientBranchIds, setClientBranchIds] = useState<string[]>([])
   const [canManageClients, setCanManageClients] = useState(false)
   const [activeTab, setActiveTab] =
@@ -116,6 +122,8 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
 
   const loadPeople = useCallback(
     async (showRefresh = false) => {
+      const request=++peopleGeneration.current;peoplePending.current=true
+      const readClients=canUseBranches([],true,listKey)
       if (showRefresh) {
         setRefreshing(true)
       } else {
@@ -127,7 +135,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
       try {
         const [clientResult, teamResult, clientPermission] =
           await Promise.all([
-            supabase
+            readClients ? supabase
               .from("clients")
               .select(`
                 id,
@@ -141,7 +149,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
               `)
               .order("created_at", {
                 ascending: false,
-              }),
+              }) : Promise.resolve({data:[],error:null}),
 
             supabase
               .from("users")
@@ -159,6 +167,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
             supabase.rpc("can_manage_clients"),
           ])
 
+        if(request!==peopleGeneration.current)return
         if (clientPermission.error) throw new Error(clientPermission.error.message)
         setCanManageClients(clientPermission.data === true)
 
@@ -172,14 +181,16 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
           throw new Error(teamResult.error.message)
         }
 
-        setClients(
-          (clientResult.data || []) as ClientRecord[]
-        )
+        if(readClients&&canUseBranches([],true,listKey)){
+          setClients((clientResult.data || []) as ClientRecord[])
+          setClientListKey(listKey)
+        }
 
         setTeam(
           (teamResult.data || []) as TeamMemberRecord[]
         )
       } catch (error) {
+        if(request!==peopleGeneration.current)return
         console.error("Load people error:", error)
 
         setPageError(
@@ -188,19 +199,25 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
             : "Unable to load people."
         )
       } finally {
-        setLoading(false)
-        setRefreshing(false)
+        if(request===peopleGeneration.current){peoplePending.current=false;loadedPeople.current=true;setLoading(false);setRefreshing(false)}
       }
     },
-    []
+    [canUseBranches,listKey]
   )
 
   useEffect(() => {
-    loadPeople()
+    void loadPeople(loadedPeople.current)
+    return()=>{peopleGeneration.current++;peoplePending.current=false}
   }, [loadPeople])
+  useEffect(()=>{
+    if(!branchVisible){setClients([]);setClientListKey("")}
+  },[branchVisible])
+  useEffect(()=>{
+    if(branchStatus==="verified"&&listKey&&clientListKey!==listKey&&loadedPeople.current&&!peoplePending.current)void loadPeople(true)
+  },[branchStatus,listKey,clientListKey,loadPeople])
 
   useEffect(() => {
-    if (!showClientForm || !canManageClients) return
+    if (!showClientForm || !canManageClients || branchStatus!=="verified") return
     let live = true
     setCareLoading(true); setCareError("")
     void supabase.rpc("care_context", { p_client_id: null }).then(result => {
@@ -210,18 +227,19 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
       setCareLoading(false)
     })
     return () => { live = false }
-  }, [showClientForm, canManageClients, careAttempt])
+  }, [showClientForm, canManageClients, careAttempt,branchStatus])
   const activeClientBranches = clientBranchIds.filter(id => branchContext.branches.some(branch => branch.id === id && branch.active))
   const invalidCareSelection = careMemberIds.some(id => !careContext?.staff.some(person => person.id === id && eligibleStaff(person, activeClientBranches)))
 
   const filteredClients = useMemo(() => {
     const value = search.trim().toLowerCase()
 
+    if(!clientViewReady)return []
     return clients.filter(client =>
       (!branchContext.selectedBranchId || client.client_locations.some(link => link.location_id === branchContext.selectedBranchId))
       && getClientName(client).toLowerCase().includes(value)
     )
-  }, [clients, search, branchContext.selectedBranchId])
+  }, [clients, search, branchContext.selectedBranchId,clientViewReady])
 
   const filteredTeam = useMemo(() => {
     const value = search.trim().toLowerCase()
@@ -252,8 +270,8 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
       return
     }
 
-    if (!clientBranchIds.length) {
-      setPageError("Choose at least one branch for this client.")
+    if (!clientBranchIds.length || !canUseBranches(clientBranchIds)) {
+      setPageError("Verify at least one active branch for this client before saving.")
       return
     }
     if (!canManageClients || !careContext || careLoading || careError || invalidCareSelection) {
@@ -306,11 +324,12 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
   const archiveClient = async (
     clientId: string
   ) => {
+    if(!canUseBranches()||!clientViewReady)return
     const confirmed = window.confirm(
       "Archive this client? Their historical sessions will remain available."
     )
 
-    if (!confirmed) return
+    if (!confirmed || !canUseBranches()) return
 
     setPageError(null)
     setSuccessMessage(null)
@@ -378,7 +397,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
               <SubscriptionWriteControls><button
                 type="button"
                 data-tour="people-add"
-                disabled={branchContext.loading || !!branchContext.error || !canManageClients}
+                disabled={branchStatus!=="verified" || !canManageClients}
                 onClick={() => {
                   if (!showClientForm) setClientBranchIds(initialClientBranches(branchContext.selectedBranchId, branchContext.branches))
                   setShowClientForm(true)
@@ -423,8 +442,8 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
             target="people-clients"
             active={activeTab === "clients"}
             label={t("Clients")}
-            count={filteredClients.length}
-            activeCount={filteredClients.filter(client => client.status === "active").length}
+            count={clientViewReady?filteredClients.length:null}
+            activeCount={clientViewReady?filteredClients.filter(client => client.status === "active").length:null}
             icon={Baby}
             onClick={() => setActiveTab("clients")}
           />
@@ -442,7 +461,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
       </section>
 
       {showClientForm &&
-        activeTab === "clients" && (
+        activeTab === "clients" && branchVisible && (
           <section className="rj-card p-6">
             <h2 className="rj-heading-2">{t("Create Client")}</h2>
 
@@ -487,20 +506,20 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
 
               <div className="md:col-span-2">
                 <ClientBranchPicker branches={branchContext.branches} value={clientBranchIds}
-                  onChange={setClientBranchIds} disabled={saving || branchContext.loading || !!branchContext.error} />
+                  onChange={setClientBranchIds} disabled={saving || branchStatus!=="verified"} />
               </div>
               <div className="space-y-3 md:col-span-2">
                 <Link href="/setup/care-teams" className="rj-button rj-button-secondary rj-button-action">Set up staff branches and groups</Link>
                 {careError && <p role="alert" className="text-red-700">{careError} <button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={() => setCareAttempt(value => value + 1)}>Retry</button></p>}
                 {careLoading ? <p>Loading care-team setup…</p> : careContext && <CareTeamPicker context={careContext} locationIds={activeClientBranches}
-                  selected={careMemberIds} primaryId={assignedProviderId} disabled={saving || !!careError}
+                  selected={careMemberIds} primaryId={assignedProviderId} disabled={saving || !!careError || branchStatus!=="verified"}
                   onChange={(ids, primary) => { setCareMemberIds(ids); setAssignedProviderId(primary) }} />}
               </div>
 
               <div className="flex gap-3 md:col-span-2">
                 <button
                   type="submit"
-                  disabled={saving || branchContext.loading || !!branchContext.error || !clientBranchIds.length || careLoading || !!careError || !careContext || invalidCareSelection}
+                  disabled={saving || branchStatus!=="verified" || !clientBranchIds.length || activeClientBranches.length!==clientBranchIds.length || careLoading || !!careError || !careContext || invalidCareSelection}
                   className="rj-button rj-button-primary"
                 >
                   {saving ? (
@@ -548,7 +567,7 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
         </div>
 
         {activeTab === "clients" ? (
-          filteredClients.length === 0 ? (
+          !clientViewReady ? <p role="status" className="p-5">Verify the branch selection before viewing clients.</p> : filteredClients.length === 0 ? (
             <EmptyState
               icon={Baby}
               title={t("No clients found")}
@@ -589,17 +608,18 @@ function PeopleContent({ initialTab }: { initialTab: Tab }) {
                   </div>
 
                   <div className="flex gap-3">
-                    <Link
+                    {branchStatus==="verified"?<Link
                       href={`/clients/${client.id}`}
                       className="rj-button rj-button-secondary"
                     >
                       Manage
                       <ArrowRight size={17} />
-                    </Link>
+                    </Link>:<button type="button" className="rj-button rj-button-secondary" disabled>Manage</button>}
 
                     {client.status === "active" && (
                       <SubscriptionWriteControls><button
                         type="button"
+                        disabled={branchStatus!=="verified"}
                         onClick={() =>
                           archiveClient(client.id)
                         }
@@ -688,8 +708,8 @@ function TabButton({
   target: string
   active: boolean
   label: string
-  count: number
-  activeCount: number
+  count: number | null
+  activeCount: number | null
   icon: typeof Users
   onClick: () => void
 }) {
@@ -708,8 +728,8 @@ function TabButton({
       <Icon size={20} />
       {label}
       <span className="flex basis-full items-center justify-center gap-2 text-xs sm:basis-auto">
-        <span className="rounded-full bg-white px-2 py-0.5">{count} total</span>
-        <span className="font-normal">{activeCount} active</span>
+        <span className="rounded-full bg-white px-2 py-0.5">{count===null?"— total":count+" total"}</span>
+        <span className="font-normal">{activeCount===null?"— active":activeCount+" active"}</span>
       </span>
     </button>
   )

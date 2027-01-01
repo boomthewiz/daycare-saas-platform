@@ -151,6 +151,18 @@ function workbookFixture(oversized = false, { badChecksum = false, tooManyRows =
     await page.getByLabel('Select source row 3',{exact:true}).check()
     await page.getByText(/0 of 1 children counted now; 1 after importing/).waitFor()
     const importOne=page.getByRole('button',{name:'Import 1 students',exact:true})
+    const branchRead='**/rest/v1/organization_locations*'
+    const branchFailure=route=>route.fulfill({status:503,json:{message:'Synthetic branch directory outage'}})
+    await page.route(branchRead,branchFailure)
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await page.getByRole('alert').filter({hasText:'Last verified branch selection shown'}).waitFor()
+    assert.equal(await importOne.isDisabled(),true,'a prior ready preview cannot import during uncertain branch access')
+    assert.equal(await page.getByRole('button',{name:'Preview import',exact:true}).isDisabled(),true)
+    assert.equal(calls.length,0)
+    await page.unroute(branchRead,branchFailure)
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await page.getByRole('alert').filter({hasText:'Last verified branch selection shown'}).waitFor({state:'hidden'})
+    assert.equal(await importOne.isDisabled(),false,'same verified directory allows the deliberately selected import again')
     malformedPlan=true
     await importOne.click()
     await page.getByRole('alert').filter({hasText:'Unable to verify plan limits'}).waitFor()

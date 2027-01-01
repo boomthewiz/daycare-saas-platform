@@ -132,7 +132,8 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
    await owner.setViewportSize({width,height:850})
    const fit=await owner.evaluate(()=>{
     const width=innerWidth,scroll=document.documentElement.scrollWidth
-    return {width,scroll,offenders:scroll>width?[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>width+1&&getComputedStyle(el).display!=='none').slice(0,20).map(el=>({tag:el.tagName,classes:String(el.className).slice(0,180),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width,scroll:el.scrollWidth})):[]}
+    const header=document.querySelector('header'),measure=el=>{if(!el)return null;const r=el.getBoundingClientRect(),s=getComputedStyle(el);return {tag:el.tagName,class:String(el.className).slice(0,180),left:r.left,right:r.right,width:r.width,display:s.display,grid:s.gridTemplateColumns,padding:s.padding,margin:s.margin,gap:s.gap,minWidth:s.minWidth,maxWidth:s.maxWidth,flex:s.flex,scroll:el.scrollWidth}}
+    return {width,scroll,header:scroll>width?measure(header):null,headerChildren:scroll>width&&header?[...header.children].map(measure):[],offenders:scroll>width?[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>width+1&&getComputedStyle(el).display!=='none').slice(0,20).map(el=>({tag:el.tagName,classes:String(el.className).slice(0,180),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width,scroll:el.scrollWidth})):[]}
    })
    if(fit.scroll>fit.width)console.log('report overflow diagnostic',JSON.stringify(fit))
    assert.equal(fit.scroll>fit.width,false,'report fits '+width)

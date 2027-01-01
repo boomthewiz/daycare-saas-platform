@@ -48,6 +48,8 @@ export default function PeopleImportPage() {
   const [previewPlan, setPreviewPlan] = useState<ClassroomPlan | null>(null)
   const [preview, setPreview] = useState<PreviewRow[]>([]), [branch, setBranch] = useState("")
   const previewOrganization = useRef<string | null>(null)
+  const previewBranchList = useRef<string | null>(null)
+  const [verifiedPreviewBranch,setVerifiedPreviewBranch]=useState<string|null>(null)
   const [error, setError] = useState(""), [message, setMessage] = useState("")
   const [busy, setBusy] = useState(false), [fileName, setFileName] = useState("")
   const mounted = useRef(true)
@@ -62,8 +64,14 @@ export default function PeopleImportPage() {
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [busy])
+  useEffect(()=>{
+    if(kind==="clients"&&branches.status!=="stale"&&(branches.status!=="verified"||previewBranchList.current!==null&&previewBranchList.current!==branches.listKey)){
+      previewBranchList.current=null;setVerifiedPreviewBranch(null)
+    }
+  },[kind,branches.status,branches.listKey])
   const fields = kind === "clients" ? clientFields : staffFields
   const allowed = !access.loading && !access.error && (kind === "clients" ? access.clients : access.users)
+  const importBranchVerified=kind==="staff"||(branches.status==="verified"&&!!branch&&branches.branches.some(item=>item.id===branch&&item.active))
   const resource = kind === "clients" ? "children" : "staff"
   const ready = preview.filter(row => row.disposition === "ready")
   const chosen = ready.filter(row => selected.has(row.row))
@@ -134,12 +142,12 @@ export default function PeopleImportPage() {
     } finally { if (ticket === fileRead.current) setReading(false) }
   }
   async function inspect() {
-    previewOrganization.current = null
+    previewOrganization.current = null;previewBranchList.current=null;setVerifiedPreviewBranch(null)
     setError(""); setMessage(""); setPreview([]); setBusy(true)
     try {
       if (!allowed) throw new Error("You do not have permission to import these people.")
       if (source !== "generic" && sourceStatus < 0 && !activeReviewed) throw new Error("Confirm that this roster contains only the people you intend to import or invite, or map a source status column.")
-      if (kind === "clients" && (!branch || branches.loading || branches.error || !branches.branches.some(item => item.id === branch && item.active))) throw new Error(t("Choose an active branch for these clients. Create a branch in Setup if needed."))
+      if (kind === "clients" && (!branch || !branches.canUseBranches([branch],true,branches.listKey))) throw new Error(t("Choose an active branch for these clients. Create a branch in Setup if needed."))
       const rows = validateImportRows(csv, kind, mapping, { roleMapping: source !== "generic" && kind === "staff" ? roleMapping : undefined, statusColumn: sourceStatus, staffNameColumns: kind === "staff" && combineName ? nameColumns : undefined, idPrefix: kind === "clients" ? idPrefix : undefined,
         sourceRowNumbers: workbookTable?.rowNumbers.slice(1),
         checkCells: workbookTable ? (index, columns) => {
@@ -157,7 +165,9 @@ export default function PeopleImportPage() {
       if (existing.error) throw new Error(existing.error.message)
       const planResult = await supabase.rpc("subscription_access", { p_session_id: null })
       if (planResult.error || typeof planResult.data?.canWrite !== "boolean" || (planResult.data.classroomPlan != null && !usablePlan(planResult.data.classroomPlan, resource))) throw new Error("Unable to verify plan limits. Try again before importing.")
+      if(kind==="clients"&&!branches.canUseBranches([branch],true,branches.listKey))throw new Error("Branch access changed. Verify the branch and preview again.")
       previewOrganization.current = org.data
+      if(kind==="clients"){previewBranchList.current=branches.listKey;setVerifiedPreviewBranch(branches.listKey)}
       const found = new Set((existing.data as unknown as Record<string, string>[] || []).map(item => kind === "clients" ? item.import_external_id : item.email?.toLowerCase()))
       const reviewed: PreviewRow[] = rows.map(row => row.error
         ? { ...row, status: row.error, disposition: row.excluded ? "skipped" : "needs-fix" }
@@ -176,7 +186,7 @@ export default function PeopleImportPage() {
     setPreview(current => current.map(row => row.row === rowNumber ? { ...row, status, disposition } : row))
   }
   async function commit() {
-    if (!allowed || !chosen.length || selectionWarning || committing.current) return
+    if (!allowed || !chosen.length || selectionWarning || committing.current || (kind==="clients"&&(!branches.canUseBranches([branch],true,branches.listKey)||previewBranchList.current!==branches.listKey))) return
     committing.current = true
     let refreshCapacity = false
     setBusy(true); setError(""); setMessage("")
@@ -192,6 +202,7 @@ export default function PeopleImportPage() {
       const latestWarning = capacityWarning(nextPlan, resource, chosen.length)
       if (latestWarning) throw new Error(latestWarning)
       if (kind === "clients") {
+        if(!branches.canUseBranches([branch],true,branches.listKey)||previewBranchList.current!==branches.listKey)throw new Error("Branch access changed. Preview the import again.")
         const result = await supabase.rpc("import_clients", { p_rows: chosen.map(row => row.values), p_location_id: branch })
         if (result.error) throw new Error(result.error.message)
         refreshCapacity = true
@@ -251,6 +262,7 @@ export default function PeopleImportPage() {
     </section>}
     {method === "file" && <>
     {(error || access.error || branches.error) && <p role="alert" className="rounded-xl bg-red-50 p-3">{error || access.error || branches.error}</p>}
+    {kind==="clients"&&preview.length>0&&verifiedPreviewBranch!==branches.listKey&&branches.status==="verified"&&<p role="status">Branch access changed. Preview the import again before confirming.</p>}
     {message && <section className="rounded-xl bg-green-50 p-3 space-y-2"><p role="status">{message}</p><p>Next, <Link href="/team-management" className="underline">review your people</Link> and <Link href="/setup/care-teams" className="underline">set up staff branches and care assignments</Link>. When setup is ready, <Link href="/schedule" className="underline">open Schedule</Link>.</p></section>}
     <fieldset disabled={busy} className="rj-card space-y-4 p-5">
       <legend className="font-semibold">1. Choose a list</legend>
@@ -260,7 +272,7 @@ export default function PeopleImportPage() {
       {source !== "generic" && <p className="text-sm">Keep the original export headings and column order. Suggested mappings must be reviewed; extra columns are ignored. Missing IDs or email cannot be inferred. Files may contain up to 100 people and 1 MB.</p>}
       {!allowed && !access.loading && <p>Management permission is required for this list.</p>}
       <button className="rj-button rj-button-secondary" onClick={() => download(`rejoyce-${kind}-template.csv`, template)}>Download CSV template</button>
-      {kind === "clients" ? <><p className="text-sm">{t("Use a stable, unique external ID from your existing system for each person. If you do not have IDs yet, assign one per person in your spreadsheet (for example C-001, C-002) and keep those IDs for future uploads. Repeat uploads skip matching IDs without overwriting records. People created manually should be reviewed before importing.")} Use distinct source prefixes when combining systems (for example brightwheel:C-001); keep the exact same ID on every upload. Preserve leading zeros by formatting ID columns as text.</p><label className="block">Branch for this list<select className="rj-input mt-1 w-full" value={branch} onChange={event => { setBranch(event.target.value); setPreview([]) }}><option value="">Choose an active branch</option>{branches.branches.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><Link className="rj-button rj-button-secondary rj-button-action" href="/setup/preferences">Manage branches in Setup</Link></> : <><p className="text-sm">Supported roles: {importRoles.join(", ")}. Review roles before sending. Invitations use the same permissions and email limits as individual invitations. Owner and admin accounts are added individually.</p><p className="text-sm">{t("Loading and previewing staff rows creates no records or accounts and sends no email. Confirming requests account invitations; record-only staff import is not available yet. An invitation request does not mean delivery, acceptance, or readiness for sessions. Review confirmed email, PIN setup, account status, branches, and care assignments in People.")}</p></>}
+      {kind === "clients" ? <><p className="text-sm">{t("Use a stable, unique external ID from your existing system for each person. If you do not have IDs yet, assign one per person in your spreadsheet (for example C-001, C-002) and keep those IDs for future uploads. Repeat uploads skip matching IDs without overwriting records. People created manually should be reviewed before importing.")} Use distinct source prefixes when combining systems (for example brightwheel:C-001); keep the exact same ID on every upload. Preserve leading zeros by formatting ID columns as text.</p><label className="block">Branch for this list<select className="rj-input mt-1 w-full" value={branch} disabled={branches.status!=="verified"} onChange={event => { setBranch(event.target.value); setPreview([]) }}><option value="">Choose an active branch</option>{branches.branches.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><Link className="rj-button rj-button-secondary rj-button-action" href="/setup/preferences">Manage branches in Setup</Link></> : <><p className="text-sm">Supported roles: {importRoles.join(", ")}. Review roles before sending. Invitations use the same permissions and email limits as individual invitations. Owner and admin accounts are added individually.</p><p className="text-sm">{t("Loading and previewing staff rows creates no records or accounts and sends no email. Confirming requests account invitations; record-only staff import is not available yet. An invitation request does not mean delivery, acceptance, or readiness for sessions. Review confirmed email, PIN setup, account status, branches, and care assignments in People.")}</p></>}
       <p className="text-sm">Upload an Excel (.xlsx), CSV, or TSV file under 1 MB, or paste cells with a header row. Excel workbooks stay in this browser. Preview checks IDs or emails for matches; only selected rows are submitted when you confirm. Format external IDs as text instead of numeric display formats.</p>
       <label className="block">Excel, CSV, or TSV file<input key={`${kind}-${method}`} className="mt-2 block w-full" type="file" accept=".xlsx,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values" disabled={!allowed} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void read(file) }} /></label>
       {workbook && <label className="block">Worksheet<select className="rj-input mt-1 w-full" value={worksheet} onChange={event => void chooseSheet(event.target.value)}>
@@ -281,7 +293,7 @@ export default function PeopleImportPage() {
         {sourceStatus >= 0 ? <p className="text-sm">Only active, current, or enrolled rows are eligible. Blank, inactive, archived, and unknown statuses are excluded. Source account activation does not establish ReJoyce readiness.</p> : <label className="flex gap-2 items-start"><input type="checkbox" checked={activeReviewed} onChange={event=>{setActiveReviewed(event.target.checked);setPreview([])}} />I reviewed the exported roster and included only the people I intend to import or invite.</label>}
         {kind === "staff" && mapping.role >= 0 && <div className="space-y-3"><h3 className="font-semibold">Map exported roles</h3><p className="text-sm">Choose a ReJoyce role for each exported role. Unmapped roles are invalid; owner/admin invitations require the individual invitation screen.</p>{[...new Set(csv.slice(1).map(cells=>cells[mapping.role] || ""))].filter(Boolean).map(role=><label className="block" key={role}>ReJoyce role for {role}<select className="rj-input mt-1 w-full" value={Object.hasOwn(roleMapping,role)?roleMapping[role]:""} onChange={event=>{setRoleMapping(current=>({...current,[role]:event.target.value}));setPreview([])}}><option value="">Do not import this role</option>{importRoles.map(value=><option key={value} value={value}>{value}</option>)}</select></label>)}</div>}
       </>}
-      <button className="rj-button rj-button-secondary" disabled={!allowed} onClick={() => void inspect()}>Preview import</button>
+      <button className="rj-button rj-button-secondary" disabled={!allowed || !importBranchVerified} onClick={() => void inspect()}>Preview import</button>
     </fieldset>}
     {preview.length > 0 && <section className="rj-card space-y-4 p-5"><h2 className="rj-heading-3">3. Review and confirm</h2>
       <p aria-live="polite">{chosen.length} selected of {ready.length} ready; {preview.filter(row => row.disposition === "needs-fix").length} need fixes; {preview.filter(row => row.disposition === "skipped").length} skipped; {preview.filter(row => row.disposition === "completed").length} completed; {preview.filter(row => row.disposition === "attention").length} need attention.</p>
@@ -295,7 +307,7 @@ export default function PeopleImportPage() {
         }} /></label>}</td>
         <td className="p-2">{row.row}</td>{fields.map(field => <td className="p-2" key={field}>{row.values[field]}</td>)}<td className="p-2">{row.status}</td></tr>)}</tbody></table></div>
       <p className="text-sm">{kind === "staff" ? t("Select the staff you want to invite, then confirm to request account setup invitations. Delivery is unverified. A failure or email limit pauses the batch; review uncertain rows in People before using the individual invitation screen to retry.") : t("Confirming creates the selected rows in the selected branch. Invalid and existing rows are excluded. Care-team assignments can be added afterward.")}</p>
-      <div className="flex flex-wrap gap-3"><SubscriptionWriteControls><button className="rj-button rj-button-primary" disabled={!allowed || busy || !chosen.length || Boolean(selectionWarning)} onClick={() => void commit()}>{busy ? "Working…" : kind === "staff" ? `Request ${chosen.length} invitation(s)` : `Import ${chosen.length} ${terms.client_plural.toLowerCase()}`}</button></SubscriptionWriteControls><button className="rj-button rj-button-secondary" disabled={busy} onClick={() => download("rejoyce-import-report.csv", csvReport(preview.map(row => ({ row: row.row, status: row.disposition === "ready" && !selected.has(row.row) ? "Not selected" : row.status }))))}>Download row report</button></div>
+      <div className="flex flex-wrap gap-3"><SubscriptionWriteControls><button className="rj-button rj-button-primary" disabled={!allowed || !importBranchVerified || (kind==="clients"&&verifiedPreviewBranch!==branches.listKey) || busy || !chosen.length || Boolean(selectionWarning)} onClick={() => void commit()}>{busy ? "Working…" : kind === "staff" ? `Request ${chosen.length} invitation(s)` : `Import ${chosen.length} ${terms.client_plural.toLowerCase()}`}</button></SubscriptionWriteControls><button className="rj-button rj-button-secondary" disabled={busy} onClick={() => download("rejoyce-import-report.csv", csvReport(preview.map(row => ({ row: row.row, status: row.disposition === "ready" && !selected.has(row.row) ? "Not selected" : row.status }))))}>Download row report</button></div>
     </section>}
     </>}
   </div>

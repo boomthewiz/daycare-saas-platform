@@ -42,7 +42,9 @@ jobs:
       - run: npx eslint components/TeacherMyDay.tsx "app/(dashboard)/dashboard/page.tsx" lib/my-day.ts tests/teacher-my-day.test.cjs tests/teacher-my-day.browser.cjs
       - run: npx eslint components/AttendanceActivation.tsx tests/attendance-context.browser.cjs components/TaskAssignmentAccessReview.tsx lib/task-assignment-access.ts tests/task-assignment-access.test.cjs tests/task-assignment-access.browser.cjs tests/demo-teacher-handoff.test.cjs
       - run: npx eslint lib/verified-snapshot.ts tests/verified-snapshot.test.cjs
+      - run: npx eslint lib/branch-snapshot.ts components/BranchProvider.tsx components/BranchSelector.tsx components/ClientBranches.tsx components/ClientCareTeam.tsx tests/branch-snapshot.test.cjs tests/people-import.browser.cjs
       - run: npx eslint components/useWorkspaceMotion.ts components/WorkspaceDeepFocus.tsx components/BranchSelector.tsx components/ProfileDisclosure.tsx components/ProductTours.tsx
+      - run: npx eslint components/SessionGuard.tsx tests/session-heartbeat.test.cjs components/Header.tsx
       - run: npx next build --webpack
       - run: npx playwright install --with-deps chromium
       - name: Synthetic production-mode browser flow
@@ -52,17 +54,18 @@ jobs:
           node tests/public-search.http.cjs
           node tests/handoff-checklist.browser.cjs
           node tests/workspace-help.browser.cjs
+          # Includes held/denied branch directory and operational report/export guards on real synthetic PostgreSQL.
+          npm run test:browser
+          node tests/people-import.browser.cjs
+          node --require ./tests/setup.cjs tests/classes-group-activities.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff-report.browser.cjs
           node --require ./tests/setup.cjs tests/task-workflow.browser.cjs
           node --require ./tests/setup.cjs tests/task-assignment-access.browser.cjs
           node --require ./tests/setup.cjs tests/teacher-my-day.browser.cjs
           node --require ./tests/setup.cjs tests/coverage-observation.browser.cjs
-          npm run test:browser
           node tests/session-heartbeat.browser.cjs
-          node tests/people-import.browser.cjs
           node tests/form-fields.browser.cjs
-          node --require ./tests/setup.cjs tests/classes-group-activities.browser.cjs
           node --require ./tests/setup.cjs tests/launch-foundation.browser.cjs
           node --require ./tests/setup.cjs tests/clinical-access.browser.cjs
           node --require ./tests/setup.cjs tests/billing-recovery.browser.cjs
