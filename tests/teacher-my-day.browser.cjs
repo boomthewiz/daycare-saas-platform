@@ -11,13 +11,14 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
  let pending=Promise.resolve(),failRoster=false
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
- const task=randomUUID(),hiddenTask=randomUUID(),activity=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
+ const task=randomUUID(),hiddenTask=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
+ let activity
  try{
   await db.exec('RESET ROLE')
   for(const migration of migrations)await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',migration),'utf8').replace(/\r\n/g,'\n'))
   await actor(db)
-  const cls=async(name,branch,staff)=>(await db.query('SELECT public.save_activity_class(NULL,NULL,$1,$2,$3,$4,true) v',[name,branch,[],staff])).rows[0].v.id
-  const room=await cls('Sunshine Classroom',ids.north,[ids.staff])
+  const cls=async(name,branch,staff,children=[]) => (await db.query('SELECT public.save_activity_class(NULL,NULL,$1,$2,$3,$4,true) v',[name,branch,children,staff])).rows[0].v.id
+  const room=await cls('Sunshine Classroom',ids.north,[ids.staff],[ids.client])
   await cls('Moonlight Classroom',ids.south,[ids.staff])
   await cls('Private other classroom',ids.south,[])
   await db.exec('RESET ROLE')
@@ -30,10 +31,13 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await db.query("INSERT INTO public.tasks(id,organization_id,title,teacher_id,completed,generated_date) VALUES($1,$3,'Check art supplies',$4,false,$5),($2,$3,'Private manager task',$6,false,$5)",[task,hiddenTask,ids.org,ids.staff,date,ids.owner])
   await db.query("INSERT INTO public.user_permissions(user_id,organization_id,can_view_attendance) VALUES($1,$2,true)",[ids.staff,ids.org])
   await db.query('INSERT INTO rejoyce_security.attendance_scopes VALUES($1,$2,$3)',[ids.org,ids.staff,ids.north])
-  // Fixture prepares one genuine stored assigned group activity. Its saved
-  // schedule day is UTC, while the personal task day is Chicago.
-  await db.query("INSERT INTO rejoyce_security.group_activities(id,organization_id,class_id,branch_id,class_name,title,session_type,scheduled_start,scheduled_end,created_by) VALUES($1,$2,$3,$4,'Sunshine Classroom','Garden walk','direct_therapy',$5,$6,$7)",[activity,ids.org,room,ids.north,scheduleDate+'T13:00:00Z',scheduleDate+'T14:00:00Z',ids.owner])
-  await db.query("INSERT INTO rejoyce_security.group_activity_staff(organization_id,activity_id,user_id,name_snapshot) VALUES($1,$2,$3,'Synthetic staff')",[ids.org,activity,ids.staff])
+  // Create the genuine assigned group activity through its guarded public
+  // RPC so the roster and schedule constraints validate atomically. Choose
+  // a UTC hour separate from the fixture's existing clinical session.
+  await actor(db)
+  const hour=new Date().getUTCHours()<12?18:3
+  const slot=h=>scheduleDate+'T'+String(h).padStart(2,'0')+':00:00Z'
+  activity=(await db.query('SELECT public.create_group_activity($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) v',[room,1,'Garden walk',[ids.client],[ids.staff],slot(hour),slot(hour+1),'direct_therapy','Garden',randomUUID()])).rows[0].v.session_id
   async function open(userId,device,width){
    const identity={id:userId,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{}}
    const token=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:userId,session_id:device,exp:Math.floor(Date.now()/1000)+36000})).toString('base64url')+'.synthetic'
