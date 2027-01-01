@@ -289,7 +289,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       {context.view&&<>
         <form className="rj-card grid gap-3 p-5 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();void read()}}>
           <h2 {...deepFocusTarget("attendance-filters")} className="rj-heading-2 sm:col-span-2">Find attendance visits</h2>
-          <label>Attendance branch<select data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>chooseBranch(event.target.value)}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
+          <label>Attendance branch<select aria-label="Attendance branch" data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>chooseBranch(event.target.value)}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
           <label>Name search<input type="search" maxLength={100} className="rj-input" value={search} onChange={event=>change(()=>setSearch(event.target.value))}/></label>
           <label>From local date<input type="date" required className="rj-input" value={from} onChange={event=>change(()=>setFrom(event.target.value))}/></label><label>Through local date<input type="date" required className="rj-input" value={to} onChange={event=>change(()=>setTo(event.target.value))}/></label>
           <div className="flex flex-wrap items-center">
