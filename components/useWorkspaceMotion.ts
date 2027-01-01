@@ -16,10 +16,9 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
   const previousPath = useRef(pathname)
   const [pending, setPending] = useState<{ from: string; to: string } | null>(null)
 
-  const begin = useCallback((shell: HTMLElement, from: string, to: string, sidebarPending: boolean) => {
+  const begin = useCallback((shell: HTMLElement, to: string, onStop?: () => void) => {
     transition.current?.stop()
     const root = document.documentElement
-    if (sidebarPending) setPending({ from, to })
     root.dataset.workspaceTransition = ""
     let disconnect = () => {}
     let timer = 0
@@ -30,7 +29,7 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
       transition.current = null
       delete root.dataset.workspaceTransition
       delete shell.dataset.workspaceEnter
-      if (sidebarPending) setPending(null)
+      onStop?.()
     }
     transition.current = { to, stop }
     // Animate only the committed destination, after its existing readiness
@@ -84,7 +83,7 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
     const shell = document.querySelector<HTMLElement>("[data-workspace-content]")
     if (!access || !shell || window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       shell.closest("[inert], [hidden], [aria-hidden=true]")) return
-    begin(shell, from, pathname, false)
+    begin(shell, pathname)
   }, [pathname, access, begin])
 
   function navigate(href: string, event: { preventDefault: () => void }) {
@@ -97,7 +96,8 @@ export default function useWorkspaceMotion(separateWorkspace: boolean) {
       document.querySelector("dialog[open]") ||
       !workspaceContentReady(shell, pathname)) return
     event.preventDefault()
-    begin(shell, pathname, href, true)
+    setPending({ from: pathname, to: href })
+    begin(shell, href, () => setPending(null))
     router.push(href)
   }
   return { navigate, pending }
