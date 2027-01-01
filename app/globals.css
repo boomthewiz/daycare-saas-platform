@@ -60,6 +60,8 @@ textarea:focus-visible {
 [data-workspace-content] { isolation: isolate; min-inline-size: 0; }
 /* Let intrinsic form/table containers shrink, without hiding overflowing data. */
 .rj-portal :where(fieldset, section, article, form, details) { min-inline-size: 0; }
+.rj-portal :where(form, fieldset) > :where(label, div) { min-inline-size: 0; }
+.rj-portal :where(input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; }
 [data-workspace-content] > :where(div, section, article, form) { min-inline-size: 0; }
 [data-workspace-content] :where(img, video) { max-inline-size: 100%; height: auto; }
 [data-workspace-content] :where(.overflow-x-auto) { max-inline-size: 100%; overscroll-behavior-inline: contain; }

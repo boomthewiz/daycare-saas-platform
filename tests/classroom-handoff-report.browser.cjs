@@ -130,7 +130,12 @@ const rpcArgs={classroom_handoff_report:['p_org','p_user','p_from','p_to','p_bra
   await owner.emulateMedia({reducedMotion:'reduce'})
   for(const width of [320,390,1280]){
    await owner.setViewportSize({width,height:850})
-   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'report fits '+width)
+   const fit=await owner.evaluate(()=>{
+    const width=innerWidth,scroll=document.documentElement.scrollWidth
+    return {width,scroll,offenders:scroll>width?[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>width+1&&getComputedStyle(el).display!=='none').slice(0,20).map(el=>({tag:el.tagName,classes:String(el.className).slice(0,180),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width,scroll:el.scrollWidth})):[]}
+   })
+   if(fit.scroll>fit.width)console.log('report overflow diagnostic',JSON.stringify(fit))
+   assert.equal(fit.scroll>fit.width,false,'report fits '+width)
    if(width<768){const cards=panel.getByRole('list',{name:'Mobile handoff receipt cards'});assert.ok(await cards.isVisible());assert.ok(await cards.getByText('Acknowledged receipt',{exact:true}).isVisible(),'mobile receipt status is visible without horizontal scroll');assert.ok(await cards.getByText('Acknowledged',{exact:true}).isVisible());assert.ok(await cards.getByText('Published',{exact:true}).first().isVisible())} 
   }
   await panel.getByRole('button',{name:'Run handoff report'}).focus();await owner.keyboard.press('Tab');assert.equal(await panel.getByRole('button',{name:'Export this page as CSV'}).evaluate(el=>document.activeElement===el),true,'export is keyboard reachable')
