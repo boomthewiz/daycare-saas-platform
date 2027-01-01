@@ -77,10 +77,10 @@ function RecordingAccessControl({organizationId,userId,taskId,assigneeId}:Props)
  const current=result?.organizationId===organizationId&&result.userId===userId&&result.taskId===taskId&&result.assigneeId===assigneeId&&result.action===action?result:null
  const verified=!pending && !failed && current?.classId===classId && classId ? current : null
  const warning=verified && (!verified.recordingAllowed || !verified.classroomAssigned || !verified.reportingReady)
- return <fieldset className="rj-card space-y-2 p-3">
+ return <fieldset className="rj-card min-w-0 max-w-full space-y-2 p-3">
    <legend className="font-semibold">Recording access check <ContextTooltip label="About recording access checks">Optional. Checks current permissions for your chosen classroom, not a linked care record.</ContextTooltip></legend>
    <label className="block text-sm">Work requires
-    <select className="rj-input" value={action} onChange={event=>{
+    <select className="rj-input min-w-0 max-w-full" value={action} onChange={event=>{
      const next=event.target.value
      setAction(next==="attendance"||next==="meals"?next:"")
      setClassId("");setResult(null);setFailed(false);setPending(!!next)
@@ -88,7 +88,7 @@ function RecordingAccessControl({organizationId,userId,taskId,assigneeId}:Props)
    </label>
    {action&&<>
     <label className="block text-sm">Classroom to review
-     <select className="rj-input" value={classId} onChange={event=>{
+     <select className="rj-input min-w-0 max-w-full" value={classId} onChange={event=>{
       setClassId(event.target.value);setPending(true);setFailed(false)
      }}><option value="">Choose classroom</option>
       {classId&&!current?.classes.some(c=>c.id===classId)&&<option value={classId}>Previously selected classroom</option>}

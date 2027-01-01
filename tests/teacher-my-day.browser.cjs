@@ -25,8 +25,8 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,'admin@example.invalid','Limited admin','admin','active','synthetic',false)",[adminId,ids.org])
   await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[adminDevice,adminId])
   await db.query("INSERT INTO public.device_sessions(session_id,user_id,full_auth_at,last_pin_at,unlocked_until) VALUES($1,$2,now(),now(),now()+interval '1 day')",[adminDevice,adminId])
-  const date=(await db.query("SELECT (now() AT TIME ZONE 'America/Chicago')::date::text day")).rows[0].day
-  const scheduleDate=(await db.query("SELECT (now() AT TIME ZONE 'UTC')::date::text day")).rows[0].day
+  const date=(await db.query("SELECT (now() AT TIME ZONE 'America/Chicago')::date::text AS local_day")).rows[0].local_day
+  const scheduleDate=(await db.query("SELECT (now() AT TIME ZONE 'UTC')::date::text AS local_day")).rows[0].local_day
   await db.query("INSERT INTO public.tasks(id,organization_id,title,teacher_id,completed,generated_date) VALUES($1,$3,'Check art supplies',$4,false,$5),($2,$3,'Private manager task',$6,false,$5)",[task,hiddenTask,ids.org,ids.staff,date,ids.owner])
   await db.query("INSERT INTO public.user_permissions(user_id,organization_id,can_view_attendance) VALUES($1,$2,true)",[ids.staff,ids.org])
   await db.query('INSERT INTO rejoyce_security.attendance_scopes VALUES($1,$2,$3)',[ids.org,ids.staff,ids.north])
