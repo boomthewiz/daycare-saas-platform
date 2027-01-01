@@ -139,7 +139,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
         !chosen.resolved && !chosen.explicit && implicitSingle ? next.branches[0].id : ""
       selection.current = { ...chosen, id:nextBranch, resolved:true }
       setBranch(nextBranch)
-      if ((!previous || scopeChanged) && nextBranch && next.view) autoLoadPending.current = true
+      if (!previous || scopeChanged) autoLoadPending.current = Boolean(nextBranch && next.view)
       if (next.timezone) {
         const parts = new Intl.DateTimeFormat("en-CA",{timeZone:next.timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date())
         const today = ["year","month","day"].map(type=>parts.find(part=>part.type===type)?.value).join("-")
@@ -187,7 +187,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
     }
   },[clearContext,loadContext])
   const read=async(exportPage=false,nextPage=page,background=false)=>{
-    if(!context || verifiedContext.current !== context || !deviceAvailable.current || !validFilters(context,branch,from,to))return
+    if(!context || !verifiedContext.current || attendanceScope(verifiedContext.current)!==attendanceScope(context) || !deviceAvailable.current || !validFilters(context,branch,from,to))return
     if (!background) autoLoadPending.current = false
     const request=background ? generation.current : ++generation.current
     const refresh=background ? ++backgroundRead.current : null
