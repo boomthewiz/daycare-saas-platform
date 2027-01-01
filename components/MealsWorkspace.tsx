@@ -42,6 +42,12 @@ function sameVerified<T>(previous: T | null, current: T): T {
   return JSON.stringify(previous) === JSON.stringify(current) && previous !== null ? previous : current
 }
 
+function requiresMealReread(error: unknown) {
+  // A failed/ambiguous response may still have committed. Only a definitive
+  // input validation rejection is known not to have applied a write.
+  return !error || typeof error !== "object" || (error as { code?: string }).code !== "22023"
+}
+
 function mealAccessDenied(error: unknown) {
   if (!error || typeof error !== "object") return false
   const value = error as { code?: string; status?: number }
@@ -151,19 +157,23 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<{ page: number; data: MealDay } | null>(null)
   const [error, setError] = useState("")
+  const [verifiedRevision, setVerifiedRevision] = useState(0)
+  const [dayChecking, setDayChecking] = useState(true)
   const [recordId, setRecordId] = useState("")
   const [start, setStart] = useState<{ plan?: MealPlan } | null>(null)
   const { organizationId, userId } = scope
 
   useEffect(() => {
     let live = true
+    setDayChecking(true)
     void scopedRequest<MealDay>({ organizationId, userId }, "meal_workspace", {
       p_class: classId, p_day: day, p_page: page,
     }).then(data => {
       if (!live) return
       if (data.classId !== classId || data.day !== day) throw new Error("Meal day changed. Retry before recording.")
-      setResult(previous => previous?.page === page && sameVerified(previous.data, data) === previous.data ? previous : { page, data }); setError("")
+      setResult(previous => previous?.page === page && sameVerified(previous.data, data) === previous.data ? previous : { page, data }); setVerifiedRevision(n => n + 1); setError("")
     }).catch(error => { if (live) { setResult(null); setError(message(error)) } })
+      .finally(() => { if (live) setDayChecking(false) })
     return () => { live = false }
   }, [organizationId, userId, classId, day, page, reload])
 
@@ -186,13 +196,14 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
     if (state === "unknown") return "Serving recorded · outcome detail unavailable"
     return state === "cancelled" ? "Cancelled" : plan.current_review ? "Reviewed" : "Serving recorded"
   }
-  const open = (id: string) => { setRecordId(id); setStart(null); setReload(n => n + 1) }
+  const refreshDay = () => { setDayChecking(true); setReload(n => n + 1) }
+  const open = (id: string) => { setRecordId(id); setStart(null); refreshDay() }
 
   return <>
     <section className="rj-card space-y-3 p-4 sm:p-5" aria-label="Meal services">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 {...deepFocusTarget("meal-services")} className="rj-heading-2">Meal services</h2>
-        {canStart && <button className={primary} onClick={() => { setStart({}); setRecordId("") }}>Start meal attendance</button>}
+        {canStart && <button className={primary} disabled={dayChecking} onClick={() => { setStart({}); setRecordId("") }}>Start meal attendance</button>}
       </div>
       {requestedMeal && page === initialPage && !data.plans.some(plan => mealFocusToken(plan.id) === requestedMeal) &&
         <p {...deepFocusTarget(requestedMeal)} role="status">The linked service is not on this page. You can review the services below.</p>}
@@ -209,9 +220,9 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
         {displayedPlans.map(plan => <li key={plan.id} {...(mealFocusToken(plan.id) ? deepFocusTarget(mealFocusToken(plan.id)!) : {})} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
           <div className="min-w-0 break-words"><p className="font-semibold">{plan.title}</p>
             <p className="text-sm text-[var(--rj-text-secondary)]">{stateLabel(plan)}</p></div>
-          {plan.meal_id && (data.canReview || data.canRecord) ? <button className={button}
+          {plan.meal_id && (data.canReview || data.canRecord) ? <button className={button} disabled={dayChecking}
             onClick={() => { setRecordId(plan.meal_id!); setStart(null) }}>Open {plan.title}</button> :
-            !plan.cancelled_at && canStart && !plan.meal_id && <button className={button}
+            !plan.cancelled_at && canStart && !plan.meal_id && <button className={button} disabled={dayChecking}
               onClick={() => { setRecordId(""); setStart({ plan }) }}>Record {plan.title}</button>}
         </li>)}
       </ul>
@@ -224,14 +235,14 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
     {start && canStart && !unavailablePlan && <>
       {activePlan && start.plan?.version !== activePlan.version && <p role="status">Meal plan changed. Review the current plan and confirm the roster again.</p>}
       <StartMeal key={activePlan ? `${activePlan.id}:${activePlan.version}` : "new"} data={data} timezone={activePlan?.timezone ?? timezone}
-        plan={activePlan} onOpen={open} onCancel={() => setStart(null)} onRefresh={() => setReload(n => n + 1)} />
+        plan={activePlan} verifiedRevision={verifiedRevision} checking={dayChecking} onOpen={open} onCancel={() => setStart(null)} onRefresh={refreshDay} />
     </>}
-    {recordId && <RecordMeal key={recordId} scope={scope} id={recordId} refreshDay={() => setReload(n => n + 1)} />}
+    {recordId && <RecordMeal key={recordId} scope={scope} id={recordId} refreshDay={refreshDay} />}
   </>
 }
 
-function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
-  data: MealDay; timezone: string; plan?: MealPlan; onOpen: (id: string) => void; onCancel: () => void; onRefresh: () => void
+function StartMeal({ data, timezone, plan, verifiedRevision, checking, onOpen, onCancel, onRefresh }: {
+  data: MealDay; timezone: string; plan?: MealPlan; verifiedRevision: number; checking: boolean; onOpen: (id: string) => void; onCancel: () => void; onRefresh: () => void
 }) {
   const validSlots = (Object.keys(mealSlots) as MealSlot[]).filter(slot => !plan ||
     (slot.endsWith("_snack") ? "snack" : slot === "supper" ? "dinner" : slot) === plan.kind)
@@ -246,6 +257,8 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
   const [error, setError] = useState("")
   const [confirmed, setConfirmed] = useState("")
   const [denied, setDenied] = useState(false)
+  const [blockedAt, setBlockedAt] = useState<number | null>(null)
+  const frozen = busy || denied || checking || (blockedAt !== null && verifiedRevision <= blockedAt)
   const rosterKey = JSON.stringify([data.classVersion, data.currentRoster.map(child => child.id)])
   const operation = useRef<{ key: string; id: string } | null>(null)
   const instants = time ? civilCandidates(`${data.day}T${time}`, timezone) : []
@@ -253,7 +266,7 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
   async function submit(event: FormEvent) {
     event.preventDefault()
     const instant = instants.length === 1 ? instants[0] : instants.find(value => value === occurrence)
-    if (!instant || !slot || confirmed !== rosterKey || busy || denied) return
+    if (!instant || !slot || confirmed !== rosterKey || frozen) return
     const payload = {
       p_class: data.classId, p_day: data.day, p_slot: slot, p_served: instant, p_food: food.trim(),
       p_class_version: data.classVersion, p_roster: data.currentRoster.map(child => child.id),
@@ -265,47 +278,50 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
     setError("")
     try {
       const record = await mealRequest<{ id: string }>("start_meal_service", { ...payload, p_operation: operation.current.id })
+      if (!record?.id) throw new Error("Meal service could not be confirmed.")
       onOpen(record.id)
     } catch (error) {
       setError(message(error))
-      if (mealAccessDenied(error)) { setDenied(true); onRefresh() }
+      if (mealAccessDenied(error)) setDenied(true)
+      if (requiresMealReread(error)) { setBlockedAt(verifiedRevision); onRefresh() }
     }
     finally { setBusy(false) }
   }
 
+  if (denied) return <div role="alert" className="rj-card p-4">{error} <button type="button" className={button} onClick={onCancel}>Close</button></div>
   return <form onSubmit={submit} className="rj-card space-y-4 p-4 sm:p-5">
     <h2 className="rj-heading-2">Start a meal service</h2>
     <div className="grid gap-4 sm:grid-cols-2">
-      <label>Meal type<select className="rj-input" required value={slot} disabled={busy}
+      <label>Meal type<select className="rj-input" required value={slot} disabled={frozen}
         onChange={event => setSlot(event.currentTarget.value as MealSlot)}>
         <option value="">Choose a meal</option>
         {validSlots.map(value => <option key={value} value={value}>{mealSlots[value]}</option>)}
       </select></label>
       <label>Actual serving time ({timezone})
-        <input className="rj-input" type="time" required value={time} disabled={busy}
+        <input className="rj-input" type="time" required value={time} disabled={frozen}
           onChange={event => { setTime(event.currentTarget.value); setOccurrence("") }} />
       </label>
     </div>
     {time && !instants.length && <p role="alert">This local time does not exist. Choose another time.</p>}
     {instants.length > 1 && <label>Choose the correct occurrence
-      <select className="rj-input" required value={occurrence} onChange={event => setOccurrence(event.currentTarget.value)}>
+      <select className="rj-input" required value={occurrence} disabled={frozen} onChange={event => setOccurrence(event.currentTarget.value)}>
         <option value="">Choose an occurrence</option>
         {instants.map(value => <option key={value} value={value}>{zonedLabel(value, timezone)} · {value}</option>)}
       </select>
     </label>}
     <label className="block">Food offered
-      <textarea className="rj-input" rows={2} required maxLength={2000} value={food} disabled={busy}
+      <textarea className="rj-input" rows={2} required maxLength={2000} value={food} disabled={frozen}
         onChange={event => setFood(event.currentTarget.value)} />
     </label>
     <details><summary className="min-h-11 cursor-pointer">See roster ({data.currentRoster.length} children)</summary>
       <ul className="list-disc space-y-1 pl-5">{data.currentRoster.map(child => <li key={child.id}>{child.name}{child.active ? "" : " (inactive)"}</li>)}</ul>
     </details>
     <label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-teal-700"
-      checked={confirmed === rosterKey} disabled={busy}
+      checked={confirmed === rosterKey} disabled={frozen}
       onChange={event => setConfirmed(event.currentTarget.checked ? rosterKey : "")} /> I checked the class roster for this serving.</label>
     {error && <div role="alert">{error} <button type="button" className={button} onClick={onRefresh}>Refresh roster and plans</button></div>}
     <div className="flex flex-wrap gap-2">
-      <button className={primary} disabled={busy || denied || confirmed !== rosterKey || !food.trim() || !instants.length}>Save and take attendance</button>
+      <button className={primary} disabled={frozen || confirmed !== rosterKey || !food.trim() || !instants.length}>Save and take attendance</button>
       <button type="button" className={button} disabled={busy} onClick={onCancel}>Cancel</button>
     </div>
   </form>
@@ -361,11 +377,12 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
         // A confirmed mutation must never leave its old writable version on
         // screen if the authoritative reread fails. Explicit denial also
         // invalidates the last snapshot; retry reads before further writes.
-        if (wrote || mealAccessDenied(error) || (error as { code?: string } | null)?.code === "40001") {
+        if (wrote || requiresMealReread(error)) {
           verifiedRecord.current = null; setRecord(null)
         }
-        setError(wrote ? "Meal change was accepted, but the updated record could not be verified. Retry the record before recording again." : message(error))
-        if (wrote) refreshDay()
+        setError(wrote ? "Meal change was accepted, but the updated record could not be verified. Retry the record before recording again." :
+          requiresMealReread(error) ? `${message(error)} Retry the record before recording again.` : message(error))
+        if (wrote || requiresMealReread(error)) refreshDay()
       }
       return false
     } finally {

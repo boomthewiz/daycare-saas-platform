@@ -28,7 +28,7 @@ function mount(file,name,props){
   '@/components/ContextHelp':{ContextTooltip:'tooltip'},
   '@/components/ScheduleTimeReview':{default:'schedule-time-review',__esModule:true},
   '@/components/SessionTags':{default:'session-tags',__esModule:true},
-  '@/lib/scheduling-timezone':{zonedCivil:value=>value.slice(0,19),zonedLabel:value=>value,resolveCivil:value=>value,civilCandidates:()=>[]},
+  '@/lib/scheduling-timezone':{zonedCivil:value=>value.slice(0,19),zonedLabel:value=>value,resolveCivil:value=>value,civilCandidates:value=>[value+'Z']},
   '@/lib/deep-focus':{deepFocusTarget:()=>({}),mealFocusToken:()=>null,parseTaskDate:()=>'',taskFocusToken:()=>null,workspacePage:()=>0},
   '@/lib/use-queue-motion':{useQueueMotion:()=>({current:null})},
   '@/lib/work-queues':{mealPlanState:()=> 'planned',mealPlanNeedsAttention:()=>false,outcomeNeedsAttention:value=>!value},
@@ -60,7 +60,7 @@ function inputValue(node,value){return find(node,n=>n.type==='input'&&n.props.va
 function component(node,name){return find(node,n=>typeof n.type==='function'&&n.type.name===name)}
 
 test('activity token renewal keeps exact verified snapshot and draft; changed versions block stale writes; lock and denial clear',async()=>{
- const h=mount('components/ActivityWorkspace.tsx','default',{sessionId:activity.id,editing:true})
+ const h=mount('components/ActivityWorkspace.tsx','ActivityControl',{sessionId:activity.id,editing:true,caps,scheduleClock:clock,scope:'verified-fingerprint'})
  await h.answer('activity_schedule',activity)
  let tree=h.render()
  inputValue(tree,'Saved classroom').props.onChange({target:{value:'Draft classroom'}})
@@ -133,5 +133,63 @@ test('same-day meal refresh retains unchanged snapshot and draft; a new plan ver
  await h.answer('meal_workspace',null,{code:'42501',message:'Denied'})
  assert.equal(component(h.render(),'StartMeal'),undefined)
  assert.ok(find(h.render(),n=>n.props?.role==='alert'))
+ h.cleanup()
+})
+
+test('explicit activity authority change clears immediately and the parent remounts on changed grants or timezone',async()=>{
+ const outer=mount('components/ActivityWorkspace.tsx','default',{sessionId:activity.id,editing:true})
+ const first=outer.render()
+ outer.event('rejoyce:capabilities-changed')
+ const explicit=outer.render();assert.notEqual(explicit.key,first.key)
+ caps.canWrite=false
+ const changed=outer.render();assert.notEqual(changed.key,explicit.key)
+ caps.canWrite=true
+ clock.valid=false
+ const invalid=outer.render();assert.equal(invalid.props.scope,'');assert.notEqual(invalid.key,changed.key)
+ clock.valid=true;outer.cleanup()
+ const h=mount('components/ActivityWorkspace.tsx','ActivityControl',{sessionId:activity.id,editing:true,caps,scheduleClock:clock,scope:'verified-fingerprint'})
+ await h.answer('activity_schedule',activity)
+ h.auth('TOKEN_REFRESHED','user')
+ h.event('rejoyce:capabilities-changed')
+ assert.equal(button(h.render(),'Save activity schedule'),undefined)
+ await h.answer('activity_schedule',activity)
+ assert.equal(button(h.render(),'Save activity schedule'),undefined,'old in-flight response ignored after explicit authority event')
+ h.cleanup()
+})
+
+test('ambiguous meal write response forces an authoritative record reread before any retry',async()=>{
+ let revisions=0
+ const h=mount('components/MealsWorkspace.tsx','RecordMeal',{scope,id:'meal',refreshDay:()=>revisions++})
+ await h.answer('meal_record',initialRecord)
+ const mark=component(h.render(),'Participant').props.mark
+ const saving=mark(child,'participated','')
+ await h.answer('meal_command',null,{code:'',message:'Failed to fetch'})
+ assert.equal(await saving,false)
+ assert.ok(button(h.render(),'Retry record'));assert.equal(revisions,1)
+ assert.equal(await mark(child,'participated',''),false)
+ assert.equal(h.pending.length,0)
+ h.cleanup()
+})
+
+test('ambiguous start meal refuses another write until the day is reread, then retries the same operation',async()=>{
+ let rereads=0,opened=''
+ const props={data:initialDay,timezone:'UTC',plan:initialPlan,verifiedRevision:1,checking:false,onOpen:id=>{opened=id},onCancel(){},onRefresh(){rereads++}}
+ const h=mount('components/MealsWorkspace.tsx','StartMeal',props)
+ let tree=h.render()
+ find(tree,n=>n.type==='input'&&n.props.type==='time').props.onChange({currentTarget:{value:'12:00'}})
+ tree=h.render();find(tree,n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({currentTarget:{checked:true}})
+ tree=h.render()
+ assert.equal(button(tree,'Save and take attendance').props.disabled,false)
+ const first=tree.props.onSubmit({preventDefault(){}})
+ const call=await h.answer('start_meal_service',null,{status:503,message:'Service unavailable'})
+ await first
+ assert.equal(rereads,1);tree=h.render();assert.equal(button(tree,'Save and take attendance').props.disabled,true)
+ await tree.props.onSubmit({preventDefault(){}});assert.equal(h.pending.length,0)
+ props.verifiedRevision=2
+ tree=h.render();assert.equal(button(tree,'Save and take attendance').props.disabled,false)
+ const second=tree.props.onSubmit({preventDefault(){}})
+ const retry=await h.answer('start_meal_service',{id:'new-meal'})
+ await second
+ assert.equal(retry.args.p_operation,call.args.p_operation);assert.equal(opened,'new-meal')
  h.cleanup()
 })

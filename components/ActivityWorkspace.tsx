@@ -12,12 +12,37 @@ import { resolveCivil, zonedCivil, zonedLabel } from "@/lib/scheduling-timezone"
 import SessionTags from "@/components/SessionTags"
 
 type Activity = { id: string; child_name: string; provider_name: string | null; updated_at: string; workflow_intent: string; session_type: string; scheduled_start: string; scheduled_end: string; location: string | null; status: string; group_activity?: boolean; class_id?: string; class_name?: string; version?: number; children?: {id:string;name:string}[]; staff?: {id:string;name:string}[] }
-export default function ActivityWorkspace({ sessionId, editing = false }: { sessionId: string; editing?: boolean }) {
-  const scheduleClock=useScheduleClock()
+type ActivityProps = { sessionId: string; editing?: boolean }
+type ActivityCaps = ReturnType<typeof useEffectiveCapabilities>["data"]
+type ActivityClock = ReturnType<typeof useScheduleClock>
+
+export default function ActivityWorkspace(props: ActivityProps) {
+  const { data: caps } = useEffectiveCapabilities()
+  const scheduleClock = useScheduleClock()
+  const [revision, setRevision] = useState(0), [locked, setLocked] = useState(false)
+  const scope = caps && !locked && scheduleClock.valid && scheduleClock.clock
+    ? JSON.stringify([caps.organizationId, caps.userId, caps.owner, caps.sessions, caps.clients, caps.canWrite,
+      scheduleClock.clock.timezone, scheduleClock.clock.version]) : ""
+  useEffect(() => {
+    const invalidate = () => setRevision(value => value + 1)
+    const device = (event: Event) => setLocked((event as CustomEvent<string>).detail !== "unlocked")
+    window.addEventListener("rejoyce:capabilities-changed", invalidate)
+    window.addEventListener("rejoyce:device-state", device)
+    return () => { window.removeEventListener("rejoyce:capabilities-changed", invalidate); window.removeEventListener("rejoyce:device-state", device) }
+  }, [])
+  // Remount only on an explicit authority change, a route identity change, or
+  // a changed grant/timezone fingerprint. This also disposes any open conflict
+  // confirmation and its old pending write. Routine rechecks keep this key.
+  return <ActivityControl key={JSON.stringify([scope, props.sessionId, props.editing, revision])}
+    {...props} caps={caps} scheduleClock={scheduleClock} scope={scope} />
+}
+
+function ActivityControl({ sessionId, editing = false, caps, scheduleClock, scope }: ActivityProps & {
+  caps: ActivityCaps; scheduleClock: ActivityClock; scope: string
+}) {
   const [startOccurrence,setStartOccurrence]=useState("")
   const [endOccurrence,setEndOccurrence]=useState("")
   const conflictReview=useScheduleConflictReview()
-  const { data: caps } = useEffectiveCapabilities()
   const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; sessionId: string; value: Activity } | null>(null)
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
@@ -29,7 +54,6 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
   const [draftStale, setDraftStale] = useState(false)
   const generation = useRef(0), allowed = useRef(true), writing = useRef(false)
   const verified = useRef<Activity | null>(null), staleDraft = useRef(false)
-  const scope = caps ? `${caps.organizationId}:${caps.userId}` : ""
   const userId = caps?.userId
   const activity = activitySnapshot?.scope === scope && activitySnapshot.sessionId === sessionId ? activitySnapshot.value : null
   const clear = useCallback(() => {
@@ -59,7 +83,7 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
       // source change displays the current details but requires explicit review
       // before the draft can be applied to a new schedule version.
       if (editing && previous && changed && !resetDraft) {
-        staleDraft.current = true; setDraftStale(true)
+        staleDraft.current = true; setDraftStale(true); setNotice("")
       } else if (!previous || resetDraft || (!editing && changed)) {
         staleDraft.current = false; setDraftStale(false)
         setStartOccurrence(new Date(value.scheduled_start).toISOString()); setEndOccurrence(new Date(value.scheduled_end).toISOString())
@@ -72,7 +96,7 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
       if (allowed.current && request === generation.current) {
         // Without independently verified access, neither sensitive details nor
         // old versioned saves remain on screen.
-        clear(); setError("Activity unavailable. Unlock your device and retry.")
+        clear(); setNotice(""); setError("Activity unavailable. Unlock your device and retry.")
       }
       return false
     }
@@ -97,12 +121,12 @@ export default function ActivityWorkspace({ sessionId, editing = false }: { sess
     })
     const recheck = () => { if (!document.hidden) void load() }
     window.addEventListener("rejoyce:device-state", device)
-    window.addEventListener("rejoyce:capabilities-changed", recheck)
+    window.addEventListener("rejoyce:capabilities-changed", invalidate)
     window.addEventListener("focus", recheck); document.addEventListener("visibilitychange", recheck)
     return () => {
       live = false; allowed.current = false; generation.current++; verified.current = null; staleDraft.current = false
       subscription.unsubscribe(); window.removeEventListener("rejoyce:device-state", device)
-      window.removeEventListener("rejoyce:capabilities-changed", recheck)
+      window.removeEventListener("rejoyce:capabilities-changed", invalidate)
       window.removeEventListener("focus", recheck); document.removeEventListener("visibilitychange", recheck)
     }
   }, [clear, load, userId])
