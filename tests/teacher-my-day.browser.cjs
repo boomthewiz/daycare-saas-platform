@@ -4,11 +4,11 @@ const {randomUUID}=require('node:crypto')
 const {createClinicalDatabase,ids,actor}=require('./helpers/clinical-access-db.cjs')
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20270101043700_teacher_my_day_classrooms.sql']
-const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],my_day_classrooms:['p_org','p_user'],classroom_handoff_workspace:['p_org','p_user','p_options'],activity_schedule:['p_session'],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page']}
+const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],attendance_context:[],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],my_day_classrooms:['p_org','p_user'],classroom_handoff_workspace:['p_org','p_user','p_options'],activity_schedule:['p_session'],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page']}
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const contexts=[],errors=[],calls=[]
- let pending=Promise.resolve(),failRoster=false
+ let pending=Promise.resolve(),failRoster=false,failAttendance=false
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
  const task=randomUUID(),hiddenTask=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
@@ -59,7 +59,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
       if(url.pathname.includes('/rpc/')){
        if(!Object.hasOwn(rpcArgs,name))throw new Error('Unexpected RPC '+name)
        const body=req.postDataJSON()||{},keys=rpcArgs[name];calls.push({userId,name,body})
-       if(name==='my_day_classrooms'&&failRoster&&userId===ids.staff)throw Object.assign(new Error('Synthetic offline'),{code:'OFFLINE'})
+       if(((name==='my_day_classrooms'&&failRoster)||(name==='attendance_context'&&failAttendance))&&userId===ids.staff)throw Object.assign(new Error('Synthetic offline'),{code:'OFFLINE'})
        return (await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,keys.map(key=>body[key]??null))).rows[0].v
       }
       if(req.method()!=='GET'||!['users','organization_locations','organization_terminology','sessions'].includes(name))throw new Error('Unexpected '+req.method()+' '+url.pathname)
@@ -96,6 +96,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await day.getByRole('link',{name:'Garden walk',exact:true}).waitFor()
   assert.equal(await day.getByText('Private manager task',{exact:true}).count(),0)
   assert.equal(await day.getByText('Private other classroom',{exact:true}).count(),0)
+  await actions.getByRole('link',{name:'Attendance'}).waitFor()
   assert.equal(await actions.getByRole('link',{name:'Attendance'}).count(),1)
   assert.equal(await actions.getByRole('link',{name:'Meals'}).count(),0)
   assert.equal(await day.getByRole('link',{name:'Review meal queue'}).count(),0)
@@ -128,6 +129,14 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await teacher.goto(base+'/dashboard')
   await day.getByText('0 pending on first assigned task page',{exact:true}).waitFor()
   assert.equal(await day.getByRole('link',{name:'Check art supplies'}).count(),0)
+  failAttendance=true
+  await day.getByRole('button',{name:'Refresh My Day'}).click()
+  await day.getByText('Attendance access couldn’t be verified. Refresh My Day.',{exact:true}).waitFor()
+  await actions.getByRole('link',{name:'Attendance'}).waitFor({state:'hidden'})
+  assert.equal(await day.getByRole('link',{name:'Review earlier open visits'}).count(),0)
+  failAttendance=false
+  await day.getByRole('button',{name:'Refresh My Day'}).click()
+  await actions.getByRole('link',{name:'Attendance'}).waitFor()
   failRoster=true
   await day.getByRole('button',{name:'Refresh My Day'}).click()
   await day.getByText('Classroom rosters couldn’t be verified. Refresh My Day.',{exact:true}).waitFor()
@@ -150,7 +159,15 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await teacher.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
   await day.getByText('Sunshine Classroom',{exact:true}).waitFor({state:'hidden'})
   await actions.getByRole('link',{name:'Attendance'}).waitFor({state:'hidden'})
+  await day.getByText('Attendance needs an active branch assignment.',{exact:true}).waitFor()
+  assert.equal(await day.getByRole('link',{name:'Review earlier open visits'}).count(),0)
   await day.getByText('Moonlight Classroom',{exact:true}).waitFor()
+  // Organization-level view permission independently controls global nav.
+  await inspect('UPDATE public.user_permissions SET can_view_attendance=false WHERE user_id=$1',[ids.staff])
+  await teacher.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
+  await teacher.locator('#desktop-navigation a[href="/attendance"]').waitFor({state:'hidden'})
+  await day.getByText('Attendance needs an active branch assignment.',{exact:true}).waitFor({state:'hidden'})
+  await day.getByText('0 pending on first assigned task page',{exact:true}).waitFor()
   await teacher.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
   await day.waitFor({state:'hidden'})
   assert.equal(await teacher.getByText('Moonlight Classroom',{exact:true}).count(),0)

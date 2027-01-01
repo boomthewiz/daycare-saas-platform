@@ -9,7 +9,7 @@ import { useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
 import { supabase } from "@/lib/supabase"
 import { taskFocusToken } from "@/lib/deep-focus"
 import { civilDate } from "@/lib/scheduling-timezone"
-import { myDayRoster, myDayTasks, myDaySchedule, myDayScheduleWindow, myDayReportingDate, type RosterPreview, type TaskPreview, type SchedulePreview } from "@/lib/my-day"
+import { myDayRoster, myDayTasks, myDaySchedule, myDayScheduleWindow, myDayReportingDate, myDayAttendance, type RosterPreview, type TaskPreview, type SchedulePreview } from "@/lib/my-day"
 import type { EffectiveCapabilities } from "@/lib/effective-capabilities"
 import styles from "./TeacherMyDay.module.css"
 
@@ -33,6 +33,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
   const { data: clock } = useSchedulingTimezone()
   const timezone = clock?.organizationId === organizationId && clock.userId === userId ? clock.timezone : null
   const [roster, setRoster] = useState<Read<RosterPreview>>(loading)
+  const [attendanceAccess, setAttendanceAccess] = useState<Read<boolean>>(loading)
   const [tasks, setTasks] = useState<Read<TaskPreview>>(loading)
   const [schedule, setSchedule] = useState<Read<SchedulePreview>>(loading)
   const [revision, setRevision] = useState(0)
@@ -45,7 +46,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
     let live = true, active = true, generation = 0, currentTaskRequest = 0
     const scope = { organizationId, userId }
     const invalidate = () => {
-      generation++; currentTaskRequest++; setRoster(loading); setTasks(loading); setSchedule(loading); setScheduleScope("")
+      generation++; currentTaskRequest++; setRoster(loading); setAttendanceAccess(loading); setTasks(loading); setSchedule(loading); setScheduleScope("")
     }
     const readTasks = () => {
       if (!live || !active || document.hidden) return
@@ -64,6 +65,13 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       if (!live || !active || document.hidden) return
       const request = ++generation
       readTasks()
+      if (attendance) {
+        void Promise.resolve(supabase.rpc("attendance_context")).then(result => {
+          if (!live || !active || request !== generation) return
+          if (result.error) throw result.error
+          setAttendanceAccess({ state: "ready", value: myDayAttendance(result.data, scope) })
+        }).catch(() => { if (live && active && request === generation) setAttendanceAccess(failed) })
+      } else setAttendanceAccess({ state: "ready", value: false })
       void Promise.resolve(supabase.rpc("my_day_classrooms", { p_org: organizationId, p_user: userId })).then(result => {
         if (!live || !active || request !== generation) return
         if (result.error) throw result.error
@@ -118,9 +126,10 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       window.removeEventListener("rejoyce:branches-changed", onScope)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [organizationId, userId, date, reportingTimezone, timezone, clinical, revision])
+  }, [organizationId, userId, date, reportingTimezone, timezone, clinical, attendance, revision])
 
   const roomPreview = roster.state === "ready" ? roster.value : null
+  const showAttendance = attendance && attendanceAccess.state === "ready" && attendanceAccess.value === true
   const taskPreview = date && tasks.state === "ready" ? tasks.value : null
   const schedulePreview = schedule.state === "ready" ? schedule.value : null
   const showSchedule = !!timezone && schedulePreview && (() => {
@@ -133,15 +142,17 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       <div className={styles.heroTop}>
         <div><h1 className={styles.title} id="my-day-title">My Day</h1>
           <p className={styles.welcome}>Welcome back{name ? ", " + name : ""}.</p></div>
-        <button type="button" className="rj-button rj-button-secondary" onClick={() => { setRoster(loading); setTasks(loading); setSchedule(loading); setScheduleScope(""); setRevision(value => value + 1) }}><RefreshCw size={17} aria-hidden="true" /> Refresh My Day</button>
+        <button type="button" className="rj-button rj-button-secondary" onClick={() => { setRoster(loading); setAttendanceAccess(loading); setTasks(loading); setSchedule(loading); setScheduleScope(""); setRevision(value => value + 1) }}><RefreshCw size={17} aria-hidden="true" /> Refresh My Day</button>
       </div>
       {date && <p className={styles.date}><ContextTooltip text={date} label={date + " · reporting timezone"}>{reportingTimezone || "Reporting date"}</ContextTooltip></p>}
       <nav aria-label="My Day quick actions" className={styles.quick}>
         <Link href={taskQueue} className="rj-button rj-button-primary"><ListChecks size={18} aria-hidden="true" /> My tasks</Link>
-        {attendance && <Link href="/attendance" className="rj-button rj-button-secondary"><ClipboardCheck size={18} aria-hidden="true" /> Attendance</Link>}
+        {showAttendance && <Link href="/attendance" className="rj-button rj-button-secondary"><ClipboardCheck size={18} aria-hidden="true" /> Attendance</Link>}
         {meals && <Link href="/meals" className="rj-button rj-button-secondary"><Utensils size={18} aria-hidden="true" /> Meals</Link>}
         {handoffs && <button type="button" className="rj-button rj-button-secondary" onClick={() => window.dispatchEvent(new CustomEvent("rejoyce:open-handoffs"))}><Bell size={18} aria-hidden="true" /> Open handoffs</button>}
       </nav>
+      {attendance && attendanceAccess.state === "ready" && !attendanceAccess.value && <p className={styles.muted} role="status">Attendance needs an active branch assignment.</p>}
+      {attendance && attendanceAccess.state === "failed" && readFailed("Attendance access")}
       {!caps.canWrite && <p role="status" className={styles.muted}>Read-only access. You can review work; saving is unavailable.</p>}
     </header>
     <section className={styles.content} aria-label="My scheduled classrooms and tasks">
@@ -172,7 +183,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
         <Link className="rj-button rj-button-secondary" href="/my-sessions">My scheduled work</Link>
         <Link className="rj-button rj-button-secondary" href="/schedule">Open Calendar</Link>
       </Card>
-      {attendance && <Card title="Attendance follow-up" icon={<ClipboardCheck size={20} aria-hidden="true" />} tip="An open visit is not verified classroom presence.">
+      {showAttendance && <Card title="Attendance follow-up" icon={<ClipboardCheck size={20} aria-hidden="true" />} tip="An open visit is not verified classroom presence.">
         <DeepFocusLink href="/attendance?queue=attention" focus="attendance-filters" className="rj-button rj-button-secondary">Review earlier open visits</DeepFocusLink>
       </Card>}
       {meals && <Card title="Meal follow-up" icon={<Utensils size={20} aria-hidden="true" />} tip="Review planned services and recorded participation.">
