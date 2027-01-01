@@ -173,7 +173,6 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
 
   useEffect(() => {
     let live = true
-    setDayChecking(true)
     void scopedRequest<MealDay>({ organizationId, userId }, "meal_workspace", {
       p_class: classId, p_day: day, p_page: page,
     }).then(data => {
@@ -185,8 +184,9 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
     return () => { live = false }
   }, [organizationId, userId, classId, day, page, reload])
 
+  const refreshDay = () => { setDayChecking(true); setReload(n => n + 1) }
   const data = result?.page === page ? result.data : null
-  if (!data) return error ? <div role="alert">{error} <button className={button} onClick={() => setReload(n => n + 1)}>Retry day</button></div> :
+  if (!data) return error ? <div role="alert">{error} <button className={button} onClick={refreshDay}>Retry day</button></div> :
     <p role="status">Loading meal services…</p>
   const canStart = data.canRecord && data.canWrite && data.classActive
   const activePlan = start?.plan ? data.plans.find(plan => plan.id === start.plan?.id) : undefined
@@ -204,7 +204,6 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
     if (state === "unknown") return "Serving recorded · outcome detail unavailable"
     return state === "cancelled" ? "Cancelled" : plan.current_review ? "Reviewed" : "Serving recorded"
   }
-  const refreshDay = () => { setDayChecking(true); setReload(n => n + 1) }
   const open = (id: string) => { setRecordId(id); setStart(null); refreshDay() }
 
   return <>
@@ -235,8 +234,8 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
         </li>)}
       </ul>
       {(page > 0 || data.hasMore) && <div className="flex gap-2">
-        <button className={button} disabled={!page} onClick={() => setPage(n => n - 1)}>Previous</button>
-        <button className={button} disabled={!data.hasMore} onClick={() => setPage(n => n + 1)}>Next</button>
+        <button className={button} disabled={!page} onClick={() => { setDayChecking(true); setPage(n => n - 1) }}>Previous</button>
+        <button className={button} disabled={!data.hasMore} onClick={() => { setDayChecking(true); setPage(n => n + 1) }}>Next</button>
       </div>}
     </section>
     {start && canStart && unavailablePlan && <div role="status" className="rj-card p-4">This meal plan is no longer available for recording. <button type="button" className={button} onClick={() => setStart(null)}>Close</button></div>}
@@ -381,7 +380,7 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   }, [userId])
   useEffect(() => {
     let live = true
-    reading.current = true; setChecking(true)
+    reading.current = true
     void verifiedMealRecord({ organizationId, userId }, id).then(result => {
       if (live && mounted.current) { const current = sameVerified(verifiedRecord.current, result); verifiedRecord.current = current; setRecord(current); setError("") }
     }).catch(error => { if (live && mounted.current) { verifiedRecord.current = null; setRecord(null); setError(message(error)) } })
