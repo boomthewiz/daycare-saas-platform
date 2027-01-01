@@ -117,9 +117,14 @@ textarea:focus-visible {
 /* Entry-only native top-layer motion: close and scope invalidation must remove
    private content immediately, rather than retaining an animated overlay. */
 @media (prefers-reduced-motion: no-preference) {
-  .rj-portal dialog[open]:not(.rj-calendar-details),
+  .rj-portal dialog[data-workspace-popup][open],
   dialog[data-rj-public-popup][open] {
     animation: rj-native-popup-enter 230ms var(--rj-ease-standard);
+  }
+  /* A centered dialog must not translate while fixed tooltip fallback
+     coordinates are being measured. Its opacity transition stays in place. */
+  .rj-portal dialog[open]:not([data-workspace-popup]):not(.rj-calendar-details) {
+    animation: rj-fade-in var(--rj-duration-normal) var(--rj-ease-standard);
   }
   .rj-portal dialog[open]:not(.rj-calendar-details)::backdrop,
   dialog[data-rj-public-popup][open]::backdrop {
