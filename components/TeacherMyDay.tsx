@@ -7,9 +7,9 @@ import { ContextTooltip } from "@/components/ContextHelp"
 import DeepFocusLink from "@/components/DeepFocusLink"
 import { useSchedulingTimezone } from "@/components/SchedulingTimezoneProvider"
 import { supabase } from "@/lib/supabase"
-import { taskFocusToken, parseTaskDate } from "@/lib/deep-focus"
+import { taskFocusToken } from "@/lib/deep-focus"
 import { civilDate } from "@/lib/scheduling-timezone"
-import { myDayRoster, myDayTasks, myDaySchedule, myDayScheduleWindow, type RosterPreview, type TaskPreview, type SchedulePreview } from "@/lib/my-day"
+import { myDayRoster, myDayTasks, myDaySchedule, myDayScheduleWindow, myDayReportingDate, type RosterPreview, type TaskPreview, type SchedulePreview } from "@/lib/my-day"
 import type { EffectiveCapabilities } from "@/lib/effective-capabilities"
 import styles from "./TeacherMyDay.module.css"
 
@@ -37,7 +37,8 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
   const [schedule, setSchedule] = useState<Read<SchedulePreview>>(loading)
   const [revision, setRevision] = useState(0)
   const [scheduleScope, setScheduleScope] = useState("")
-  const date = parseTaskDate(reportingToday)
+  const [now, setNow] = useState(() => new Date().toISOString())
+  const date = myDayReportingDate(reportingToday, reportingTimezone, now)
   const taskQueue = `/tasks?queue=attention${date ? "&date=" + encodeURIComponent(date) : ""}`
 
   useEffect(() => {
@@ -49,10 +50,12 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
     const readTasks = () => {
       if (!live || !active || document.hidden) return
       const request = ++currentTaskRequest
-      if (!date) { setTasks(failed); return }
+      const instant = new Date().toISOString()
+      setNow(instant)
+      if (!date || myDayReportingDate(date, reportingTimezone, instant) !== date) { setTasks(failed); return }
       void Promise.resolve(supabase.rpc("task_workspace", { p_date: date, p_page: 0 })).then(result => {
         if (!live || !active || request !== currentTaskRequest) return
-        if (result.error) throw result.error
+        if (result.error || myDayReportingDate(date, reportingTimezone, new Date().toISOString()) !== date) throw new Error("Unverified task day")
         const value = myDayTasks(result.data, scope, date)
         setTasks({ state: "ready", value })
       }).catch(() => { if (live && active && request === currentTaskRequest) setTasks(failed) })
@@ -84,7 +87,7 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
         if (!live || !active || request !== generation) return
         if (individual.error || group.error) throw new Error("Unverified schedule")
         setSchedule({ state: "ready", value: myDaySchedule(individual.data, group.data, range, clinical) })
-        setScheduleScope(JSON.stringify([timezone, range.date]))
+        setScheduleScope(JSON.stringify([organizationId, userId, timezone, clinical, range.date]))
       }).catch(() => { if (live && active && request === generation) { setSchedule(failed); setScheduleScope("") } })
     }
     const onDevice = (event: Event) => {
@@ -115,13 +118,13 @@ export default function TeacherMyDay({ caps, name }: { caps: EffectiveCapabiliti
       window.removeEventListener("rejoyce:branches-changed", onScope)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [organizationId, userId, date, timezone, clinical, revision])
+  }, [organizationId, userId, date, reportingTimezone, timezone, clinical, revision])
 
   const roomPreview = roster.state === "ready" ? roster.value : null
-  const taskPreview = tasks.state === "ready" ? tasks.value : null
+  const taskPreview = date && tasks.state === "ready" ? tasks.value : null
   const schedulePreview = schedule.state === "ready" ? schedule.value : null
   const showSchedule = !!timezone && schedulePreview && (() => {
-    try { return scheduleScope === JSON.stringify([timezone, civilDate(new Date().toISOString(), timezone)]) } catch { return false }
+    try { return scheduleScope === JSON.stringify([organizationId, userId, timezone, clinical, civilDate(now, timezone)]) } catch { return false }
   })()
   const formatTime = (instant: string) => new Date(instant).toLocaleTimeString(undefined, { timeZone: timezone || undefined, hour: "numeric", minute: "2-digit", timeZoneName: "short" })
 

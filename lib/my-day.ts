@@ -46,6 +46,13 @@ export function myDayTasks(value: unknown, scope: Scope, date: string): TaskPrev
   return { rows: rows.slice(0, 3), pending: rows.length, hasMore: data.hasMore, unverified }
 }
 
+/** The server's reporting date is the only accepted task date. A midnight
+ * boundary or mismatched device clock suppresses a stale preview until refresh. */
+export function myDayReportingDate(serverDate: string | null, timezone: string | null, now: string) {
+  const date = parseTaskDate(serverDate)
+  if (!date || !timezone) return ""
+  try { return date === civilDate(now, timezone) ? date : "" } catch { return "" }
+}
 export function myDayScheduleWindow(now: string, timezone: string) {
   const date = civilDate(now, timezone)
   return { date, start: dayBoundary(date, timezone), end: dayBoundary(nextCivilDate(date), timezone) }

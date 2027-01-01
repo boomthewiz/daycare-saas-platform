@@ -4,14 +4,14 @@ const {randomUUID}=require('node:crypto')
 const {createClinicalDatabase,ids,actor}=require('./helpers/clinical-access-db.cjs')
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 const migrations=['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql','20261216032000_support_addon_enrollment.sql','20261217224000_owner_addon_catalog.sql','20261227041418_classroom_handoff_mvp.sql','20270101043700_teacher_my_day_classrooms.sql']
-const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],my_day_classrooms:['p_org','p_user'],classroom_handoff_workspace:['p_org','p_user','p_options'],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page']}
+const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],my_day_classrooms:['p_org','p_user'],classroom_handoff_workspace:['p_org','p_user','p_options'],activity_schedule:['p_session'],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page']}
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const contexts=[],errors=[],calls=[]
  let pending=Promise.resolve(),failRoster=false
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
- const task=randomUUID(),hiddenTask=randomUUID(),activity=randomUUID()
+ const task=randomUUID(),hiddenTask=randomUUID(),activity=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
  try{
   await db.exec('RESET ROLE')
   for(const migration of migrations)await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',migration),'utf8').replace(/\r\n/g,'\n'))
@@ -21,6 +21,10 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await cls('Moonlight Classroom',ids.south,[ids.staff])
   await cls('Private other classroom',ids.south,[])
   await db.exec('RESET ROLE')
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[adminId,'admin@example.invalid'])
+  await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,'admin@example.invalid','Limited admin','admin','active','synthetic',false)",[adminId,ids.org])
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[adminDevice,adminId])
+  await db.query("INSERT INTO public.device_sessions(session_id,user_id,full_auth_at,last_pin_at,unlocked_until) VALUES($1,$2,now(),now(),now()+interval '1 day')",[adminDevice,adminId])
   const date=(await db.query("SELECT (now() AT TIME ZONE 'America/Chicago')::date::text day")).rows[0].day
   const scheduleDate=(await db.query("SELECT (now() AT TIME ZONE 'UTC')::date::text day")).rows[0].day
   await db.query("INSERT INTO public.tasks(id,organization_id,title,teacher_id,completed,generated_date) VALUES($1,$3,'Check art supplies',$4,false,$5),($2,$3,'Private manager task',$6,false,$5)",[task,hiddenTask,ids.org,ids.staff,date,ids.owner])
@@ -75,6 +79,10 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await admin.waitForFunction(()=>document.querySelector('[data-workspace-ready="/dashboard"] h1')?.textContent==='Welcome back, Synthetic owner.')
   assert.equal(await admin.locator('[data-my-day]').count(),0)
   assert.equal(calls.filter(call=>call.userId===ids.owner&&call.name==='my_day_classrooms').length,0)
+  const limited=await open(adminId,adminDevice,1280)
+  await limited.waitForFunction(()=>document.querySelector('[data-workspace-ready="/dashboard"] h1')?.textContent==='Welcome back, Limited admin.')
+  assert.equal(await limited.locator('[data-my-day]').count(),0,'admin role retains director home even without manager grants')
+  assert.equal(calls.filter(call=>call.userId===adminId&&call.name==='my_day_classrooms').length,0)
   const teacher=await open(ids.staff,ids.staffDevice,320),day=teacher.locator('[data-my-day]')
   const actions=day.getByRole('navigation',{name:'My Day quick actions'})
   await day.getByRole('heading',{name:'My Day',exact:true}).waitFor()
@@ -87,6 +95,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   assert.equal(await actions.getByRole('link',{name:'Attendance'}).count(),1)
   assert.equal(await actions.getByRole('link',{name:'Meals'}).count(),0)
   assert.equal(await day.getByRole('link',{name:'Review meal queue'}).count(),0)
+  assert.equal(await day.getByRole('link',{name:'Assigned session',exact:true}).count(),0,'clinical schedule remains hidden without current authority')
   assert.ok(calls.some(call=>call.userId===ids.staff&&call.name==='list_group_activities'&&call.body.p_assigned===true&&call.body.p_from.startsWith(scheduleDate)))
   for(const width of [320,390,1280]){
    await teacher.setViewportSize({width,height:850})
@@ -100,8 +109,13 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   assert.equal(await teacher.evaluate(()=>window.__myDayOpenHandoff),true)
   // The combined release wires this event to the existing panel. Its own
   // receipt, acknowledgment and permission tests are separate.
-  const dialog=teacher.getByRole('dialog',{name:'Classroom handoffs'})
-  if(await dialog.isVisible())await dialog.getByRole('button',{name:'Close handoffs'}).click()
+  if(await teacher.locator('dialog[open]').count())await teacher.keyboard.press('Escape')
+  await day.getByRole('link',{name:'Garden walk',exact:true}).click()
+  await teacher.waitForURL('**/activity/'+activity)
+  await teacher.getByRole('heading',{name:'Group activity',exact:true}).waitFor()
+  await teacher.getByRole('heading',{name:'Garden walk',exact:true}).waitFor()
+  assert.equal(await teacher.getByRole('link',{name:'Edit activity schedule'}).count(),0)
+  await teacher.goto(base+'/dashboard')
   await day.getByRole('link',{name:'Check art supplies'}).click()
   await teacher.waitForURL(url=>url.pathname==='/tasks'&&url.searchParams.get('focus')==='task-'+task&&url.searchParams.get('date')===date)
   await teacher.locator('[data-workspace-focus-target="task-'+task+'"]').waitFor()
@@ -117,6 +131,16 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   failRoster=false
   await day.getByRole('button',{name:'Refresh My Day'}).click()
   await day.getByText('Sunshine Classroom',{exact:true}).waitFor()
+  // Explicit temporary synthetic grant must be reflected, then disappear
+  // on the first capability-changing render when it is revoked.
+  await inspect('INSERT INTO rejoyce_security.clinical_modules VALUES($1,true,1) ON CONFLICT(organization_id) DO UPDATE SET enabled=true',[ids.org])
+  await inspect('INSERT INTO rejoyce_security.clinical_program_grants VALUES($1,$2,true,false,1) ON CONFLICT(organization_id,user_id) DO UPDATE SET program_read=true',[ids.org,ids.staff])
+  await teacher.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
+  await day.getByRole('link',{name:'Assigned session',exact:true}).waitFor()
+  await inspect('UPDATE rejoyce_security.clinical_program_grants SET program_read=false WHERE organization_id=$1 AND user_id=$2',[ids.org,ids.staff])
+  await teacher.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
+  await day.getByRole('link',{name:'Assigned session',exact:true}).waitFor({state:'hidden'})
+  await day.getByRole('link',{name:'Garden walk',exact:true}).waitFor()
   await inspect('DELETE FROM rejoyce_security.attendance_scopes WHERE user_id=$1',[ids.staff])
   await inspect('DELETE FROM rejoyce_security.activity_class_staff WHERE class_id=$1 AND user_id=$2',[room,ids.staff])
   await teacher.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))

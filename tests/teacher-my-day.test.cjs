@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {randomUUID}=require('node:crypto')
 const {createFoundationsDatabase,ids,actor}=require('./helpers/daycare-foundations-db.cjs')
 const loadTs=require('./helpers/load-ts.cjs')
-const {myDayRoster,myDayTasks,myDayScheduleWindow,myDaySchedule}=loadTs('lib/my-day.ts')
+const {myDayRoster,myDayTasks,myDayScheduleWindow,myDaySchedule,myDayReportingDate}=loadTs('lib/my-day.ts')
 const migration='20270101043700_teacher_my_day_classrooms.sql'
 const read=name=>fs.readFileSync(path.join(__dirname,'../supabase/migrations',name),'utf8').replace(/\r\n/g,'\n')
 test('My Day roster exposes only active labels for current staff, not room presence or child/staff details',async()=>{
@@ -68,6 +68,10 @@ test('My Day rejects wrong identity and unverified task status, bounds its perso
  assert.throws(()=>myDayRoster({...roster,rows:[{...roster.rows[0],id:'not-an-id'}]},scope))
 })
 test('organization scheduling-local day includes DST overlap and only assigned reader previews, with no clinical label unless allowed',()=>{
+ assert.equal(myDayReportingDate('2027-01-01','America/Chicago','2027-01-02T05:59:00Z'),'2027-01-01')
+ assert.equal(myDayReportingDate('2027-01-01','America/Chicago','2027-01-02T06:00:00Z'),'','previous reporting day fails closed at midnight')
+ assert.equal(myDayReportingDate('2027-01-02','America/Chicago','2027-01-02T06:00:00Z'),'2027-01-02')
+ assert.equal(myDayReportingDate('2027-01-02','bad timezone','2027-01-02T06:00:00Z'),'')
  const range=myDayScheduleWindow('2027-03-14T15:00:00Z','America/Chicago')
  assert.equal(Date.parse(range.end)-Date.parse(range.start),23*60*60*1000)
  const activity={id:randomUUID(),workflow_intent:'activity',status:'confirmed',session_type:'outdoor_play',scheduled_start:'2027-03-14T16:00:00Z',scheduled_end:'2027-03-14T17:00:00Z'}
