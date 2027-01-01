@@ -26,6 +26,21 @@ export function myDayRoster(value: unknown, scope: Scope): RosterPreview {
   return { rows, hasMore: data.hasMore }
 }
 
+/** A view grant alone is not a usable attendance branch assignment. Use
+ * the existing attendance reader so the quick action follows its own scope. */
+export function myDayAttendance(value: unknown, scope: Scope): boolean {
+  const data = object(value)
+  if (!data || data.organizationId !== scope.organizationId || data.userId !== scope.userId ||
+      typeof data.view !== "boolean" || !Array.isArray(data.branches)) throw new Error("Unverified attendance scope")
+  const branches = data.branches.map(item => {
+    const row = object(item)
+    if (!row || !validId(row.id) || !text(row.name) || typeof row.active !== "boolean") throw new Error("Unverified attendance branch")
+    return { id: row.id, active: row.active }
+  })
+  if (new Set(branches.map(branch => branch.id)).size !== branches.length) throw new Error("Ambiguous attendance branch")
+  return data.view === true && branches.some(branch => branch.active)
+}
+
 export function myDayTasks(value: unknown, scope: Scope, date: string): TaskPreview {
   const data = object(value)
   if (!parseTaskDate(date) || !data || data.organizationId !== scope.organizationId || data.userId !== scope.userId ||

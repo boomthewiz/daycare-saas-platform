@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {randomUUID}=require('node:crypto')
 const {createFoundationsDatabase,ids,actor}=require('./helpers/daycare-foundations-db.cjs')
 const loadTs=require('./helpers/load-ts.cjs')
-const {myDayRoster,myDayTasks,myDayScheduleWindow,myDaySchedule,myDayReportingDate}=loadTs('lib/my-day.ts')
+const {myDayRoster,myDayTasks,myDayScheduleWindow,myDaySchedule,myDayReportingDate,myDayAttendance}=loadTs('lib/my-day.ts')
 const migration='20270101043700_teacher_my_day_classrooms.sql'
 const read=name=>fs.readFileSync(path.join(__dirname,'../supabase/migrations',name),'utf8').replace(/\r\n/g,'\n')
 test('My Day roster exposes only active labels for current staff, not room presence or child/staff details',async()=>{
@@ -66,6 +66,17 @@ test('My Day rejects wrong identity and unverified task status, bounds its perso
  assert.equal(myDayRoster(roster,scope).rows[0].name,'Sunshine')
  assert.throws(()=>myDayRoster({...roster,organizationId:randomUUID()},scope))
  assert.throws(()=>myDayRoster({...roster,rows:[{...roster.rows[0],id:'not-an-id'}]},scope))
+})
+test('My Day attendance quick action needs a current verified view grant and active authorized branch',()=>{
+ const scope={organizationId:randomUUID(),userId:randomUUID()}
+ const branch={id:randomUUID(),name:'North',active:true}
+ const verified={...scope,view:true,branches:[branch]}
+ assert.equal(myDayAttendance(verified,scope),true)
+ assert.equal(myDayAttendance({...verified,branches:[]},scope),false)
+ assert.equal(myDayAttendance({...verified,view:false},scope),false)
+ assert.equal(myDayAttendance({...verified,branches:[{...branch,active:false}]},scope),false)
+ assert.throws(()=>myDayAttendance({...verified,userId:randomUUID()},scope))
+ assert.throws(()=>myDayAttendance({...verified,branches:[{...branch,active:null}]},scope))
 })
 test('organization scheduling-local day includes DST overlap and only assigned reader previews, with no clinical label unless allowed',()=>{
  assert.equal(myDayReportingDate('2027-01-01','America/Chicago','2027-01-02T05:59:00Z'),'2027-01-01')
