@@ -306,6 +306,12 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
         {!data && !failed && <p role="status">Checking handoffs…</p>}
         {failed && <div role="alert" className="space-y-2"><p>Handoff access or connection could not be verified.</p><button className="rj-button rj-button-secondary" onClick={() => void load(true)}>Try again</button></div>}
         <p aria-live="polite" className="text-sm">{notice}</p>
+        {data && <>
+          <p className="font-semibold">{data.pending} awaiting your acknowledgment</p>
+          {!data.canWrite && <p>Editing is currently unavailable. You can review authorized receipts but cannot send or acknowledge them.</p>}
+          {data.pending > 0 && <><h3 className="rj-heading-3">Incoming handoffs</h3>
+            <ul className="space-y-3">{data.rows.filter(row => row.incoming_pending).map(renderReceipt)}</ul></>}
+        </>}
         {assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
           <div className="flex items-center gap-1"><h3 className="rj-heading-3">Assigned work today</h3><ContextTooltip label="About task alerts">Personal pending tasks only. Review status stays in this tab.</ContextTooltip></div>
           {assignments.failed ? <p role="alert">Task alerts could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={assignments.recheck}>Retry task alerts</button></p> : !assignments.data ? <p role="status">Checking task alerts…</p> : <>
@@ -323,10 +329,6 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
           </>}
         </section>}
         {data && <>
-          <p className="font-semibold">{data.pending} awaiting your acknowledgment</p>
-          {!data.canWrite && <p>Editing is currently unavailable. You can review authorized receipts but cannot send or acknowledge them.</p>}
-          {data.pending > 0 && <><h3 className="rj-heading-3">Incoming handoffs</h3>
-            <ul className="space-y-3">{data.rows.filter(row => row.incoming_pending).map(renderReceipt)}</ul></>}
           {composer}
           <h3 className="rj-heading-3">Recent handoffs</h3>
           {!data.rows.length && <p>No handoffs are available in your current classroom access.</p>}

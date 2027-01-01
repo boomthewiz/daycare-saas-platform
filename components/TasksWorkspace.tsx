@@ -56,6 +56,8 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
   active.current=true;void load()
   const refresh=()=>{if(active.current&&!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load(true,true)}}
   const invalidate=()=>{active.current=false;generation.current++;loading.current=null;editing.current=false;setData(null);setAssigning(null);setBusy(false)}
+  // Explicit capability changes invalidate stale rows; access checks take precedence over preserving a draft.
+  const accessChanged=()=>{if(!active.current)return;generation.current++;loading.current=null;editing.current=false;setData(null);setAssigning(null);setBusy(false);if(mutationPending.current){refreshAfterMutation.current=true;return}if(!document.hidden)void load()}
   const device=(event:Event)=>{if((event as CustomEvent<string>).detail==="unlocked"){active.current=true;void load()}else invalidate()}
   const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
    if(event==="SIGNED_OUT"||!session||session.user.id!==caps?.userId)invalidate()
@@ -64,8 +66,8 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
   // Only staff views poll. Keep the existing list while verifying so the
   // queue and current focus don't flash/reset; never interrupt reassignment.
   const timer=!caps?.owner?window.setInterval(refresh,assignmentPollMs):null
-  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:capabilities-changed",refresh);window.addEventListener("rejoyce:device-state",device);document.addEventListener("visibilitychange",refresh)
-  return()=>{active.current=false;generation.current++;loading.current=null;subscription.unsubscribe();if(timer!==null)window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:capabilities-changed",refresh);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",refresh)}
+  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:capabilities-changed",accessChanged);window.addEventListener("rejoyce:device-state",device);document.addEventListener("visibilitychange",refresh)
+  return()=>{active.current=false;generation.current++;loading.current=null;subscription.unsubscribe();if(timer!==null)window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:capabilities-changed",accessChanged);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",refresh)}
  },[load,caps?.owner,caps?.userId])
  // Mutations are dispatched solely from explicit controls on this current
  // workspace. A rejected modern command is never retried through a legacy API.

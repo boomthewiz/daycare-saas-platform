@@ -71,23 +71,27 @@ export function useTaskAssignmentAlerts(organization: string, user: string, enab
     active.current = true
     receipts.current = restore(organization, user)
     const refresh = () => { if (!document.hidden) void load() }
+    const accessChanged = () => { clear(); refresh() }
     const device = (event: Event) => {
       if ((event as CustomEvent<string>).detail === "unlocked") { active.current = true; refresh() }
       else { active.current = false; clear() }
     }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || !session || session.user.id !== user) { active.current = false; clear() }
+      if (event === "SIGNED_OUT" || !session || session.user.id !== user) {
+        active.current = false; clear(); receipts.current = { alerted: new Set(), reviewed: new Set() }
+        try { sessionStorage.removeItem(receiptKey(organization, user)) } catch { /* storage disabled */ }
+      }
     })
     const initial = window.setTimeout(refresh, 0), timer = window.setInterval(refresh, assignmentPollMs)
     window.addEventListener("focus", refresh)
-    window.addEventListener("rejoyce:capabilities-changed", refresh)
+    window.addEventListener("rejoyce:capabilities-changed", accessChanged)
     window.addEventListener("rejoyce:task-workspace-refresh", refresh)
     window.addEventListener("rejoyce:device-state", device)
     document.addEventListener("visibilitychange", refresh)
     return () => {
       active.current = false; generation.current++; loading.current = null
       subscription.unsubscribe(); window.clearTimeout(initial); window.clearInterval(timer)
-      window.removeEventListener("focus", refresh); window.removeEventListener("rejoyce:capabilities-changed", refresh)
+      window.removeEventListener("focus", refresh); window.removeEventListener("rejoyce:capabilities-changed", accessChanged)
       window.removeEventListener("rejoyce:task-workspace-refresh", refresh); window.removeEventListener("rejoyce:device-state", device)
       document.removeEventListener("visibilitychange", refresh)
     }
