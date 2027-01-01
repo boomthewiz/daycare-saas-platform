@@ -77,8 +77,16 @@ const rpcArgs={task_assignment_access_review:['p_org','p_user','p_task','p_assig
   await task.getByText('Recording permission and classroom assignment verified.').waitFor()
   await inspect('DELETE FROM rejoyce_security.attendance_scopes WHERE user_id=$1',[f.receiver])
   await owner.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
-  await task.getByText('Recipient lacks attendance recording access for this branch.').waitFor()
+  // The coordinated task workspace invalidates the open assignment form on
+  // a capability change; no previous positive review may remain visible.
+  await task.getByRole('button',{name:'Review task assignment'}).waitFor()
   assert.equal(await task.getByText('Recording permission and classroom assignment verified.').count(),0)
+  await task.getByRole('button',{name:'Review task assignment'}).click()
+  await task.getByLabel('Task assignee').selectOption(f.receiver)
+  await task.getByLabel('Work requires').selectOption('attendance')
+  await task.getByRole('option',{name:'Sunshine Classroom · North'}).waitFor({state:'attached'})
+  await task.getByLabel('Classroom to review').selectOption(f.classId)
+  await task.getByText('Recipient lacks attendance recording access for this branch.').waitFor()
   assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'390px review does not overflow horizontally')
   await task.getByLabel('Operational reason').selectOption('shift_handoff')
   await task.getByRole('button',{name:'Save task assignment'}).click()
