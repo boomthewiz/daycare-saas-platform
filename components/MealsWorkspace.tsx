@@ -38,6 +38,22 @@ async function scopedRequest<T extends Scope>(scope: Scope, name: string, args?:
   return data
 }
 
+function sameVerified<T>(previous: T | null, current: T): T {
+  return JSON.stringify(previous) === JSON.stringify(current) && previous !== null ? previous : current
+}
+
+function mealAccessDenied(error: unknown) {
+  if (!error || typeof error !== "object") return false
+  const value = error as { code?: string; status?: number }
+  return value.code === "42501" || value.code === "PGRST301" || value.code === "PGRST302" || value.status === 401 || value.status === 403
+}
+
+async function verifiedMealRecord(scope: Scope, id: string) {
+  const record = await scopedRequest<MealRecord>(scope, "meal_record", { p_meal: id })
+  if (record.id !== id) throw new Error("Meal record changed. Retry before recording.")
+  return record
+}
+
 function mealCommand(type: string, id: string | null, version: number, action: string, data: object, operation = crypto.randomUUID()) {
   return mealRequest<{ id: string }>("meal_command", {
     p_type: type, p_id: id, p_version: version, p_action: action, p_data: data, p_operation: operation,
@@ -82,7 +98,7 @@ function MealWorkspace({ organizationId, userId, initialQueue, requestedClass, r
     let live = true
     void scopedRequest<MealContext>({ organizationId, userId }, "meal_context").then(value => {
       if (!live) return
-      setContext(value)
+      setContext(previous => sameVerified(previous, value))
       setDay(current => current || (requestedDay && value.today && requestedDay <= value.today ? requestedDay : value.today) || "")
       setClassId(current => value.classes.some(group => group.id === current) ? current :
         value.classes.find(group => group.id === requestedClass)?.id ?? value.classes.find(group => group.active)?.id ?? value.classes[0]?.id ?? "")
@@ -144,7 +160,9 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
     void scopedRequest<MealDay>({ organizationId, userId }, "meal_workspace", {
       p_class: classId, p_day: day, p_page: page,
     }).then(data => {
-      if (live) { setResult({ page, data }); setError("") }
+      if (!live) return
+      if (data.classId !== classId || data.day !== day) throw new Error("Meal day changed. Retry before recording.")
+      setResult(previous => previous?.page === page && sameVerified(previous.data, data) === previous.data ? previous : { page, data }); setError("")
     }).catch(error => { if (live) { setResult(null); setError(message(error)) } })
     return () => { live = false }
   }, [organizationId, userId, classId, day, page, reload])
@@ -153,6 +171,8 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
   if (!data) return error ? <div role="alert">{error} <button className={button} onClick={() => setReload(n => n + 1)}>Retry day</button></div> :
     <p role="status">Loading meal services…</p>
   const canStart = data.canRecord && data.canWrite && data.classActive
+  const activePlan = start?.plan ? data.plans.find(plan => plan.id === start.plan?.id) : undefined
+  const unavailablePlan = !!start?.plan && (!activePlan || !!activePlan.cancelled_at || !!activePlan.meal_id)
   const serviceState = (plan: MealPlan) => mealPlanState(plan, day, now, paid && data.canReview)
   const attention = data.plans.filter(plan => mealPlanNeedsAttention(serviceState(plan)))
   const recorded = data.plans.filter(plan => !!plan.meal_id)
@@ -200,8 +220,12 @@ function MealsForDay({ scope, classId, day, timezone, initialQueue, initialPage,
         <button className={button} disabled={!data.hasMore} onClick={() => setPage(n => n + 1)}>Next</button>
       </div>}
     </section>
-    {start && canStart && <StartMeal key={start.plan?.id || "new"} data={data} timezone={start.plan?.timezone ?? timezone}
-      plan={start.plan} onOpen={open} onCancel={() => setStart(null)} onRefresh={() => setReload(n => n + 1)} />}
+    {start && canStart && unavailablePlan && <div role="status" className="rj-card p-4">This meal plan is no longer available for recording. <button type="button" className={button} onClick={() => setStart(null)}>Close</button></div>}
+    {start && canStart && !unavailablePlan && <>
+      {activePlan && start.plan?.version !== activePlan.version && <p role="status">Meal plan changed. Review the current plan and confirm the roster again.</p>}
+      <StartMeal key={activePlan ? `${activePlan.id}:${activePlan.version}` : "new"} data={data} timezone={activePlan?.timezone ?? timezone}
+        plan={activePlan} onOpen={open} onCancel={() => setStart(null)} onRefresh={() => setReload(n => n + 1)} />
+    </>}
     {recordId && <RecordMeal key={recordId} scope={scope} id={recordId} refreshDay={() => setReload(n => n + 1)} />}
   </>
 }
@@ -221,6 +245,7 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [confirmed, setConfirmed] = useState("")
+  const [denied, setDenied] = useState(false)
   const rosterKey = JSON.stringify([data.classVersion, data.currentRoster.map(child => child.id)])
   const operation = useRef<{ key: string; id: string } | null>(null)
   const instants = time ? civilCandidates(`${data.day}T${time}`, timezone) : []
@@ -228,7 +253,7 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
   async function submit(event: FormEvent) {
     event.preventDefault()
     const instant = instants.length === 1 ? instants[0] : instants.find(value => value === occurrence)
-    if (!instant || !slot || confirmed !== rosterKey || busy) return
+    if (!instant || !slot || confirmed !== rosterKey || busy || denied) return
     const payload = {
       p_class: data.classId, p_day: data.day, p_slot: slot, p_served: instant, p_food: food.trim(),
       p_class_version: data.classVersion, p_roster: data.currentRoster.map(child => child.id),
@@ -241,7 +266,10 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
     try {
       const record = await mealRequest<{ id: string }>("start_meal_service", { ...payload, p_operation: operation.current.id })
       onOpen(record.id)
-    } catch (error) { setError(message(error)) }
+    } catch (error) {
+      setError(message(error))
+      if (mealAccessDenied(error)) { setDenied(true); onRefresh() }
+    }
     finally { setBusy(false) }
   }
 
@@ -277,7 +305,7 @@ function StartMeal({ data, timezone, plan, onOpen, onCancel, onRefresh }: {
       onChange={event => setConfirmed(event.currentTarget.checked ? rosterKey : "")} /> I checked the class roster for this serving.</label>
     {error && <div role="alert">{error} <button type="button" className={button} onClick={onRefresh}>Refresh roster and plans</button></div>}
     <div className="flex flex-wrap gap-2">
-      <button className={primary} disabled={busy || confirmed !== rosterKey || !food.trim() || !instants.length}>Save and take attendance</button>
+      <button className={primary} disabled={busy || denied || confirmed !== rosterKey || !food.trim() || !instants.length}>Save and take attendance</button>
       <button type="button" className={button} disabled={busy} onClick={onCancel}>Cancel</button>
     </div>
   </form>
@@ -295,30 +323,58 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   const rosterQueue = useQueueMotion<HTMLUListElement>(JSON.stringify([organizationId,userId,id,queue]))
   const rosterProgress = useRef<HTMLDivElement>(null)
 
+  const mounted = useRef(false), inFlight = useRef(false), reading = useRef(true)
+  const verifiedRecord = useRef<MealRecord | null>(null)
+  const [checking, setChecking] = useState(true)
+  const locked = busy || checking
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; verifiedRecord.current = null }
+  }, [])
   useEffect(() => {
     let live = true
-    void scopedRequest<MealRecord>({ organizationId, userId }, "meal_record", { p_meal: id }).then(result => {
-      if (live) { setRecord(result); setError("") }
-    }).catch(error => { if (live) { setRecord(null); setError(message(error)) } })
+    reading.current = true; setChecking(true)
+    void verifiedMealRecord({ organizationId, userId }, id).then(result => {
+      if (live) { const current = sameVerified(verifiedRecord.current, result); verifiedRecord.current = current; setRecord(current); setError("") }
+    }).catch(error => { if (live) { verifiedRecord.current = null; setRecord(null); setError(message(error)) } })
+      .finally(() => { if (live) { reading.current = false; setChecking(false) } })
     return () => { live = false }
   }, [organizationId, userId, id, reload])
 
+  const retryRecord = () => { reading.current = true; setChecking(true); setReload(n => n + 1) }
   async function save(write: () => Promise<unknown>, fromRoster = false) {
-    if (busy) return false
+    if (busy || inFlight.current || reading.current || !mounted.current || !record || verifiedRecord.current !== record) return false
     // Some quick-action controls disappear after a successful record. Keep keyboard focus in the roster workflow.
     if (fromRoster && rosterQueue.current?.contains(document.activeElement)) rosterProgress.current?.focus({preventScroll:true})
-    setBusy(true)
-    setError("")
+    inFlight.current = true; setBusy(true); setError("")
+    let wrote = false
     try {
-      await write()
-      setRecord(await scopedRequest<MealRecord>(scope, "meal_record", { p_meal: id }))
+      await write(); wrote = true
+      if (!mounted.current) return false
+      const current = await verifiedMealRecord(scope, id)
+      if (!mounted.current) return false
+      const confirmed = sameVerified(verifiedRecord.current, current); verifiedRecord.current = confirmed; setRecord(confirmed)
       refreshDay()
       return true
-    } catch (error) { setError(message(error)); return false }
-    finally { setBusy(false) }
+    } catch (error) {
+      if (mounted.current) {
+        // A confirmed mutation must never leave its old writable version on
+        // screen if the authoritative reread fails. Explicit denial also
+        // invalidates the last snapshot; retry reads before further writes.
+        if (wrote || mealAccessDenied(error) || (error as { code?: string } | null)?.code === "40001") {
+          verifiedRecord.current = null; setRecord(null)
+        }
+        setError(wrote ? "Meal change was accepted, but the updated record could not be verified. Retry the record before recording again." : message(error))
+        if (wrote) refreshDay()
+      }
+      return false
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
+    }
   }
 
-  if (!record) return error ? <div role="alert">{error} <button className={button} onClick={() => setReload(n => n + 1)}>Retry record</button></div> :
+  if (!record) return error ? <div role="alert">{error} <button className={button} onClick={retryRecord}>Retry record</button></div> :
     <p role="status">Loading attendance roster…</p>
 
   const canRecord = record.canRecord && record.canWrite
@@ -352,19 +408,19 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
         <span className="rounded-lg bg-amber-50 px-3 py-2">{uncertain} unable to confirm</span>
       </div>
       {record.reviewCurrent && <p className="font-semibold text-teal-800">Operational review saved</p>}
-      {canRecord && <MealServiceCorrection key={record.version} record={record} busy={busy}
+      {canRecord && <MealServiceCorrection key={record.version} record={record} busy={locked}
         save={(servedAt, food, reason) => save(() => mealCommand("record", id, record.version, "correct", { servedAt, offeredFood: food, reason }))} />}
       {staleRoster && <div className="space-y-2 rounded-lg bg-amber-50 p-3">
         <p>The class roster changed. Compare before you review this meal.</p>
         <details><summary className="min-h-11 cursor-pointer">Current class roster</summary>
           <ul className="list-disc pl-5">{record.currentRoster.map(child => <li key={child.id}>{child.name}</li>)}</ul>
         </details>
-        {canRecord && <button className={button} disabled={busy} onClick={() => void save(() =>
+        {canRecord && <button className={button} disabled={locked} onClick={() => void save(() =>
           mealCommand("record", id, record.version, "keep_roster", { classVersion: record.currentClassVersion,
             reason: "Reviewed the current roster and retained the serving roster." }))}>Keep original serving roster</button>}
       </div>}
       {error && <div role="alert" className="space-y-2">{error}
-        <button className={button} disabled={busy} onClick={() => setReload(n => n + 1)}>Refresh meal record</button>
+        <button className={button} disabled={locked} onClick={retryRecord}>Refresh meal record</button>
       </div>}
     </header>
     {!children.length && <p>No children on the saved serving roster.</p>}
@@ -379,18 +435,18 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
     {children.length>0 && filteredChildren.length===0 && <p>No children match this queue.</p>}
     <ul ref={rosterQueue} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {filteredChildren.map(child => <li key={child.id} data-queue-row={child.id}><Participant child={child} result={saved.get(child.id)} expected={expected.has(child.id)}
-        disabled={busy} canRecord={canRecord} mark={mark} /></li>)}
+        disabled={locked} canRecord={canRecord} mark={mark} /></li>)}
     </ul>
     {canRecord && !!record.additionalChildren.length && <details className="rj-card space-y-3 p-4">
       <summary className="min-h-11 cursor-pointer font-semibold">Record a child from this branch</summary>
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {record.additionalChildren.map(child => <li key={child.id}><Participant child={child} expected={false}
-          disabled={busy} canRecord={canRecord} mark={mark} /></li>)}
+          disabled={locked} canRecord={canRecord} mark={mark} /></li>)}
       </ul>
     </details>}
-    {record.serviceDetails && <MealOtherCounts key={record.version} record={record} busy={busy} save={save} />}
+    {record.serviceDetails && <MealOtherCounts key={record.version} record={record} busy={locked} save={save} />}
     {paid && record.canReview && record.canWrite && !record.reviewCurrent &&
-      <MealReview key={record.reviewToken} disabled={busy || missing > 0 || staleRoster}
+      <MealReview key={record.reviewToken} disabled={locked || missing > 0 || staleRoster}
         save={note => save(() => mealCommand("record", id, record.version, "review", { token: record.reviewToken, note }))} />}
   </section>
 }
