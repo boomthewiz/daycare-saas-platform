@@ -1,5 +1,5 @@
 -- Rollback-only full-schema preflight. Run guest-roles.sql in the same
--- transaction with both admission switches disabled and a verified empty ledger.
+-- transaction with the database admission switch disabled and a verified empty ledger.
 -- Do not run standalone, commit fixtures, or target the production project.
 DO $test$
 DECLARE chosen text; lease uuid; uid uuid; sid uuid; org uuid; branch uuid; cls uuid; child uuid;
@@ -8,6 +8,10 @@ DECLARE chosen text; lease uuid; uid uuid; sid uuid; org uuid; branch uuid; cls 
         receipt_id uuid; published timestamptz; denied boolean; pin text:='$2b$10$'||repeat('a',53);
         all_orgs uuid[]:=ARRAY[]::uuid[]; all_leases uuid[]:=ARRAY[]::uuid[];
 BEGIN
+  -- Serialize against reservations and prevent concurrent ledger writes while
+  -- the synthetic test is running. Other transactions still see admission off.
+  PERFORM pg_advisory_xact_lock(41802,90);
+  LOCK TABLE rejoyce_security.demo_guest_workspaces IN SHARE ROW EXCLUSIVE MODE;
   IF EXISTS(SELECT 1 FROM rejoyce_security.demo_guest_workspaces) THEN
     RAISE EXCEPTION 'Expected empty guest ledger for preflight';
   END IF;

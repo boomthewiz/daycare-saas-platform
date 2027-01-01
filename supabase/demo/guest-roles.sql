@@ -167,8 +167,8 @@ BEGIN
       ARRAY['attendance','meals','tasks']::text[],demo_day,'America/Chicago',stamp,handoff_snapshot);
   END IF;
   INSERT INTO public.tasks (organization_id,client_id,teacher_id,title,description,generated_date,due_at)
-    VALUES (guest_workspace,sample_child,p_user,'Confirm lunch participation','Practice with this fictional record.',demo_day,least(stamp+interval '15 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second')),
-           (guest_workspace,sample_child2,p_user,'Review classroom handoff','Practice with this fictional record.',demo_day,least(stamp+interval '20 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second'));
+    VALUES (guest_workspace,sample_child,p_user,'Confirm lunch participation','Fictional task. Record participation in Meals separately.',demo_day,least(stamp+interval '15 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second')),
+           (guest_workspace,sample_child2,p_user,'Review classroom handoff','Fictional task. Receipt acknowledgement is separate.',demo_day,least(stamp+interval '20 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second'));
   UPDATE rejoyce_security.demo_guest_workspaces SET guest_user_id=p_user,sample_staff_id=sample_staff,guest_session_id=p_session,
     organization_id=guest_workspace,expires_at=expiry WHERE id=p_reservation;
   INSERT INTO public.device_sessions (session_id,user_id,full_auth_at,last_pin_at,unlocked_until)
