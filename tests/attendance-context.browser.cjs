@@ -4,7 +4,7 @@ const {createClinicalDatabase,approve,ids,actor}=require('./helpers/clinical-acc
 const base=process.env.TEST_BASE_URL||'http://localhost:3047'
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
- let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failSessionResponse=false,failSessionBefore=false,branchPlan=null,taskResponseGate=null
+ let page,queue=Promise.resolve(),failChecklist=false,failMutation=false,failReadiness=false,failAttendanceRead=false,failSessionResponse=false,failSessionBefore=false,branchPlan=null,taskResponseGate=null
  const errors=[],calls=[]
  const inspect=sql=>{const task=queue.then(async()=>{await db.exec('RESET ROLE');try{return await db.query(sql)}finally{await db.exec('SET ROLE authenticated')}});queue=task.then(()=>{});return task}
  try{
@@ -45,6 +45,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
       if((name==='create_scheduled_context_session'||(name==='save_reviewed_schedule'&&body.p_action==='create_session'&&body.p_review))&&failSessionBefore){failSessionBefore=false;return route.fulfill({status:503,json:{message:'Synthetic pre-commit interruption'}})}
       if(name==='admin_daily_checklist'&&body.p_action==='claim'&&failChecklist){failChecklist=false;return route.fulfill({status:503,json:{message:'Synthetic checklist unavailable'}})}
       if(name==='attendance_activation'&&failReadiness){failReadiness=false;return route.fulfill({status:503,json:{message:'Synthetic readiness unavailable'}})}
+      if(name==='attendance_read'&&failAttendanceRead){failAttendanceRead=false;return route.fulfill({status:503,json:{message:'Synthetic attendance read unavailable'}})}
       if(name==='attendance_mutate'&&failMutation){failMutation=false;return route.fulfill({status:503,json:{message:'Synthetic interrupted attendance save'}})}
       const keys=args[name];data=(await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) value`,keys.map(key=>body[key]??null))).rows[0].value
       if(name==='subscription_access'&&branchPlan)data={...data,classroomPlan:branchPlan}
@@ -326,7 +327,9 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.getByLabel('Recorder to check').selectOption('')
   await page.getByText(/My recorder readiness — Ready/).waitFor()
   await inspect(`INSERT INTO public.client_locations(organization_id,client_id,location_id) VALUES('${ids.org}','${ids.sourceClient}','${ids.north}'),('${ids.org}','${ids.sourceClient}','${ids.south}') ON CONFLICT DO NOTHING`)
-  await page.getByRole('button',{name:'Load visits and child choices',exact:true}).click()
+  assert.equal(await page.getByLabel('Attendance branch',{exact:true}).inputValue(),'','multiple branches require an explicit choice')
+  assert.equal(await page.getByRole('button',{name:'Load visits and child choices',exact:true}).isDisabled(),true)
+  await page.getByLabel('Attendance branch',{exact:true}).selectOption(ids.north)
   const checkChoices=page.locator('details').filter({has:page.getByText('Quick check-in list',{exact:true})})
   await checkChoices.getByRole('button',{name:'Confirm check-in for Synthetic destination'}).waitFor()
   await checkChoices.getByRole('button',{name:'Confirm check-in for Synthetic source'}).waitFor()
@@ -622,7 +625,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await page.goto(base+'/dashboard')
   await handoff.getByRole('link',{name:'Review earlier open visits'}).click()
   await page.waitForURL(url=>url.pathname==='/attendance'&&url.searchParams.get('queue')==='attention')
-  await page.getByRole('button',{name:'Load visits and child choices',exact:true}).click()
+  await page.getByLabel('Attendance branch',{exact:true}).selectOption(ids.north)
   await page.getByRole('button',{name:/Earlier open visits \(\d+\)/}).waitFor()
   assert.equal(await page.getByRole('button',{name:/Earlier open visits \(\d+\)/}).getAttribute('aria-pressed'),'true')
   await page.goto(base+'/dashboard')
@@ -632,14 +635,81 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await serviceQueue.getByRole('button',{name:'Needs attention (0)',exact:true}).waitFor()
   assert.equal(await serviceQueue.getByRole('button',{name:'Needs attention (0)',exact:true}).getAttribute('aria-pressed'),'true')
   await queue;await db.exec(`RESET ROLE;UPDATE public.sessions SET provider_id='${ids.owner}' WHERE id='${ids.session}';UPDATE public.users SET role='teacher' WHERE id='${ids.owner}';`);await actor(db)
+  const beforeUnscopedReads=calls.filter(call=>call.name==='attendance_read').length
   await page.goto(base+'/attendance');await page.getByText('View attendance and separately assigned attendance branches are required.',{exact:false}).waitFor()
   assert.equal(await page.getByLabel('Child for check-in').count(),0,'clinical assignment alone exposes no attendance selector')
+  assert.equal(calls.filter(call=>call.name==='attendance_read').length,beforeUnscopedReads,'no attendance read without view/branch grants')
   await page.goto(base+'/dashboard')
   await handoff.getByRole('link',{name:'Review pending tasks'}).waitFor()
   assert.equal(await handoff.getByRole('link',{name:'Review earlier open visits'}).count(),0,'staff without attendance scope see no attendance queue')
   await handoff.getByText(/0 pending on first assigned task page/).waitFor()
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
   await handoff.waitFor({state:'hidden'})
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'unlocked'})))
+  // Teacher's live server-scoped fixture: one branch, no extra management
+  // permissions, and no attendance mutation until the teacher confirms.
+  await queue
+  await db.exec(`RESET ROLE;INSERT INTO public.user_permissions(user_id,organization_id,can_view_attendance,can_record_attendance)
+    SELECT '${ids.owner}','${ids.org}',true,true WHERE NOT EXISTS(SELECT 1 FROM public.user_permissions WHERE user_id='${ids.owner}');
+    UPDATE public.user_permissions SET can_view_attendance=true,can_record_attendance=true WHERE user_id='${ids.owner}';
+    INSERT INTO rejoyce_security.attendance_scopes(organization_id,user_id,branch_id) VALUES('${ids.org}','${ids.owner}','${ids.north}');`)
+  await actor(db)
+  const countAttendance=()=>calls.filter(call=>call.name==='attendance_read').length
+  const countMutations=()=>calls.filter(call=>call.name==='attendance_mutate').length
+  const beforeTeacherMutations=countMutations()
+  await page.setViewportSize({width:390,height:844})
+  await page.goto(base+'/attendance')
+  const teacherReadiness=page.getByRole('region',{name:'Attendance activation checklist'})
+  await teacherReadiness.getByText(/My recorder readiness — Ready/).waitFor()
+  assert.equal(await teacherReadiness.locator('details').getAttribute('open'),null,'healthy teacher details start collapsed')
+  await page.getByRole('button',{name:'Confirm check-in for Synthetic destination'}).waitFor()
+  assert.equal(await page.getByLabel('Attendance branch',{exact:true}).inputValue(),ids.north)
+  assert.equal(calls.filter(call=>call.name==='attendance_read').at(-1).body.p_branch,ids.north)
+  assert.equal(countMutations(),beforeTeacherMutations,'loading never records presence')
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  await page.setViewportSize({width:320,height:640})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'small phone attendance fits')
+  await teacherReadiness.getByText('Readiness details',{exact:true}).click()
+  assert.equal(await teacherReadiness.getByText('Ask an authorized scheduling administrator to configure it.',{exact:false}).count(),0)
+  assert.equal(await teacherReadiness.getByText('Ask an authorized child administrator to review missing membership.',{exact:false}).count(),0)
+  await page.setViewportSize({width:1280,height:900})
+  failAttendanceRead=true
+  await page.goto(base+'/attendance?branch='+ids.north)
+  await page.getByRole('alert').filter({hasText:'Synthetic attendance read unavailable'}).waitFor()
+  assert.equal(await page.getByLabel('Child for check-in').count(),0,'failed automatic read does not display an empty/false roster')
+  await page.getByRole('button',{name:'Load visits and child choices',exact:true}).click()
+  await page.getByLabel('Child for check-in').waitFor()
+  // Revoking a branch while the teacher has it open must clear the rows;
+  // a newly authorized replacement branch must not be silently chosen.
+  await queue
+  await db.exec(`RESET ROLE;DELETE FROM rejoyce_security.attendance_scopes WHERE user_id='${ids.owner}';
+    INSERT INTO rejoyce_security.attendance_scopes(organization_id,user_id,branch_id) VALUES('${ids.org}','${ids.owner}','${ids.south}');`)
+  await actor(db)
+  const beforeRevocationReads=countAttendance()
+  await page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
+  await page.waitForFunction(()=>document.querySelector('select[data-workspace-focus-target="attendance-branch"]')?.value==='')
+  assert.equal(await page.getByLabel('Child for check-in').count(),0)
+  assert.equal(countAttendance(),beforeRevocationReads)
+  await page.getByLabel('Attendance branch',{exact:true}).selectOption(ids.south)
+  await page.getByRole('button',{name:'Confirm check-in for Synthetic destination'}).waitFor()
+  assert.equal(calls.filter(call=>call.name==='attendance_read').at(-1).body.p_branch,ids.south)
+  await queue
+  await db.exec(`RESET ROLE;INSERT INTO rejoyce_security.attendance_scopes(organization_id,user_id,branch_id) VALUES('${ids.org}','${ids.owner}','${ids.north}');`)
+  await actor(db)
+  const beforeMultipleReads=countAttendance()
+  await page.goto(base+'/attendance')
+  await page.getByText('Choose an attendance branch to load its visits and child choices.',{exact:true}).waitFor()
+  assert.equal(countAttendance(),beforeMultipleReads,'multiple scoped branches do not autoload')
+  await page.goto(base+'/attendance?branch='+ids.foreignBranch)
+  await page.getByText('Choose an attendance branch to load its visits and child choices.',{exact:true}).waitFor()
+  assert.equal(countAttendance(),beforeMultipleReads,'unauthorized deep link cannot trigger a read')
+  await page.getByLabel('Attendance branch',{exact:true}).selectOption(ids.north)
+  await page.getByLabel('Child for check-in').waitFor()
+  const beforeInvalidDate=countAttendance()
+  await page.getByLabel('From local date',{exact:true}).fill('2099-01-01')
+  assert.equal(await page.getByRole('button',{name:'Load visits and child choices',exact:true}).isDisabled(),true)
+  assert.equal(countAttendance(),beforeInvalidDate)
+  assert.equal(countMutations(),beforeTeacherMutations)
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({passed:true,retriedOperationStable:true,correctionHistory:true,explicitCsv:true,parentTagSaved:true,searchableChoicesAndRecents:true,clinicalAssignmentDoesNotGrantAttendance:true,activityClinicalSeparation:true,activationChecklist:true,readinessRetry:true,mobileActivity:true,choiceBeyond500:true,committedSaveRecovery:true,choiceLifecycle:true,localCorrections:true,taskOwnership:true}))
  }catch(cause){if(page)console.error((await page.locator('body').innerText()).slice(-6500));throw cause}

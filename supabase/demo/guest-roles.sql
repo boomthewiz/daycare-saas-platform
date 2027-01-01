@@ -1,5 +1,6 @@
 -- Demo only. Install after guest-workspaces and guest-retention, with the
--- database guest toggle off. Preserves the service-only RPC signature.
+-- database guest toggle off, after the classroom handoff + source snapshot
+-- migrations. Preserves the service-only RPC signature.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $$BEGIN
@@ -22,6 +23,10 @@ DECLARE
   sample_child2 uuid;
   sample_staff uuid := gen_random_uuid();
   guest_role public.users.role%TYPE;
+  sample_plan uuid;
+  sample_planner uuid;
+  sample_plan_time time := date_trunc('minute', stamp AT TIME ZONE 'America/Chicago')::time;
+  handoff_snapshot jsonb;
 BEGIN
   IF NOT coalesce((SELECT enforced FROM rejoyce_security.session_policy WHERE singleton),false)
      OR NOT coalesce((SELECT enabled FROM rejoyce_security.demo_guest_config WHERE singleton),false)
@@ -104,9 +109,66 @@ BEGIN
     VALUES (guest_workspace,sunshine_class,sample_child),(guest_workspace,sunshine_class,sample_child2);
   INSERT INTO rejoyce_security.activity_class_staff (organization_id,class_id,user_id)
     VALUES (guest_workspace,sunshine_class,sample_staff),(guest_workspace,sunshine_class,p_user);
+  -- Explicit practice-only branch authority. Recording meals does not imply
+  -- planning/review authority for a teacher; this never changes a real center.
+  IF guest_role <> 'owner' THEN
+    INSERT INTO rejoyce_security.meal_scopes
+      (organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version)
+    VALUES (guest_workspace,p_user,guest_branch,guest_role='admin',true,guest_role='admin',1);
+  ELSE
+    -- The sample teacher in the owner practice workspace has no login, but
+    -- an owner can exercise the real recipient eligibility and send flow.
+    INSERT INTO public.user_permissions
+      (organization_id,user_id,can_view_attendance,can_record_attendance,can_correct_attendance,
+       can_manage_users,can_manage_clients,can_manage_sessions,can_review_sessions,can_view_reports)
+    VALUES (guest_workspace,sample_staff,true,true,false,false,false,false,false,false);
+    INSERT INTO rejoyce_security.attendance_scopes (organization_id,user_id,branch_id)
+      VALUES (guest_workspace,sample_staff,guest_branch);
+    INSERT INTO rejoyce_security.meal_scopes
+      (organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version)
+    VALUES (guest_workspace,sample_staff,guest_branch,false,true,false,1);
+  END IF;
+  -- No serving or participation is entered ahead of the guest. Seed a due
+  -- fictional lunch plan for today's local date; its history records the
+  -- fictional planner. The guest can start service and record each outcome.
+  sample_planner := CASE WHEN guest_role='owner' THEN p_user ELSE sample_staff END;
+  INSERT INTO rejoyce_security.meal_plans
+    (organization_id,class_id,branch_id,day,timezone,revision,version,created_at)
+    VALUES (guest_workspace,sunshine_class,guest_branch,demo_day,'America/Chicago',1,1,stamp)
+    RETURNING id INTO sample_plan;
+  INSERT INTO rejoyce_security.meal_plan_revisions
+    (plan_id,organization_id,revision,title,kind,menu,planned_time,timezone,saved_by,saved_at)
+    VALUES (sample_plan,guest_workspace,1,'Practice lunch','lunch',
+      'Sandwiches, fruit, water (fictional sample)',sample_plan_time,'America/Chicago',sample_planner,stamp);
+  INSERT INTO rejoyce_security.meal_history
+    (organization_id,record_type,record_id,version,action,actor_id,recorded_at,snapshot)
+    SELECT guest_workspace,'plan',sample_plan,1,'create',sample_planner,stamp,
+      to_jsonb(m)||jsonb_build_object('details',jsonb_build_object('classId',sunshine_class,
+        'day',demo_day,'title','Practice lunch','kind','lunch','menu','Sandwiches, fruit, water (fictional sample)',
+        'plannedTime',sample_plan_time),'demoFixture',true)
+    FROM rejoyce_security.meal_plans m WHERE m.id=sample_plan AND m.organization_id=guest_workspace;
+  IF guest_role='teacher' THEN
+    -- A real pending receipt within this entirely fictional tenant. No
+    -- separate guest is impersonated or connected. The legacy task schema
+    -- cannot supply modern class task links; use ordinary review cues and
+    -- only the independently authorized meal-plan link.
+    handoff_snapshot := jsonb_build_object('classId',sunshine_class,'branchId',guest_branch,
+      'recipientId',p_user,'cues',ARRAY['attendance','meals','tasks']::text[],'day',demo_day,
+      'timezone','America/Chicago','taskSourcesAvailable',false,'moreTasks',false,'moreMeals',false,
+      'items',jsonb_build_array(jsonb_build_object('kind','meal','id',sample_plan,
+        'title','lunch','version',1,'day',demo_day,'record_version',NULL,'record_revision',NULL,'state','plan_due')));
+    handoff_snapshot := handoff_snapshot||jsonb_build_object(
+      'token',encode(sha256(convert_to(handoff_snapshot::text,'UTF8')),'hex'),'capturedAt',stamp);
+    INSERT INTO rejoyce_security.classroom_handoffs
+      (organization_id,id,class_id,branch_id,sender_id,recipient_id,class_name,branch_name,
+       sender_name,recipient_name,cues,local_date,timezone,published_at,source_snapshot)
+    VALUES (guest_workspace,gen_random_uuid(),sunshine_class,guest_branch,sample_staff,p_user,
+      'Sunshine Classroom','Sunshine Campus','Taylor Sample','Demo Guest',
+      ARRAY['attendance','meals','tasks']::text[],demo_day,'America/Chicago',stamp,handoff_snapshot);
+  END IF;
   INSERT INTO public.tasks (organization_id,client_id,teacher_id,title,description,generated_date,due_at)
-    VALUES (guest_workspace,sample_child,p_user,'Confirm lunch participation','Practice with this fictional record.',demo_day,least(stamp+interval '15 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second')),
-           (guest_workspace,sample_child2,p_user,'Review classroom handoff','Practice with this fictional record.',demo_day,least(stamp+interval '20 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second'));
+    VALUES (guest_workspace,sample_child,p_user,'Confirm lunch participation','Fictional task. Record participation in Meals separately.',demo_day,least(stamp+interval '15 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second')),
+           (guest_workspace,sample_child2,p_user,'Review classroom handoff','Fictional task. Receipt acknowledgement is separate.',demo_day,least(stamp+interval '20 minutes',((demo_day+1)::timestamp AT TIME ZONE 'America/Chicago')-interval '1 second'));
   UPDATE rejoyce_security.demo_guest_workspaces SET guest_user_id=p_user,sample_staff_id=sample_staff,guest_session_id=p_session,
     organization_id=guest_workspace,expires_at=expiry WHERE id=p_reservation;
   INSERT INTO public.device_sessions (session_id,user_id,full_auth_at,last_pin_at,unlocked_until)

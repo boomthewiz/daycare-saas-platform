@@ -1,0 +1,117 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Isolated RPC contract and grant checks. */
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+const {randomUUID}=require('node:crypto')
+const {createModernTaskDatabase,actor,ids}=require('./helpers/modern-task-db.cjs')
+const {createFoundationsDatabase}=require('./helpers/daycare-foundations-db.cjs')
+const {assignmentReview}=require('./helpers/load-ts.cjs')('lib/task-assignment-access.ts')
+const migration='20270101044100_task_assignment_access_review.sql'
+const read=name=>fs.readFileSync(path.join(__dirname,'../supabase/migrations',name),'utf8').replace(/\r\n/g,'\n')
+const get=async(db,sql,args=[]) => (await db.query(sql,args)).rows[0].value
+const review=(db,org,user,task,recipient,action,classId=null)=>get(db,'SELECT public.task_assignment_access_review($1,$2,$3,$4,$5,$6) value',[org,user,task,recipient,action,classId])
+const denied={code:'42501'}
+
+test('review contract accepts only exact request, bounded labels and complete verified booleans',()=>{
+ const request={organizationId:randomUUID(),userId:randomUUID(),taskId:randomUUID(),assigneeId:randomUUID(),action:'attendance',classId:randomUUID()}
+ const classes=[{id:request.classId,name:'Sunshine Classroom',branchName:'North'}]
+ const good={...request,classes,moreClasses:false,recordingAllowed:true,classroomAssigned:true,reportingReady:true}
+ assert.deepEqual(assignmentReview(good,request),good)
+ for(const shape of [null,{...good,userId:randomUUID()},{...good,assigneeId:randomUUID()},{...good,classId:null},{...good,action:'meals'},
+  {...good,recordingAllowed:null},{...good,classroomAssigned:1},{...good,reportingReady:undefined},{...good,classes:[]},
+  {...good,classes:[...classes,...classes]},{...good,classes:[{...classes[0],name:''}]},{...good,moreClasses:'yes'}]){
+  assert.equal(assignmentReview(shape,request),null)
+ }
+ const list={...good,classId:null,recordingAllowed:null,classroomAssigned:null,reportingReady:null}
+ assert.deepEqual(assignmentReview(list,{...request,classId:null}),list)
+ assert.equal(assignmentReview({...list,recordingAllowed:true},{...request,classId:null}),null)
+})
+
+test('modern personal task manager: access preview uses actual record grants, current class and branch, exact tenant/identity; read only',async()=>{
+ const {db,fixture:f}=await createModernTaskDatabase()
+ const check=(action,cls=f.classId,user=ids.owner,recipient=f.receiver,task=f.personal,org=ids.org)=>review(db,org,user,task,recipient,action,cls)
+ try{
+  await db.exec('RESET ROLE');await db.exec(read(migration))
+  for(const schema of ['public','rejoyce_security'])assert.equal(await get(db,"SELECT has_function_privilege('service_role',$1,'EXECUTE') value",[`${schema}.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid)`]),false)
+  const foreignClass=randomUUID(),inactiveClass=randomUUID()
+  await db.query("INSERT INTO rejoyce_security.activity_classes(id,organization_id,branch_id,name,active) VALUES($1,$2,$3,'Foreign classroom',true),($4,$5,$6,'Inactive classroom',false)",[foreignClass,ids.foreignOrg,ids.foreignBranch,inactiveClass,ids.org,ids.south])
+  await actor(db)
+  let listed=await check('attendance',null)
+  assert.deepEqual(listed.classes,[{id:f.classId,name:'Sunshine Classroom',branchName:'North'}])
+  assert.equal(listed.recordingAllowed,null);assert.equal(listed.classroomAssigned,null);assert.equal(listed.reportingReady,null)
+  assert.deepEqual(Object.keys(listed).sort(),['organizationId','userId','taskId','assigneeId','action','classId','classes','moreClasses','recordingAllowed','classroomAssigned','reportingReady'].sort())
+  let result=await check('attendance')
+  assert.equal(result.recordingAllowed,false);assert.equal(result.classroomAssigned,false);assert.equal(result.reportingReady,true)
+  assert.equal((await check('meals')).recordingAllowed,false)
+  for(const task of [f.shared,f.classIndividual,f.response,f.closed,f.older,f.legacy,randomUUID()])await assert.rejects(check('attendance',f.classId,ids.owner,f.receiver,task),denied)
+  await assert.rejects(check('attendance',f.classId,ids.owner,f.foreign),denied)
+  await assert.rejects(check('attendance',f.classId,ids.owner,ids.staff),denied)
+  await assert.rejects(check('attendance',foreignClass),denied)
+  await assert.rejects(check('attendance',inactiveClass),denied)
+  await assert.rejects(check('attendance',f.classId,ids.staff),denied)
+  await assert.rejects(check('attendance',f.classId,ids.owner,f.receiver,f.personal,ids.foreignOrg),denied)
+  await assert.rejects(check('clinical',f.classId),{code:'22023'})
+  await actor(db,ids.staff,ids.staffDevice);await assert.rejects(check('attendance',f.classId,ids.staff),denied)
+  await actor(db,f.foreign,f.foreignDevice);await assert.rejects(check('attendance',f.classId,f.foreign,f.receiver,f.personal,ids.foreignOrg),denied)
+  await db.exec('RESET ROLE; SET ROLE anon')
+  await assert.rejects(check('attendance'),denied)
+  await db.exec('RESET ROLE')
+  await db.query('INSERT INTO public.user_permissions(user_id,organization_id,can_view_attendance,can_record_attendance) VALUES($1,$2,true,false)',[f.receiver,ids.org])
+  await db.query('INSERT INTO rejoyce_security.activity_class_staff VALUES($1,$2,$3)',[ids.org,f.classId,f.receiver])
+  await db.query('INSERT INTO rejoyce_security.attendance_scopes VALUES($1,$2,$3)',[ids.org,f.receiver,ids.south])
+  await db.query('INSERT INTO rejoyce_security.meal_scopes(organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version) VALUES($1,$2,$3,true,false,true,1)',[ids.org,f.receiver,ids.north])
+  await actor(db)
+  result=await check('attendance');assert.equal(result.classroomAssigned,true);assert.equal(result.recordingAllowed,false)
+  assert.equal((await check('meals')).recordingAllowed,false,'meal planning/review does not confer recording authority')
+  await db.exec('RESET ROLE')
+  await db.query('UPDATE public.user_permissions SET can_record_attendance=true WHERE user_id=$1',[f.receiver])
+  await actor(db)
+  assert.equal((await check('attendance')).recordingAllowed,false,'record grant without correct branch scope is insufficient')
+  await db.exec('RESET ROLE')
+  await db.query('UPDATE rejoyce_security.attendance_scopes SET branch_id=$1 WHERE user_id=$2',[ids.north,f.receiver])
+  await db.query('UPDATE rejoyce_security.meal_scopes SET record_meals=true WHERE user_id=$1',[f.receiver])
+  const admin=randomUUID(),adminDevice=randomUUID()
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',[admin,'manager@example.invalid'])
+  await db.query("INSERT INTO public.users(id,organization_id,email,full_name,role,status,pin_hash,pin_reset_required) VALUES($1,$2,'manager@example.invalid','Synthetic manager','admin','active','synthetic',false)",[admin,ids.org])
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[adminDevice,admin])
+  await db.query("INSERT INTO public.device_sessions(session_id,user_id,full_auth_at,last_pin_at,unlocked_until) VALUES($1,$2,now(),now(),now()+interval '1 day')",[adminDevice,admin])
+  await db.query('INSERT INTO public.user_permissions(user_id,organization_id,can_manage_clients) VALUES($1,$2,true)',[admin,ids.org])
+  const before=await get(db,"SELECT jsonb_build_object('teacher',(SELECT teacher_id FROM public.tasks WHERE id=$1),'attendance',(SELECT count(*) FROM rejoyce_security.attendance_events),'meals',(SELECT count(*) FROM rejoyce_security.meal_participation),'commands',(SELECT count(*) FROM rejoyce_security.task_command_operations)) value",[f.personal])
+  await actor(db,admin,adminDevice)
+  assert.equal((await check('attendance',f.classId,admin)).recordingAllowed,true)
+  assert.equal((await check('meals',f.classId,admin)).recordingAllowed,true)
+  await db.exec('RESET ROLE')
+  assert.deepEqual(await get(db,"SELECT jsonb_build_object('teacher',(SELECT teacher_id FROM public.tasks WHERE id=$1),'attendance',(SELECT count(*) FROM rejoyce_security.attendance_events),'meals',(SELECT count(*) FROM rejoyce_security.meal_participation),'commands',(SELECT count(*) FROM rejoyce_security.task_command_operations)) value",[f.personal]),before)
+  await db.query('UPDATE public.user_permissions SET can_manage_clients=false WHERE user_id=$1',[admin])
+  await actor(db,admin,adminDevice);await assert.rejects(check('attendance',f.classId,admin),denied)
+  await db.exec('RESET ROLE')
+  await db.query('UPDATE rejoyce_security.meal_scopes SET record_meals=false WHERE user_id=$1',[f.receiver])
+  await db.query('DELETE FROM rejoyce_security.activity_class_staff WHERE class_id=$1 AND user_id=$2',[f.classId,f.receiver])
+  await actor(db)
+  result=await check('meals');assert.equal(result.recordingAllowed,false);assert.equal(result.classroomAssigned,false)
+  await db.exec('RESET ROLE')
+  await db.query("UPDATE rejoyce_security.session_policy SET enforced=true WHERE singleton")
+  await db.query("UPDATE public.device_sessions SET unlocked_until=now()-interval '1 second' WHERE session_id=$1",[ids.device])
+  await actor(db);await assert.rejects(check('attendance'),denied)
+ }finally{await db.close()}
+})
+
+test('isolated old task schema: read-only review does not require any customer task-accountability tables',async()=>{
+ const db=await createFoundationsDatabase()
+ try{
+  await db.exec('RESET ROLE')
+  for(const file of ['20261116010521_meal_operations_foundation.sql','20261129081348_admin_daily_checklist.sql','20261129090301_meal_attendance_workspace.sql',migration])await db.exec(read(file))
+  const task=randomUUID(),cls=randomUUID()
+  await db.query("INSERT INTO public.tasks(id,organization_id,teacher_id,title,completed,generated_date) VALUES($1,$2,$3,'Confirm lunch participation',false,current_date)",[task,ids.org,ids.owner])
+  await db.query("INSERT INTO rejoyce_security.activity_classes(id,organization_id,branch_id,name) VALUES($1,$2,$3,'Practice classroom')",[cls,ids.org,ids.north])
+  await db.query('INSERT INTO rejoyce_security.activity_class_staff VALUES($1,$2,$3)',[ids.org,cls,ids.staff])
+  await actor(db)
+  let result=await review(db,ids.org,ids.owner,task,ids.staff,'meals',cls)
+  assert.equal(result.recordingAllowed,false);assert.equal(result.classroomAssigned,true)
+  await db.exec('RESET ROLE')
+  await db.query('INSERT INTO rejoyce_security.meal_scopes(organization_id,user_id,branch_id,plan_meals,record_meals,review_meals,version) VALUES($1,$2,$3,false,true,false,1)',[ids.org,ids.staff,ids.north])
+  await actor(db)
+  result=await review(db,ids.org,ids.owner,task,ids.staff,'meals',cls);assert.equal(result.recordingAllowed,true)
+  await db.exec('RESET ROLE')
+  assert.equal(await get(db,'SELECT teacher_id value FROM public.tasks WHERE id=$1',[task]),ids.owner)
+  assert.equal(await get(db,'SELECT count(*)::int value FROM rejoyce_security.meal_participation'),0)
+ }finally{await db.close()}
+})
