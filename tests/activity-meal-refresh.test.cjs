@@ -193,3 +193,58 @@ test('ambiguous start meal refuses another write until the day is reread, then r
  assert.equal(retry.args.p_operation,call.args.p_operation);assert.equal(opened,'new-meal')
  h.cleanup()
 })
+
+test('meal workspace remounts for explicit grant/identity checks and actual lock, not unchanged scope',()=>{
+ Object.assign(caps,{meals:true,owner:true,reportingTimezone:'UTC'})
+ const h=mount('components/MealsWorkspace.tsx','default',{})
+ const initial=component(h.render(),'MealWorkspace')
+ assert.ok(initial);assert.equal(component(h.render(),'MealWorkspace').key,initial.key)
+ h.event('rejoyce:capabilities-changed')
+ const revised=component(h.render(),'MealWorkspace');assert.notEqual(revised.key,initial.key)
+ caps.canWrite=false
+ const readOnly=component(h.render(),'MealWorkspace');assert.notEqual(readOnly.key,revised.key)
+ caps.reportingTimezone='America/Chicago'
+ const zone=component(h.render(),'MealWorkspace');assert.notEqual(zone.key,readOnly.key)
+ h.event('rejoyce:device-state','locked');assert.equal(component(h.render(),'MealWorkspace'),undefined)
+ h.event('rejoyce:device-state','unlocked');assert.ok(component(h.render(),'MealWorkspace'))
+ Object.assign(caps,{canWrite:true,owner:undefined,reportingTimezone:undefined,meals:undefined})
+ h.cleanup()
+})
+
+test('meal record rejects wrong identity read and ignores old read/write responses after actual auth or lock changes',async()=>{
+ const first=mount('components/MealsWorkspace.tsx','RecordMeal',{scope,id:'meal',refreshDay(){}})
+ await first.answer('meal_record',{...initialRecord,userId:'other'})
+ assert.equal(component(first.render(),'Participant'),undefined)
+ first.cleanup()
+ const waiting=mount('components/MealsWorkspace.tsx','RecordMeal',{scope,id:'meal',refreshDay(){}})
+ waiting.auth('TOKEN_REFRESHED','user')
+ waiting.auth('SIGNED_IN','other')
+ await waiting.answer('meal_record',initialRecord)
+ assert.equal(component(waiting.render(),'Participant'),undefined)
+ waiting.cleanup()
+ let revisions=0
+ const saving=mount('components/MealsWorkspace.tsx','RecordMeal',{scope,id:'meal',refreshDay:()=>revisions++})
+ await saving.answer('meal_record',initialRecord)
+ const mark=component(saving.render(),'Participant').props.mark
+ const operation=mark(child,'participated','')
+ saving.event('rejoyce:device-state','locked')
+ await saving.answer('meal_command',{id:'result'})
+ assert.equal(await operation,false);assert.equal(saving.pending.length,0)
+ assert.equal(component(saving.render(),'Participant'),undefined);assert.equal(revisions,0)
+ assert.equal(await mark(child,'participated',''),false)
+ saving.cleanup()
+})
+
+test('start meal does not reopen prior service after an explicit capability invalidation',async()=>{
+ let opened=''
+ const h=mount('components/MealsWorkspace.tsx','StartMeal',{data:initialDay,timezone:'UTC',plan:initialPlan,verifiedRevision:1,checking:false,onOpen:id=>{opened=id},onCancel(){},onRefresh(){}})
+ let tree=h.render()
+ find(tree,n=>n.type==='input'&&n.props.type==='time').props.onChange({currentTarget:{value:'12:00'}})
+ tree=h.render();find(tree,n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({currentTarget:{checked:true}})
+ const submission=h.render().props.onSubmit({preventDefault(){}})
+ h.event('rejoyce:capabilities-changed')
+ await h.answer('start_meal_service',{id:'old-service'})
+ await submission;assert.equal(opened,'')
+ assert.equal(button(h.render(),'Save and take attendance'),undefined)
+ h.cleanup()
+})

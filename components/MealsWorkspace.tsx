@@ -68,11 +68,18 @@ function mealCommand(type: string, id: string | null, version: number, action: s
 
 export default function MealsWorkspace() {
   const params = useSearchParams()
-  const [revision, setRevision] = useState(0)
+  const [revision, setRevision] = useState(0), [locked, setLocked] = useState(false)
   useEffect(() => {
     const repeat = () => setRevision(value => value + 1)
+    const device = (event: Event) => setLocked((event as CustomEvent<string>).detail !== "unlocked")
     window.addEventListener(deepFocusRepeatEvent, repeat)
-    return () => window.removeEventListener(deepFocusRepeatEvent, repeat)
+    window.addEventListener("rejoyce:capabilities-changed", repeat)
+    window.addEventListener("rejoyce:device-state", device)
+    return () => {
+      window.removeEventListener(deepFocusRepeatEvent, repeat)
+      window.removeEventListener("rejoyce:capabilities-changed", repeat)
+      window.removeEventListener("rejoyce:device-state", device)
+    }
   }, [])
   const requestedClass = taskFocusToken(params.get("class"))?.slice(5) ?? ""
   const requestedDay = parseTaskDate(params.get("date"))
@@ -87,7 +94,8 @@ export default function MealsWorkspace() {
     {subscription?.classroomPlan?.tier === "free" && <aside className="rj-card space-y-2 p-4"><p>Meal review and staff/non-program meal counts are locked on Free. Center unlocks these for $49 USD/month. Basic meal recording and access to saved records remain available.</p><Link href="/billing" className="rj-button rj-button-secondary rj-button-action">View plan</Link></aside>}
     {error ? <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Retry access</button></div> :
       loading ? <p role="status">Checking meal access…</p> :
-      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal, revision])}
+      locked ? <p role="status">Unlock your device to continue meals.</p> :
+      caps?.meals ? <MealWorkspace key={JSON.stringify([caps.organizationId, caps.userId, caps.owner, caps.canWrite, caps.reportingTimezone, params.get("queue"), requestedClass, requestedDay, requestedPage, requestedMeal, revision])}
         organizationId={caps.organizationId} userId={caps.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} requestedClass={requestedClass} requestedDay={requestedDay} requestedPage={requestedPage} requestedMeal={requestedMeal} /> :
       <p>Ask your organization owner for access to record or review meals.</p>}
   </div></PaidMeals.Provider>
@@ -261,12 +269,23 @@ function StartMeal({ data, timezone, plan, verifiedRevision, checking, onOpen, o
   const frozen = busy || denied || checking || (blockedAt !== null && verifiedRevision <= blockedAt)
   const rosterKey = JSON.stringify([data.classVersion, data.currentRoster.map(child => child.id)])
   const operation = useRef<{ key: string; id: string } | null>(null)
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    const invalidate = () => { active.current = false; setDenied(true); setError("Meal access changed. Open a verified service again.") }
+    const device = (event: Event) => { if ((event as CustomEvent<string>).detail !== "unlocked") invalidate() }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session || session.user.id !== data.userId) invalidate()
+    })
+    window.addEventListener("rejoyce:capabilities-changed", invalidate); window.addEventListener("rejoyce:device-state", device)
+    return () => { active.current = false; subscription.unsubscribe(); window.removeEventListener("rejoyce:capabilities-changed", invalidate); window.removeEventListener("rejoyce:device-state", device) }
+  }, [data.userId])
   const instants = time ? civilCandidates(`${data.day}T${time}`, timezone) : []
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     const instant = instants.length === 1 ? instants[0] : instants.find(value => value === occurrence)
-    if (!instant || !slot || confirmed !== rosterKey || frozen) return
+    if (!active.current || !instant || !slot || confirmed !== rosterKey || frozen) return
     const payload = {
       p_class: data.classId, p_day: data.day, p_slot: slot, p_served: instant, p_food: food.trim(),
       p_class_version: data.classVersion, p_roster: data.currentRoster.map(child => child.id),
@@ -278,14 +297,16 @@ function StartMeal({ data, timezone, plan, verifiedRevision, checking, onOpen, o
     setError("")
     try {
       const record = await mealRequest<{ id: string }>("start_meal_service", { ...payload, p_operation: operation.current.id })
+      if (!active.current) return
       if (!record?.id) throw new Error("Meal service could not be confirmed.")
       onOpen(record.id)
     } catch (error) {
+      if (!active.current) return
       setError(message(error))
       if (mealAccessDenied(error)) setDenied(true)
       if (requiresMealReread(error)) { setBlockedAt(verifiedRevision); onRefresh() }
     }
-    finally { setBusy(false) }
+    finally { if (active.current) setBusy(false) }
   }
 
   if (denied) return <div role="alert" className="rj-card p-4">{error} <button type="button" className={button} onClick={onCancel}>Close</button></div>
@@ -345,19 +366,30 @@ function RecordMeal({ scope, id, refreshDay }: { scope: Scope; id: string; refre
   const locked = busy || checking
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; verifiedRecord.current = null }
-  }, [])
+    const invalidate = () => {
+      mounted.current = false; verifiedRecord.current = null; setRecord(null); setError("Meal access changed. Reopen the verified service."); setBusy(false)
+    }
+    const device = (event: Event) => { if ((event as CustomEvent<string>).detail !== "unlocked") invalidate() }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session || session.user.id !== userId) invalidate()
+    })
+    window.addEventListener("rejoyce:capabilities-changed", invalidate); window.addEventListener("rejoyce:device-state", device)
+    return () => {
+      mounted.current = false; verifiedRecord.current = null; subscription.unsubscribe()
+      window.removeEventListener("rejoyce:capabilities-changed", invalidate); window.removeEventListener("rejoyce:device-state", device)
+    }
+  }, [userId])
   useEffect(() => {
     let live = true
     reading.current = true; setChecking(true)
     void verifiedMealRecord({ organizationId, userId }, id).then(result => {
-      if (live) { const current = sameVerified(verifiedRecord.current, result); verifiedRecord.current = current; setRecord(current); setError("") }
-    }).catch(error => { if (live) { verifiedRecord.current = null; setRecord(null); setError(message(error)) } })
-      .finally(() => { if (live) { reading.current = false; setChecking(false) } })
+      if (live && mounted.current) { const current = sameVerified(verifiedRecord.current, result); verifiedRecord.current = current; setRecord(current); setError("") }
+    }).catch(error => { if (live && mounted.current) { verifiedRecord.current = null; setRecord(null); setError(message(error)) } })
+      .finally(() => { if (live && mounted.current) { reading.current = false; setChecking(false) } })
     return () => { live = false }
   }, [organizationId, userId, id, reload])
 
-  const retryRecord = () => { reading.current = true; setChecking(true); setReload(n => n + 1) }
+  const retryRecord = () => { if (!mounted.current) return; reading.current = true; setChecking(true); setReload(n => n + 1) }
   async function save(write: () => Promise<unknown>, fromRoster = false) {
     if (busy || inFlight.current || reading.current || !mounted.current || !record || verifiedRecord.current !== record) return false
     // Some quick-action controls disappear after a successful record. Keep keyboard focus in the roster workflow.
