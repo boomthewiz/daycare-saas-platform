@@ -182,8 +182,11 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   // Dismiss it through the actual control; don't acknowledge or alter work.
   const dismissTaskToast=teacher.getByRole('button',{name:'Dismiss task notification'})
   if(await dismissTaskToast.isVisible()){
+   const unreadAlert=teacher.getByText('1 task alerts to review',{exact:true})
+   await unreadAlert.waitFor({state:'attached'})
    await dismissTaskToast.click()
    await dismissTaskToast.waitFor({state:'hidden'})
+   await unreadAlert.waitFor({state:'attached'})
    await assertStable()
    assert.equal(await day.getByText('1 pending on first assigned task page',{exact:true}).count(),1)
   }
