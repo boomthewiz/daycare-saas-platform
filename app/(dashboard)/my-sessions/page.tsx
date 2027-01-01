@@ -122,7 +122,7 @@ function VerifiedMySessions({ userId,clinical }: { userId: string;clinical:boole
         } = await supabase.auth.getUser()
 
         if (request !== generation.current) return
-        if (userError) throw userError
+        if (userError) throw new Error("Unable to verify the current account.")
         if (user?.id !== userId) {
           throw Object.assign(new Error("Sign in again to see your sessions."), { status: 401 })
         }
@@ -169,7 +169,7 @@ function VerifiedMySessions({ userId,clinical }: { userId: string;clinical:boole
         const groups=await readGroupActivities({assigned:true})
         if (request !== generation.current) return
         const raw=[...result.data,...groups] as unknown as AssignedSession[]
-        if(raw.some(row=>!row||typeof row.id!=="string"||typeof row.status!=="string"||typeof row.session_type!=="string"||(!row.group_activity&&row.provider_id!==userId)))throw new Error("Unable to verify your assigned sessions.")
+        if(raw.some(row=>!row||typeof row.id!=="string"||typeof row.status!=="string"||typeof row.session_type!=="string"||(!row.group_activity&&(row.provider_id!==userId||(row.workflow_intent!=="clinical"&&row.workflow_intent!=="activity")))))throw new Error("Unable to verify your assigned sessions.")
         const assigned=raw.filter(row=>clinical||row.workflow_intent==="activity"||row.group_activity===true)
         assigned.sort((a, b) =>
           new Date(a.scheduled_start || 0).getTime() - new Date(b.scheduled_start || 0).getTime() || a.id.localeCompare(b.id))
@@ -508,7 +508,7 @@ function FeaturedSessionCard({
   )
 
   return (
-    session.workflow_intent === "activity" ? <article className="rj-card p-5"><h3 className="rj-heading-3">{session.activity_title || getClientName(session.clients)}</h3><p>Activity scheduled · {formatLabel(session.session_type)}</p><p>No clinical targets or note required. Attendance is separate.</p><Link className="rj-button rj-button-primary mt-3" href={stale?"#":`/activity/${session.id}`} aria-disabled={stale} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined}>View activity</Link></article> : <article className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-teal-100)] bg-white p-6 shadow-[var(--rj-shadow-medium)]">
+    session.workflow_intent === "activity" ? <article className="rj-card p-5"><h3 className="rj-heading-3">{session.activity_title || getClientName(session.clients)}</h3><p>Activity scheduled · {formatLabel(session.session_type)}</p><p>No clinical targets or note required. Attendance is separate.</p><Link className={`rj-button mt-3 ${stale?"rj-button-secondary opacity-55":"rj-button-primary"}`} href={stale?"#":`/activity/${session.id}`} aria-disabled={stale} tabIndex={stale?-1:undefined} onClick={stale?event=>event.preventDefault():undefined}>View activity</Link></article> : <article className="relative overflow-hidden rounded-[var(--rj-radius-xl)] border border-[var(--rj-teal-100)] bg-white p-6 shadow-[var(--rj-shadow-medium)]">
       <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[var(--rj-teal-100)] opacity-65" />
 
       <div className="relative">
