@@ -69,7 +69,6 @@
   display: inline-flex;
   min-inline-size: 0;
   max-inline-size: 100%;
-  text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
   min-height: var(--rj-touch-target);

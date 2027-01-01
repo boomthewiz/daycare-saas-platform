@@ -52,7 +52,7 @@ export default function BranchSelector() {
 
   useEffect(close, [pathname])
 
-  return <details ref={details} data-rj-branch-picker className="min-w-0 max-w-60 grow sm:relative sm:grow-0"
+  return <details ref={details} data-rj-branch-picker className="min-w-0 max-w-60 flex-1 sm:relative sm:flex-none"
     onKeyDown={event => {
       if (event.key !== "Escape" || !event.currentTarget.open) return
       event.preventDefault()
@@ -62,7 +62,7 @@ export default function BranchSelector() {
     <summary ref={summary} aria-label={`Switch branch: ${branchCaption}`} title={branchCaption}
       className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-full border border-[var(--rj-border)] bg-[var(--rj-surface)] px-2 text-sm font-semibold text-[var(--rj-text-primary)] hover:bg-[var(--rj-teal-50)] focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-2 sm:px-3 [&::-webkit-details-marker]:hidden">
       <MapPin size={15} aria-hidden="true" className="hidden shrink-0 sm:block" />
-      <span className="truncate">{branchCaption}</span>
+      <span className="min-w-0 flex-1 truncate">{branchCaption}</span>
       <ChevronDown size={13} aria-hidden="true" className="shrink-0" />
     </summary>
     <div data-rj-popover className="rj-glass-popup absolute inset-x-2 top-full z-40 mt-2 max-h-[min(65dvh,28rem)] overflow-y-auto overscroll-contain rounded-2xl border p-2 sm:right-auto sm:left-0 sm:w-72">

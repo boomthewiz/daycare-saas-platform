@@ -299,6 +299,7 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
     </div>}
     <dialog ref={panel} id={id} aria-labelledby={title} className={`${styles.panel} ${handoffStyles.panel}`} data-workspace-popup
       onClose={() => {
+        if (panel.current?.open) return
         setPanelOpen(false); assignments.dismiss()
         if (!navigating.current && active.current && !document.hidden) {
           const target = opener.current
@@ -323,7 +324,7 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
           {data.pending > 0 && <><h3 className="rj-heading-3">Incoming handoffs</h3>
             <ul className="space-y-3">{data.rows.filter(row => row.incoming_pending).map(renderReceipt)}</ul></>}
         </>}
-        {assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
+        {panelOpen && assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
           <div className="flex items-center gap-1"><h3 className="rj-heading-3">Assigned work today</h3><ContextTooltip label="About task alerts">Personal pending tasks only. Review status stays in this tab.</ContextTooltip></div>
           {assignments.failed ? <p role="alert">Task alerts could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={assignments.recheck}>Retry task alerts</button></p> : !assignments.data ? <p role="status">Checking task alerts…</p> : <>
             <p className="text-sm">{assignments.unread.length} to review · {assignments.data.items.length} pending{assignments.data.partial ? " in checked pages" : ""} · {assignments.data.date}</p>
