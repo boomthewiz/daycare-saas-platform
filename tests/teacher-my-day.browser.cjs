@@ -7,7 +7,7 @@ const migrations=['20261116010521_meal_operations_foundation.sql','2026112908134
 const rpcArgs={effective_capabilities:[],current_organization_id:[],account_service_model:[],scheduling_timezone:[],subscription_access:['p_session_id'],attendance_context:[],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],my_day_classrooms:['p_org','p_user'],classroom_handoff_workspace:['p_org','p_user','p_options'],activity_schedule:['p_session'],list_group_activities:['p_from','p_to','p_branch','p_child','p_assigned','p_page']}
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
- const contexts=[],errors=[],calls=[]
+ const contexts=[],errors=[],calls=[],capabilitySamples=[]
  let pending=Promise.resolve(),failRoster=false,failAttendance=false,rosterGate=null,rosterReached=null
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
@@ -61,7 +61,9 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
        if(!Object.hasOwn(rpcArgs,name))throw new Error('Unexpected RPC '+name)
        const body=req.postDataJSON()||{},keys=rpcArgs[name];calls.push({userId,name,body})
        if(((name==='my_day_classrooms'&&failRoster)||(name==='attendance_context'&&failAttendance))&&userId===ids.staff)throw Object.assign(new Error('Synthetic offline'),{code:'OFFLINE'})
-       return (await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,keys.map(key=>body[key]??null))).rows[0].v
+       const value=(await db.query(`SELECT public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,keys.map(key=>body[key]??null))).rows[0].v
+       if(name==='effective_capabilities'&&userId===ids.staff)capabilitySamples.push({owner:value.owner,attendance:value.attendance,clinical:value.clinical,canWrite:value.canWrite,reportingToday:value.reportingToday,adminDailySummary:value.adminDailySummary,handoffs:value.handoffs})
+       return value
       }
       if(req.method()!=='GET'||!['users','organization_locations','organization_terminology','sessions'].includes(name))throw new Error('Unexpected '+req.method()+' '+url.pathname)
       if(name==='sessions' && userId===ids.staff && url.searchParams.has('workflow_intent')) {
@@ -120,6 +122,11 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   }
   // Hold a real roster read while the verified screen is visible. A routine
   // refresh or return from a background tab must not unmount its DOM.
+  await teacher.bringToFront()
+  await teacher.evaluate(()=>{
+   window.__myDayScopeEvents=[]
+   for(const name of ['rejoyce:capabilities-changed','rejoyce:branches-changed','rejoyce:device-state'])window.addEventListener(name,event=>window.__myDayScopeEvents.push({name,detail:event.detail??null}))
+  })
   const stableRoom=await day.getByText('Sunshine Classroom',{exact:true}).elementHandle()
   const stableTask=await day.getByRole('link',{name:'Check art supplies'}).elementHandle()
   const refreshButton=day.getByRole('button',{name:'Refresh My Day'})
@@ -135,6 +142,13 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
     const completed=teacher.waitForResponse(response=>response.url().endsWith('/rpc/my_day_classrooms')&&response.ok())
     rosterGate=null;rosterReached=null;release()
     await completed
+   }catch(cause){
+    console.error('Held My Day check diagnostics',JSON.stringify({
+     visible:await teacher.evaluate(()=>({hidden:document.hidden,visibility:document.visibilityState,scopeEvents:window.__myDayScopeEvents})),
+     myDay:await day.count(),text:(await teacher.locator('body').innerText()).slice(0,2500),capabilities:capabilitySamples.slice(-5),
+     calls:calls.filter(call=>call.userId===ids.staff).slice(-12).map(call=>call.name),errors
+    }))
+    throw cause
    }finally{clearTimeout(timeout);rosterGate=null;rosterReached=null;release()}
   }
   async function assertStable(){
@@ -153,14 +167,16 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   // permissions; the return revalidates while the confirmed DOM is retained.
   await teacher.evaluate(()=>{
    Object.defineProperty(document,'hidden',{configurable:true,value:true})
+   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
    document.dispatchEvent(new Event('visibilitychange'))
   })
   await assertStable()
   await holdRoster(()=>teacher.evaluate(()=>{
    Object.defineProperty(document,'hidden',{configurable:true,value:false})
+   Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})
    document.dispatchEvent(new Event('visibilitychange'))
-   delete document.hidden
   }),assertStable)
+  await teacher.evaluate(()=>{delete document.hidden;delete document.visibilityState})
   await assertStable()
   await holdRoster(()=>refreshButton.click(),async()=>{
    await assertStable()

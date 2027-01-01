@@ -148,6 +148,11 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
       lastSnapshot.current=null;setSnapshot(null)
       setReadState({scope:readScope,loading:!!readScope,error:"",stale:false})
     }
+    if(!branchReadAllowed&&readScope&&lastSnapshot.current?.scope===readScope){
+      // Retain the branch outage state through directory recovery until the
+      // calendar itself has been successfully re-read in the verified scope.
+      setReadState(previous=>previous.scope===readScope&&previous.stale?previous:{scope:readScope,loading:false,stale:true,error:"Last verified scheduled work shown. Recheck before opening work."})
+    }
     if(!readScope||!orgId||!userId||!branchReadAllowed)return()=>{active=false}
     const org=orgId,user=userId
     void Promise.resolve().then(async()=>{
