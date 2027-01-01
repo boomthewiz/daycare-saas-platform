@@ -19,7 +19,7 @@ import { useOrganizationWriteAccess } from "@/components/SubscriptionWriteContro
 import { supabase } from "@/lib/supabase"
 import { addDays, localDate, parseLocalDate, placeEvents, weekStart } from "@/lib/calendar"
 import { readCalendarSessions, type CalendarSession } from "@/lib/calendar-data"
-import { isTransientWorkspaceRead } from "@/lib/background-workspace-read"
+import { isTransientWorkspaceRead, workspaceReadError } from "@/lib/background-workspace-read"
 
 function subscribeMobile(callback: () => void) {
   const media = window.matchMedia("(max-width: 639px)")
@@ -129,8 +129,9 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
       const next={scope,allowed:!error&&data===true,error:error?"Unable to check scheduling permissions. Try refreshing.":""}
       setPermissions(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     })
-    void supabase.from("session_types").select("code,name").eq("organization_id",org).then(({data,error})=>{
+    void supabase.from("session_types").select("code,name").eq("organization_id",org).then(({data,error,status})=>{
       if(!active)return
+      if(error&&isTransientWorkspaceRead(workspaceReadError(error,status)))return
       const next=error||!Array.isArray(data)?null:{scope,names:Object.fromEntries(data.map(type=>[type.code,type.name]))}
       setTypes(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     })
@@ -148,7 +149,7 @@ export default function ScheduleCalendar({ page = "calendar" }: { page?: "calend
     const org=orgId,user=userId
     void Promise.resolve().then(async()=>{
       const identity=await supabase.auth.getUser()
-      if(identity.error)throw identity.error
+      if(identity.error)throw new Error("Unable to verify the current calendar account.")
       if(identity.data.user?.id!==user)throw Object.assign(new Error("Calendar account changed."),{status:401})
       return readCalendarSessions(new Date(dayBoundary(startKey,timezone)),new Date(dayBoundary(endKey,timezone)),branch.selectedBranchId,org)
     }).then(rows=>{
