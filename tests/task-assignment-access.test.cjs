@@ -30,6 +30,7 @@ test('modern personal task manager: access preview uses actual record grants, cu
  const check=(action,cls=f.classId,user=ids.owner,recipient=f.receiver,task=f.personal,org=ids.org)=>review(db,org,user,task,recipient,action,cls)
  try{
   await db.exec('RESET ROLE');await db.exec(read(migration))
+  for(const schema of ['public','rejoyce_security'])assert.equal(await get(db,"SELECT has_function_privilege('service_role',$1,'EXECUTE') value",[`${schema}.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid)`]),false)
   const foreignClass=randomUUID(),inactiveClass=randomUUID()
   await db.query("INSERT INTO rejoyce_security.activity_classes(id,organization_id,branch_id,name,active) VALUES($1,$2,$3,'Foreign classroom',true),($4,$5,$6,'Inactive classroom',false)",[foreignClass,ids.foreignOrg,ids.foreignBranch,inactiveClass,ids.org,ids.south])
   await actor(db)

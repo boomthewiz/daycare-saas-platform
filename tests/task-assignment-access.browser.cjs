@@ -76,7 +76,7 @@ const rpcArgs={task_assignment_access_review:['p_org','p_user','p_task','p_assig
   await task.getByRole('button',{name:'Recheck access'}).click()
   await task.getByText('Recording permission and classroom assignment verified.').waitFor()
   await inspect('DELETE FROM rejoyce_security.attendance_scopes WHERE user_id=$1',[f.receiver])
-  await task.getByRole('button',{name:'Recheck access'}).click()
+  await owner.evaluate(()=>window.dispatchEvent(new Event('rejoyce:capabilities-changed')))
   await task.getByText('Recipient lacks attendance recording access for this branch.').waitFor()
   assert.equal(await task.getByText('Recording permission and classroom assignment verified.').count(),0)
   assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'390px review does not overflow horizontally')

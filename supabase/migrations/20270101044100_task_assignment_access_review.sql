@@ -10,6 +10,9 @@ DECLARE org uuid; actor uuid:=auth.uid(); task_shape jsonb; target_role text;
  recording boolean; assigned boolean; ready boolean;
 BEGIN
  PERFORM rejoyce_security.require_unlocked();
+ IF rejoyce_security.session_is_unlocked() IS DISTINCT FROM true THEN
+  RAISE EXCEPTION 'Task assignment review unavailable' USING ERRCODE='42501';
+ END IF;
  org:=public.current_organization_id();
  IF org IS NULL OR actor IS NULL OR p_org IS DISTINCT FROM org OR p_user IS DISTINCT FROM actor
     OR NOT EXISTS(SELECT 1 FROM public.users u WHERE u.id=actor AND u.organization_id=org AND u.status='active' AND u.role IN ('owner','admin'))
@@ -82,9 +85,10 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  SELECT rejoyce_security.task_assignment_access_review(p_org,p_user,p_task,p_assignee,p_action,p_class)
 $$;
 REVOKE ALL ON FUNCTION rejoyce_security.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid),
- public.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated;
+ public.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION rejoyce_security.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid),
  public.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid) TO authenticated;
 COMMENT ON FUNCTION public.task_assignment_access_review(uuid,uuid,uuid,uuid,text,uuid) IS
  'Read-only, optional manager check of explicit attendance/meal recording permissions and classroom membership for a proposed personal assignment. No authorization or assignment mutation; task completion is not a care record.';
+NOTIFY pgrst,'reload schema';
 COMMIT;

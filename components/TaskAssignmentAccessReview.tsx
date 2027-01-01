@@ -3,12 +3,24 @@ import {useEffect,useRef,useState} from "react"
 import {supabase} from "@/lib/supabase"
 import {assignmentReview,type AssignmentReview,type AssignmentReviewAction,type AssignmentReviewRequest} from "@/lib/task-assignment-access"
 import {ContextTooltip} from "@/components/ContextHelp"
+import {useEffectiveCapabilities} from "@/components/EffectiveCapabilitiesProvider"
 
 type Props = {organizationId:string;userId:string;taskId:string;assigneeId:string}
 
 /** A distinct, optional review of operational recording access. A result
  * does not change the general task, grant access, or record care. */
-export default function TaskAssignmentAccessReview({organizationId,userId,taskId,assigneeId}:Props){
+export default function TaskAssignmentAccessReview(props:Props){
+ const {data:caps}=useEffectiveCapabilities()
+ const allowed=!!caps&&caps.organizationId===props.organizationId&&caps.userId===props.userId
+   &&caps.canWrite&&(caps.clients||caps.sessions)&&(caps.owner||caps.adminDailySummary===true)
+ return <>
+  <p className="text-sm">Task completion does not record attendance or meals.</p>
+  {props.assigneeId&&(allowed
+   ? <RecordingAccessControl key={JSON.stringify([props.organizationId,props.userId,props.taskId,props.assigneeId])} {...props}/>
+   : <p role="alert" className="text-sm font-semibold">Recording access could not be verified. Check staff permissions before assigning.</p>)}
+ </>
+}
+function RecordingAccessControl({organizationId,userId,taskId,assigneeId}:Props){
  const [action,setAction]=useState<AssignmentReviewAction|"">("")
  const [classId,setClassId]=useState("")
  const [result,setResult]=useState<AssignmentReview|null>(null)
@@ -41,6 +53,7 @@ export default function TaskAssignmentAccessReview({organizationId,userId,taskId
   }
   const focus=()=>{if(!document.hidden)void refresh()}
   const visibility=()=>{if(document.hidden)clear(false);else focus()}
+  const capabilitiesChanged=()=>{clear(false);focus()}
   const device=(event:Event)=>{
    deviceLocked.current=(event as CustomEvent<string>).detail!=="unlocked"
    clear(deviceLocked.current)
@@ -57,15 +70,14 @@ export default function TaskAssignmentAccessReview({organizationId,userId,taskId
   const timer=window.setInterval(focus,15000)
   window.addEventListener("focus",focus)
   window.addEventListener("rejoyce:device-state",device)
+  window.addEventListener("rejoyce:capabilities-changed",capabilitiesChanged)
   document.addEventListener("visibilitychange",visibility)
-  return()=>{alive=false;generation++;clearTimeout(initial);clearInterval(timer);subscription.unsubscribe();window.removeEventListener("focus",focus);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",visibility)}
+  return()=>{alive=false;generation++;clearTimeout(initial);clearInterval(timer);subscription.unsubscribe();window.removeEventListener("focus",focus);window.removeEventListener("rejoyce:device-state",device);window.removeEventListener("rejoyce:capabilities-changed",capabilitiesChanged);document.removeEventListener("visibilitychange",visibility)}
  },[organizationId,userId,taskId,assigneeId,action,classId,retry])
  const current=result?.organizationId===organizationId&&result.userId===userId&&result.taskId===taskId&&result.assigneeId===assigneeId&&result.action===action?result:null
  const verified=!pending && !failed && current?.classId===classId && classId ? current : null
  const warning=verified && (!verified.recordingAllowed || !verified.classroomAssigned || !verified.reportingReady)
- return <>
-  <p className="text-sm">Task completion does not record attendance or meals.</p>
-  {assigneeId&&<fieldset className="rj-card space-y-2 p-3">
+ return <fieldset className="rj-card space-y-2 p-3">
    <legend className="font-semibold">Recording access check <ContextTooltip label="About recording access checks">Optional. Checks current permissions for your chosen classroom, not a linked care record.</ContextTooltip></legend>
    <label className="block text-sm">Work requires
     <select className="rj-input" value={action} onChange={event=>{
@@ -96,6 +108,5 @@ export default function TaskAssignmentAccessReview({organizationId,userId,taskId
     {verified&&!warning&&<p role="status" className="text-sm font-semibold">Recording permission and classroom assignment verified.</p>}
     <button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={pending} onClick={()=>{if(deviceLocked.current){setFailed(true);return}setPending(true);setFailed(false);setRetry(n=>n+1)}}>Recheck access</button>
    </>}
-  </fieldset>}
- </>
+ </fieldset>
 }
