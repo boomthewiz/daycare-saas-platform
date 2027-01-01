@@ -222,8 +222,29 @@
 }
 
 
-/* Fit icon controls and a meaningful branch label on the narrowest phones
-   while keeping the header one row. Longer branch names still truncate. */
+/* An explicit mobile grid reserves the two control groups first, then gives
+   the branch control the remaining width. It cannot grow the header beyond
+   the viewport even if a native summary/menu has large intrinsic content. */
+@media (max-width: 639px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .topbar > details {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    inline-size: 100%;
+  }
+  .topbar .actions {
+    position: relative;
+    justify-self: end;
+    margin-inline-start: 0;
+  }
+}
 @media (max-width: 359px) {
-  .wordmark, .homeLink { inline-size: 5.5rem; }
+  .topbar { column-gap: .25rem; padding-inline: .25rem; }
+  .topbar .brand { gap: .125rem; }
+  .wordmark, .homeLink { inline-size: 5.25rem; }
 }
