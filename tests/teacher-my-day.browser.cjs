@@ -109,6 +109,59 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
     const box=await element.boundingBox();assert.ok(box&&box.height>=44&&box.x>=0&&box.x+box.width<=width,`usable quick action at ${width}px`)
    }
   }
+  // Hold a real roster read while the verified screen is visible. A routine
+  // refresh or return from a background tab must not unmount its DOM.
+  const stableRoom=await day.getByText('Sunshine Classroom',{exact:true}).elementHandle()
+  const stableTask=await day.getByRole('link',{name:'Check art supplies'}).elementHandle()
+  const refreshButton=day.getByRole('button',{name:'Refresh My Day'})
+  const rosterPattern='**/rpc/my_day_classrooms'
+  async function holdRoster(trigger,check){
+   let release
+   const gate=new Promise(resolve=>{release=resolve})
+   const hold=async route=>{await gate;await route.fallback()}
+   await teacher.route(rosterPattern,hold)
+   try{
+    const pending=teacher.waitForRequest(req=>req.url().endsWith('/rpc/my_day_classrooms'))
+    await trigger()
+    await pending
+    await check()
+    const completed=teacher.waitForResponse(response=>response.url().endsWith('/rpc/my_day_classrooms')&&response.ok())
+    release()
+    await completed
+   }finally{release();await teacher.unroute(rosterPattern,hold)}
+  }
+  async function assertStable(){
+   assert.equal(await stableRoom.evaluate(node=>node.isConnected),true,'confirmed roster stays mounted')
+   assert.equal(await stableTask.evaluate(node=>node.isConnected),true,'confirmed task stays mounted')
+   assert.equal(await day.getByText('Sunshine Classroom',{exact:true}).count(),1)
+   assert.equal(await actions.getByRole('link',{name:'Attendance'}).count(),1)
+   assert.equal(await day.getByText('Checking classroom rosters…',{exact:true}).count(),0)
+  }
+  await holdRoster(()=>teacher.evaluate(()=>window.dispatchEvent(new Event('focus'))),async()=>{
+   await assertStable()
+   assert.equal(await refreshButton.getAttribute('aria-busy'),'false','routine refresh is quiet')
+  })
+  await assertStable()
+  // Simulate the document visibility boundary without changing identities or
+  // permissions; the return revalidates while the confirmed DOM is retained.
+  await teacher.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:true})
+   document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await assertStable()
+  await holdRoster(()=>teacher.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:false})
+   document.dispatchEvent(new Event('visibilitychange'))
+   delete document.hidden
+  }),assertStable)
+  await assertStable()
+  await holdRoster(()=>refreshButton.click(),async()=>{
+   await assertStable()
+   assert.equal(await refreshButton.getAttribute('aria-busy'),'true')
+   assert.equal(await refreshButton.isEnabled(),false)
+  })
+  await teacher.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.includes('Refresh My Day')&&button.getAttribute('aria-busy')==='false'&&!button.disabled))
+  await assertStable()
   await teacher.evaluate(()=>window.addEventListener('rejoyce:open-handoffs',()=>{window.__myDayOpenHandoff=true}))
   await actions.getByRole('button',{name:'Open handoffs'}).click()
   assert.equal(await teacher.evaluate(()=>window.__myDayOpenHandoff),true)
@@ -168,8 +221,15 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   await teacher.locator('#desktop-navigation a[href="/attendance"]').waitFor({state:'hidden'})
   await day.getByText('Attendance needs an active branch assignment.',{exact:true}).waitFor({state:'hidden'})
   await day.getByText('0 pending on first assigned task page',{exact:true}).waitFor()
-  await teacher.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
-  await day.waitFor({state:'hidden'})
+  // An already-started read must not repopulate the screen after lock,
+  // even if its (synthetic backend) response is still a successful read.
+  await holdRoster(()=>teacher.evaluate(()=>window.dispatchEvent(new Event('focus'))),async()=>{
+   await teacher.evaluate(()=>window.dispatchEvent(new CustomEvent('rejoyce:device-state',{detail:'locked'})))
+   await day.waitFor({state:'hidden'})
+   assert.equal(await teacher.getByText('Moonlight Classroom',{exact:true}).count(),0)
+  })
+  await teacher.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await day.count(),0,'late pre-lock roster response cannot restore My Day')
   assert.equal(await teacher.getByText('Moonlight Classroom',{exact:true}).count(),0)
   assert.deepEqual(errors,[])
   console.log('My Day: teacher-only roster labels, own task focus/completion, scheduling timezone, permission loss, lock, refresh failure, 320/390/1280 layouts and admin preservation passed.')
