@@ -178,6 +178,15 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   }),assertStable)
   await teacher.evaluate(()=>{delete document.hidden;delete document.visibilityState})
   await assertStable()
+  // The real inbox alert can overlap the hero action until dismissed.
+  // Dismiss it through the actual control; don't acknowledge or alter work.
+  const dismissTaskToast=teacher.getByRole('button',{name:'Dismiss task notification'})
+  if(await dismissTaskToast.isVisible()){
+   await dismissTaskToast.click()
+   await dismissTaskToast.waitFor({state:'hidden'})
+   await assertStable()
+   assert.equal(await day.getByText('1 pending on first assigned task page',{exact:true}).count(),1)
+  }
   await holdRoster(()=>refreshButton.click(),async()=>{
    await assertStable()
    assert.equal(await refreshButton.getAttribute('aria-busy'),'true')
