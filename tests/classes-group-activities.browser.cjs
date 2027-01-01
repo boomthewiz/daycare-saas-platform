@@ -25,7 +25,7 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
      else if(url.pathname.includes('/rpc/')){assert.ok(Object.hasOwn(args,name),'Unexpected RPC '+name);if(['save_activity_class','create_group_activity','update_group_activity','save_reviewed_schedule'].includes(name))writes.push(name);data=(await db.query(`SELECT public.${name}(${args[name].map((_,i)=>'$'+(i+1)).join(',')}) v`,args[name].map(key=>body[key]??null))).rows[0].v}
      else{assert.equal(req.method(),'GET','No direct table writes');assert.ok(['users','clients','sessions','session_types','organization_locations','organization_terminology','user_permissions','client_locations','client_targets','client_behaviors','target_categories','organizations','session_notes'].includes(name),'Unexpected table '+name);data=(await db.query(`SELECT ${name==='users'?'id,organization_id,full_name,email,role,status':'*'} FROM public.${name}`)).rows;for(const [key,value]of url.searchParams){if(value.startsWith('eq.'))data=data.filter(row=>String(row[key])===value.slice(3));if(value.startsWith('in.('))data=data.filter(row=>value.slice(4,-1).split(',').includes(row[key]))}if(name==='sessions')for(const row of data){row.clients={first_name:'Synthetic destination',preferred_name:null};row.provider={full_name:'Synthetic staff'};row.session_targets=[]}if((req.headers().accept||'').includes('vnd.pgrst.object'))data=data[0]||null}
      await route.fulfill({json:data})
-    }catch(e){errors.push(e.message);await route.fulfill({status:400,json:{message:e.message}})}});return queue
+    }catch(e){errors.push(e.message);if(!String(e.message).includes('Route is already handled'))await route.fulfill({status:400,json:{message:e.message}})}});return queue
    })
    const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));return {ctx,page}
   }
@@ -383,7 +383,7 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   assert.equal(await eventNode.evaluate(node=>node.isConnected),true)
   assert.ok(await closeDetail.evaluate(el=>document.activeElement===el),'same-range refresh retains dialog focus')
   const calendarResponse=page.waitForResponse(response=>response.url().endsWith('/rpc/list_group_activities')&&response.ok())
-  releaseCalendar();await calendarResponse;await page.unroute(groupRead,holdCalendar)
+  releaseCalendar();await (await calendarResponse).finished();await page.unroute(groupRead,holdCalendar)
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
   const calendarFail=route=>route.fulfill({status:503,json:{message:'Synthetic calendar service interruption',code:'UNAVAILABLE'}})
   await page.route(groupRead,calendarFail)
@@ -396,17 +396,30 @@ const activityDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10)
   await detail.getByRole('button',{name:'Recheck event'}).click()
   await detail.getByRole('link',{name:'Open full details'}).waitFor()
   await closeDetail.click()
-  let releaseDate
+  // Hold only the old-scope read. Let the new date resolve first so that a
+  // late response can be tested without unroute/fallback races.
+  let releaseDate,heldDateRequest=null
   const dateGate=new Promise(resolve=>{releaseDate=resolve})
-  const holdDate=async route=>{await dateGate;await route.fallback()}
+  const holdDate=async route=>{
+   if(!heldDateRequest){heldDateRequest=route.request();await dateGate}
+   await route.fallback()
+  }
   await page.route(groupRead,holdDate)
-  await Promise.all([page.waitForRequest(request=>request.url().endsWith('/rpc/list_group_activities')),page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:schedule-changed')))])
+  const [oldDateRequest]=await Promise.all([page.waitForRequest(request=>request.url().endsWith('/rpc/list_group_activities')),page.evaluate(()=>window.dispatchEvent(new Event('rejoyce:schedule-changed')))])
   const nextDate=new Date(Date.parse(activityDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)
-  await page.getByLabel('Go to date',{exact:true}).fill(nextDate)
-  await groupEvent.waitFor({state:'hidden'})
-  releaseDate();await page.unroute(groupRead,holdDate)
+  const newDateResponse=page.waitForResponse(response=>response.url().endsWith('/rpc/list_group_activities')&&response.request()!==oldDateRequest&&response.ok())
+  try{
+   await page.getByLabel('Go to date',{exact:true}).fill(nextDate)
+   await groupEvent.waitFor({state:'hidden'})
+   await (await newDateResponse).finished()
+  }finally{releaseDate()}
+  const late=await oldDateRequest.response()
+  if(late)await late.finished()
+  await page.unroute(groupRead,holdDate)
+  assert.equal(await groupEvent.count(),0,'late old-date response does not replace the new verified date')
   await page.getByLabel('Go to date',{exact:true}).fill(activityDate)
   await groupEvent.waitFor()
+  console.log('Calendar and assigned work refresh checks passed: held data, stale navigation, recovery and late date isolation.')
   await page.screenshot({path:'work/class-activity-evidence/calendar-classes.png',fullPage:true})
   await page.getByLabel('Calendar view',{exact:true}).selectOption('day')
   await page.waitForFunction(()=>!document.querySelector('button[data-slot="18"]')?.disabled)
