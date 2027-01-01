@@ -53,18 +53,18 @@ jobs:
           node tests/public-search.http.cjs
           node tests/handoff-checklist.browser.cjs
           node tests/workspace-help.browser.cjs
+          # Includes held/denied branch directory and operational report/export guards on real synthetic PostgreSQL.
+          npm run test:browser
+          node tests/people-import.browser.cjs
+          node --require ./tests/setup.cjs tests/classes-group-activities.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff.browser.cjs
           node --require ./tests/setup.cjs tests/classroom-handoff-report.browser.cjs
           node --require ./tests/setup.cjs tests/task-workflow.browser.cjs
           node --require ./tests/setup.cjs tests/task-assignment-access.browser.cjs
           node --require ./tests/setup.cjs tests/teacher-my-day.browser.cjs
           node --require ./tests/setup.cjs tests/coverage-observation.browser.cjs
-          # Includes held/denied branch directory and operational report/export guards on real synthetic PostgreSQL.
-          npm run test:browser
           node tests/session-heartbeat.browser.cjs
-          node tests/people-import.browser.cjs
           node tests/form-fields.browser.cjs
-          node --require ./tests/setup.cjs tests/classes-group-activities.browser.cjs
           node --require ./tests/setup.cjs tests/launch-foundation.browser.cjs
           node --require ./tests/setup.cjs tests/clinical-access.browser.cjs
           node --require ./tests/setup.cjs tests/billing-recovery.browser.cjs
