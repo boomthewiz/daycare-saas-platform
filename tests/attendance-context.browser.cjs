@@ -38,7 +38,7 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
      let data=[];const body=request.postData()?request.postDataJSON():{}
      if(url.pathname==='/auth/v1/user')data=user
      else if(url.pathname.includes('/rpc/')){
-      const args={meal_context:[],meal_workspace:['p_class','p_day','p_page'],meal_record:['p_meal'],start_meal_service:['p_class','p_day','p_slot','p_served','p_food','p_class_version','p_roster','p_operation','p_plan','p_plan_version'],meal_command:['p_type','p_id','p_version','p_action','p_data','p_operation'],set_meal_service_counts:['p_meal','p_version','p_staff','p_non_program'],texas_meal_export:['p_branch','p_from','p_to'],daily_summary_preference:['p_enabled'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],scheduling_timezone:[],set_scheduling_timezone:["p_organization","p_timezone","p_version"],schedule_conflicts:["p_action","p_payload"],save_reviewed_schedule:["p_action","p_payload","p_review","p_ack"],account_service_model:[],set_account_service_model:["p_organization","p_model","p_version"],list_group_activities:["p_from","p_to","p_branch","p_child","p_assigned","p_page"],effective_capabilities:[],current_organization_id:[],is_frontline_staff:[],can_review_sessions:[],can_manage_clients:[],can_manage_users:[],can_manage_sessions:[],subscription_access:['p_session_id'],owner_addon_catalog:[],session_people_readiness:[],attendance_context:[],attendance_activation:["p_user"],activity_schedule:["p_session"],create_scheduled_context_session:["p_child","p_provider","p_start","p_end","p_type","p_location","p_tags","p_operation","p_intent"],attendance_read:['p_branch','p_from','p_to','p_open','p_search','p_page','p_export'],attendance_mutate:['p_action','p_child','p_branch','p_visit','p_version','p_in','p_out','p_reason','p_operation'],attendance_history:['p_visit'],set_attendance_scope:['p_user','p_branches','p_expected'],session_context:['p_session'],session_context_v2:['p_session','p_selected','p_location'],search_session_choices:['p_kind','p_query','p_page','p_archived'],update_session_choice:['p_choice','p_version','p_action','p_label'],recover_session_creation:['p_operation','p_cancel'],attendance_local_options:['p_visit','p_local'],correct_attendance_local:['p_visit','p_version','p_branch','p_in_local','p_out_local','p_in_instant','p_out_instant','p_reason','p_operation'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],set_task_owner:['p_task','p_user','p_expected'],save_session_choice:['p_kind','p_label','p_domain'],save_session_type_choice:['p_label','p_duration'],create_context_session:['p_child','p_provider','p_start','p_end','p_type','p_location','p_tags','p_operation']}
+      const args={meal_context:[],meal_workspace:['p_class','p_day','p_page'],meal_record:['p_meal'],start_meal_service:['p_class','p_day','p_slot','p_served','p_food','p_class_version','p_roster','p_operation','p_plan','p_plan_version'],meal_command:['p_type','p_id','p_version','p_action','p_data','p_operation'],set_meal_service_counts:['p_meal','p_version','p_staff','p_non_program'],texas_meal_export:['p_branch','p_from','p_to'],daily_summary_preference:['p_enabled'],admin_daily_checklist:['p_organization','p_user','p_action','p_date'],scheduling_timezone:[],set_scheduling_timezone:["p_organization","p_timezone","p_version"],schedule_conflicts:["p_action","p_payload"],save_reviewed_schedule:["p_action","p_payload","p_review","p_ack"],account_service_model:[],set_account_service_model:["p_organization","p_model","p_version"],list_group_activities:["p_from","p_to","p_branch","p_child","p_assigned","p_page"],effective_capabilities:[],current_organization_id:[],is_frontline_staff:[],can_review_sessions:[],can_manage_clients:[],can_manage_users:[],can_manage_sessions:[],subscription_access:['p_session_id'],owner_addon_catalog:[],session_people_readiness:[],operational_report:['p_report','p_from','p_to','p_branch','p_status','p_search','p_page'],attendance_context:[],attendance_activation:["p_user"],activity_schedule:["p_session"],create_scheduled_context_session:["p_child","p_provider","p_start","p_end","p_type","p_location","p_tags","p_operation","p_intent"],attendance_read:['p_branch','p_from','p_to','p_open','p_search','p_page','p_export'],attendance_mutate:['p_action','p_child','p_branch','p_visit','p_version','p_in','p_out','p_reason','p_operation'],attendance_history:['p_visit'],set_attendance_scope:['p_user','p_branches','p_expected'],session_context:['p_session'],session_context_v2:['p_session','p_selected','p_location'],search_session_choices:['p_kind','p_query','p_page','p_archived'],update_session_choice:['p_choice','p_version','p_action','p_label'],recover_session_creation:['p_operation','p_cancel'],attendance_local_options:['p_visit','p_local'],correct_attendance_local:['p_visit','p_version','p_branch','p_in_local','p_out_local','p_in_instant','p_out_instant','p_reason','p_operation'],task_workspace:['p_date','p_page'],set_task_completed:['p_task','p_expected','p_completed'],set_task_owner:['p_task','p_user','p_expected'],save_session_choice:['p_kind','p_label','p_domain'],save_session_type_choice:['p_label','p_duration'],create_context_session:['p_child','p_provider','p_start','p_end','p_type','p_location','p_tags','p_operation']}
       if(!Object.hasOwn(args,name))throw new Error('Unexpected RPC '+name)
       calls.push({name,body})
       if(name==='save_reviewed_schedule'&&body.p_action==='create_session')calls.push({name:'create_scheduled_context_session',body:body.p_payload})
@@ -313,6 +313,44 @@ const base=process.env.TEST_BASE_URL||'http://localhost:3047'
   await branchPicker.click()
   await branchMenu.getByRole('button',{name:'North',exact:true}).click()
   assert.equal(await branchPicker.getAttribute('aria-label'),'Switch branch: North')
+  // OperationalReports consumes its own explicit branch filter. Keep the
+  // branch-directory outage checks in this required current PostgreSQL
+  // browser suite (npm run test:browser), not a dormant older fixture.
+  await page.goto(base+'/reports')
+  const runReport=page.getByRole('button',{name:'Run report',exact:true})
+  await runReport.click()
+  const verifiedReport=page.getByRole('table').filter({hasText:'Synthetic destination'})
+  await verifiedReport.waitFor()
+  const reportNode=await verifiedReport.elementHandle()
+  const reportReads=()=>calls.filter(call=>call.name==='operational_report').length
+  const beforeReportOutage=reportReads()
+  await page.route(branchRead,branchOutage)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  const staleReport=page.getByRole('alert').filter({hasText:'Last verified branch selection shown'})
+  await staleReport.waitFor()
+  assert.equal(await reportNode.evaluate(node=>node.isConnected),true,'same-scope report rows stay visible during branch outage')
+  assert.equal(await runReport.isDisabled(),true)
+  assert.equal(await page.getByRole('button',{name:'Export this page as CSV'}).isDisabled(),true)
+  assert.equal(reportReads(),beforeReportOutage,'stale branch directory prevents report/export request')
+  await page.unroute(branchRead,branchOutage)
+  await page.getByRole('button',{name:'Retry branches',exact:true}).click()
+  await staleReport.waitFor({state:'hidden'})
+  assert.equal(await reportNode.evaluate(node=>node.isConnected),true)
+  await page.route(branchRead,denyBranchRead)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  const deniedReport=page.getByRole('alert').filter({hasText:'Unable to verify branch access'})
+  await deniedReport.waitFor()
+  assert.equal(await verifiedReport.count(),0,'confirmed branch denial removes prior report rows')
+  assert.equal(await runReport.isDisabled(),true)
+  await page.unroute(branchRead,denyBranchRead)
+  await page.getByRole('button',{name:'Retry branches',exact:true}).click()
+  await deniedReport.waitFor({state:'hidden'})
+  assert.equal(await verifiedReport.count(),0,'a denied snapshot cannot reappear after re-verification')
+  await runReport.click()
+  await verifiedReport.waitFor()
+  await page.goto(base+'/dashboard')
+  await ready('/dashboard').waitFor()
+  await page.locator('summary[aria-label="Switch branch: North"]').waitFor()
   const selectorBeforeNavigation=await branchPicker.elementHandle()
   await sidebar.locator('[data-sidebar-route="/attendance"]').click()
   await ready('/attendance').waitFor()
