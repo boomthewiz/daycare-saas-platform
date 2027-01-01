@@ -117,7 +117,29 @@ textarea:focus-visible {
 /* Entry-only native top-layer motion: close and scope invalidation must remove
    private content immediately, rather than retaining an animated overlay. */
 @media (prefers-reduced-motion: no-preference) {
-  .rj-portal dialog[data-workspace-popup][open],
+  /* Preserve the workspace's opacity/position transition contract, but do
+     not transition display or overlay: a closed native dialog must leave
+     the top layer immediately, including on authorization loss. */
+  .rj-portal dialog[data-workspace-popup] {
+    opacity: 0;
+    translate: var(--workspace-popup-offset, 0 -10px);
+    transition: opacity 230ms var(--rj-ease-standard), translate 230ms var(--rj-ease-standard);
+  }
+  .rj-portal dialog[data-workspace-popup][open] {
+    opacity: 1;
+    translate: none;
+  }
+  @starting-style {
+    .rj-portal dialog[data-workspace-popup][open] {
+      opacity: 0;
+      translate: var(--workspace-popup-offset, 0 -10px);
+    }
+  }
+  @supports not (transition-behavior: allow-discrete) {
+    .rj-portal dialog[data-workspace-popup][open] {
+      animation: rj-native-popup-enter 230ms var(--rj-ease-standard);
+    }
+  }
   dialog[data-rj-public-popup][open] {
     animation: rj-native-popup-enter 230ms var(--rj-ease-standard);
   }
@@ -146,4 +168,5 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .rj-portal dialog[open], dialog[data-rj-public-popup][open],
   details[open] > [data-rj-popover], .rj-popover-enter, .rj-tooltip-enter { animation: none !important; }
+  .rj-portal dialog[data-workspace-popup] { transition: none !important; }
 }
