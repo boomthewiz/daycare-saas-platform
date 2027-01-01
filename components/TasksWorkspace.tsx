@@ -65,8 +65,8 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
   finally{if(loading.current===request)loading.current=null;if(request===generation.current&&!background)setBusy(false)}
  },[scope,date,page,caps?.organizationId,caps?.userId])
  useEffect(()=>{
-  active.current=true;void load()
-  const refresh=()=>{if(active.current&&!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load(true,true)}}
+  active.current=true;let live=true;void load()
+  const refresh=()=>{if(live&&active.current&&!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load(true,true)}}
   const invalidate=()=>{active.current=false;generation.current++;loading.current=null;editing.current=false;verified.current=null;unverified.current=false;setStale(false);setData(null);setAssigning(null);setBusy(false)}
   // Explicit capability changes invalidate stale rows; access checks take precedence over preserving a draft.
   const accessChanged=()=>{if(!active.current)return;generation.current++;loading.current=null;editing.current=false;verified.current=null;unverified.current=false;setStale(false);setData(null);setAssigning(null);setBusy(false);if(mutationPending.current){refreshAfterMutation.current=true;return}if(!document.hidden)void load()}
@@ -79,7 +79,7 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
   // queue and current focus don't flash/reset; never interrupt reassignment.
   const timer=!caps?.owner?window.setInterval(refresh,assignmentPollMs):null
   window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:capabilities-changed",accessChanged);window.addEventListener("rejoyce:device-state",device);document.addEventListener("visibilitychange",refresh)
-  return()=>{active.current=false;generation.current++;loading.current=null;subscription.unsubscribe();if(timer!==null)window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:capabilities-changed",accessChanged);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",refresh)}
+  return()=>{live=false;active.current=false;generation.current++;loading.current=null;subscription.unsubscribe();if(timer!==null)window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:capabilities-changed",accessChanged);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",refresh)}
  },[load,caps?.owner,caps?.userId])
  // Mutations are dispatched solely from explicit controls on this current
  // workspace. A rejected modern command is never retried through a legacy API.
