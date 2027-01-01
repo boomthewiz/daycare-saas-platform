@@ -12,6 +12,7 @@ import AttendanceActivation from "@/components/AttendanceActivation"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { supabase } from "@/lib/supabase"
 import { csvCell } from "@/lib/operational-reports"
+import { retainVerifiedSnapshot, transientReadFailure } from "@/lib/verified-snapshot"
 type Branch = { id: string; name: string; active: boolean }
 type Context = { organizationId: string; userId: string; view: boolean; record: boolean; correct: boolean; reports: boolean; canWrite: boolean; timezone: string | null; branches: Branch[]; staff: { id: string; name: string }[]; scopes: {user_id: string; branch_id: string}[] }
 type Visit = { id: string; child_id: string; name: string; branch_id: string; branch_name: string; check_in: string; check_out: string | null; version: number; timezone: string; open_visit: boolean; carry_in: boolean; voided: boolean }
@@ -77,6 +78,12 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
   const [staff, setStaff] = useState("")
   const [scopes, setScopes] = useState<string[]>([])
   const [activationRevision, setActivationRevision] = useState(0)
+  const [staleContext,setStaleContext] = useState(false)
+  const [staleRows,setStaleRows] = useState(false)
+  const contextUnverified=useRef(false),rowsUnverified=useRef(false)
+  const markContextStale=useCallback((value:boolean)=>{contextUnverified.current=value;setStaleContext(value)},[])
+  const markRowsStale=useCallback((value:boolean)=>{rowsUnverified.current=value;setStaleRows(value)},[])
+  const stale=staleContext||staleRows
   const generation = useRef(0)
   const contextGeneration = useRef(0)
   const verifiedContext = useRef<Context | null>(null)
@@ -108,26 +115,30 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
     generation.current++
     verifiedContext.current = null
     autoLoadPending.current = false
+    markContextStale(false);markRowsStale(false)
     setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
-  }, [])
+  }, [markContextStale,markRowsStale])
   const loadContext = useCallback(async (background = false) => {
     const request = ++contextGeneration.current
     try {
       const result = await supabase.rpc("attendance_context")
       if (request !== contextGeneration.current) return false
       if (result.error || !result.data || !Array.isArray(result.data.branches)) {
-        if (background && verifiedContext.current && (result.status === 0 || result.status >= 500)) return false
+        if (background && verifiedContext.current && result.error && transientReadFailure(result.status,result.error.code)) {
+          markContextStale(true);markRowsStale(true);return false
+        }
         throw new Error("Unable to verify attendance access. Unlock your device and retry.")
       }
       const next = result.data as Context
       if (next.organizationId !== organizationId || next.userId !== userId) throw new Error("Attendance access changed. Reload access.")
       const previous = verifiedContext.current
+      markContextStale(false)
       setActivationRevision(previous => previous + 1)
       if (!background || !previous) setError("")
       if (previous && JSON.stringify(previous) === JSON.stringify(next)) return true
       const scopeChanged = previous && attendanceScope(previous) !== attendanceScope(next)
       if (scopeChanged) {
-        generation.current++
+        generation.current++;markRowsStale(false)
         setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
       }
       verifiedContext.current = next
@@ -153,11 +164,14 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       }
     }
     return false
-  }, [clearContext, organizationId, userId])
+  }, [clearContext, markContextStale, markRowsStale, organizationId, userId])
   const refreshVisible = useEffectEvent(async () => {
     if (!deviceAvailable.current || document.hidden || busy) return
     const request = generation.current
-    if (await loadContext(true) && current && !editing && request === generation.current) await read(false, page, true)
+    if (await loadContext(true) && request === generation.current) {
+      if(current && !editing)await read(false,page,true)
+      else if(!current)markRowsStale(false)
+    }
   })
   useEffect(()=>{
     const counter=generation
@@ -169,9 +183,10 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       else {clearContext();setError("")}
     }
     const refresh=()=>{void refreshVisible()}
+    const accessChanged=()=>{clearContext();setError("");if(deviceAvailable.current&&!document.hidden)void loadContext()}
     let authRefresh: number | undefined
     window.addEventListener("rejoyce:device-state",device);window.addEventListener("focus",refresh)
-    window.addEventListener("rejoyce:capabilities-changed", refresh)
+    window.addEventListener("rejoyce:capabilities-changed", accessChanged)
     const timer = window.setInterval(refresh, 30_000)
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
       if (event === "INITIAL_SESSION") return
@@ -183,11 +198,11 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
       counter.current++;contextCounter.current++;subscription.unsubscribe()
       window.clearTimeout(authRefresh);window.clearInterval(timer)
       window.removeEventListener("rejoyce:device-state",device);window.removeEventListener("focus",refresh)
-      window.removeEventListener("rejoyce:capabilities-changed",refresh)
+      window.removeEventListener("rejoyce:capabilities-changed",accessChanged)
     }
   },[clearContext,loadContext])
   const read=async(exportPage=false,nextPage=page,background=false)=>{
-    if(!context || !verifiedContext.current || attendanceScope(verifiedContext.current)!==attendanceScope(context) || !deviceAvailable.current || !validFilters(context,branch,from,to))return
+    if(!context || !verifiedContext.current || contextUnverified.current || (exportPage&&rowsUnverified.current) || attendanceScope(verifiedContext.current)!==attendanceScope(context) || !deviceAvailable.current || !validFilters(context,branch,from,to))return
     if (!background) autoLoadPending.current = false
     const request=background ? generation.current : ++generation.current
     const refresh=background ? ++backgroundRead.current : null
@@ -201,21 +216,32 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
         setError("Unable to verify attendance access. Unlock your device and retry.")
         return
       }
+      if(result.error && transientReadFailure(result.status,result.error.code)){
+        if(current && data?.key===responseKey){markRowsStale(true);return}
+        throw new Error(result.error.message)
+      }
       if(result.error)throw new Error(result.error.message)
       const next=result.data as ReadResult
       if(!next||!Array.isArray(next.rows)||!Array.isArray(next.children)||next.timezone!==context.timezone)throw new Error("Unexpected attendance response.")
-      if(!exportPage)setData(previous => {
-        if (background && previous?.key === responseKey &&
-          JSON.stringify({ ...previous.value, asOf: "" }) === JSON.stringify({ ...next, asOf: "" })) return previous
-        return {key:responseKey,value:next}
-      })
+      if(!exportPage){
+        markRowsStale(false)
+        setData(previous => {
+          const snapshot={key:responseKey,value:next}
+          if (!background || !previous || previous.key !== responseKey) return snapshot
+          // Snapshot time alone is not a visual change. Midnight is meaningful:
+          // an open visit from yesterday becomes an earlier-open exception.
+          return retainVerifiedSnapshot(previous,snapshot,value=>JSON.stringify({
+            ...value,value:{...value.value,asOf:"",localDate:organizationLocalTime(value.value.asOf,value.value.timezone).slice(0,10)}
+          }))
+        })
+      }
       else {
         const rows=[["Child","Event branch","Check-in UTC","Check-out UTC","Classroom","Generated UTC","Report timezone","From","Through","Mode","Name filter","Page"],...next.rows.map(row=>[row.name,row.branch_name,row.check_in,row.check_out||"No recorded checkout","Not recorded",next.asOf,next.timezone,from,to,openOnly?"All open visits regardless of date":"Recorded visits overlapping date range",search,String(nextPage+1)])]
         const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}))
         const anchor=document.createElement("a");anchor.href=url;anchor.download=`attendance-page-${nextPage+1}.csv`;anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000)
         setNotice("Exported this freshly authorized server page, regardless of the local queue filter. Correction reasons are excluded.")
       }
-    }catch(cause){if(!background&&request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
+    }catch(cause){if(request===generation.current){setData(null);setEditing(null);setHistory([]);markRowsStale(false);setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}}
     finally{if(!background&&request===generation.current)setBusy(false)}
   }
   const autoRead = useEffectEvent(() => void read(false, 0))
@@ -225,12 +251,16 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
   // attendance assignment proves an eligible automatic read.
   const autoAuthorized = owner || !managesUsers || Boolean(context?.scopes.some(scope=>scope.user_id===userId&&scope.branch_id===branch))
   useEffect(() => {
-    if (autoLoadPending.current && filtersReady && autoAuthorized && !busy && deviceAvailable.current) {
+    if (autoLoadPending.current && filtersReady && autoAuthorized && !busy && !staleContext && deviceAvailable.current) {
       autoLoadPending.current = false
       autoRead()
     }
-  }, [filtersReady, autoAuthorized, context, branch, from, to, busy])
+  }, [filtersReady, autoAuthorized, context, branch, from, to, busy, staleContext])
+  const retrySnapshot=async()=>{
+    if(await loadContext() && !editing){if(current)await read(false,page,true);else markRowsStale(false)}
+  }
   const mutate=async(action:"check_in"|"check_out"|"correct"|"void",visit?:Visit,selectedChild=child)=>{
+    if(contextUnverified.current||rowsUnverified.current||!verifiedContext.current||!deviceAvailable.current)return
     const request=++generation.current
     if(action==="check_out"&&checkoutQueue.current?.contains(document.activeElement))checkoutProgress.current?.focus({preventScroll:true})
     if(action==="check_in"&&checkInQueue.current?.contains(document.activeElement))checkInSummary.current?.focus({preventScroll:true})
@@ -263,6 +293,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
     finally{if(request===generation.current)setBusy(false)}
   }
   const openHistory=async(visit:Visit)=>{
+    if(contextUnverified.current||rowsUnverified.current||!verifiedContext.current||!deviceAvailable.current)return
     const request=++generation.current;setBusy(true);setError("");setHistory([])
     try{
       const result=await supabase.rpc("attendance_history",{p_visit:visit.id})
@@ -272,7 +303,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
     }catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"History unavailable.")}
     finally{if(request===generation.current)setBusy(false)}
   }
-  const change=(update:()=>void)=>{generation.current++;autoLoadPending.current=false;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");setRecent({scope:"",ids:[]});update()}
+  const change=(update:()=>void)=>{generation.current++;autoLoadPending.current=false;markRowsStale(false);setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");setRecent({scope:"",ids:[]});update()}
   const chooseBranch = (value: string) => change(() => {
     selection.current = {id:value, explicit:true, resolved:true}
     autoLoadPending.current = Boolean(value)
@@ -281,6 +312,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
   const display=(instant:string|null)=>instant?`${new Date(instant).toLocaleString(undefined,{timeZone:context?.timezone||"UTC"})} (${context?.timezone||"UTC"})`:"No recorded checkout"
   return <div className="space-y-5" data-workspace-ready={context || error ? "/attendance" : undefined}><header className="rj-workspace-banner"><h1 className="rj-heading-1">Attendance</h1><p className="mt-2">Branch-level recorded child presence. Classroom not recorded; this does not verify authorized pickup or staffing ratios.</p></header>
     {error&&<p role="alert">{error} <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void loadContext()}>Reload access</button></p>}{notice&&<p role="status">{notice}</p>}
+    {stale&&<p role="alert">Last verified attendance shown; refresh before making changes. {editing&&"Close history before refreshing the visit list. "}<button className="rj-button rj-button-secondary rj-button-action" disabled={busy||!!editing} onClick={()=>void retrySnapshot()}>Retry attendance refresh</button></p>}
     {!context?<button className="rj-button rj-button-secondary" onClick={()=>void loadContext()}>Load attendance access</button>:<>
       <AttendanceActivation revision={activationRevision} />
       {!context.timezone&&<p>Configure the organization reporting timezone in <Link className="underline" href="/reports">Reports</Link> before recording attendance.</p>}
@@ -296,7 +328,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
             <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>{setOpenOnly(event.target.checked);setQueue("all")})}/>All open visits, including older dates</label>
             <ContextTooltip label="What do attendance statuses mean?">Open: no checkout. Checked out: checkout entered. Voided: excluded from counts. Carry-in: started before selected dates.</ContextTooltip>
           </div>
-          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||!filtersReady}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||!current||!filtersReady} onClick={()=>void read(true)}>Export this page</button>}</div>
+          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||staleContext||!filtersReady}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||stale||!current||!filtersReady} onClick={()=>void read(true)}>Export this page</button>}</div>
           {context.branches.length>1&&!branch&&<p role="status" className="sm:col-span-2">Choose an attendance branch to load its visits and child choices.</p>}
           {branch&&context.timezone&&!filtersReady&&<p className="sm:col-span-2">Choose a valid date range (up to 366 days).</p>}
           {busy&&!current&&<p role="status" className="sm:col-span-2">Loading attendance…</p>}
@@ -304,9 +336,9 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
         {current&&<section className="rj-card space-y-4 p-5" aria-busy={busy}><p><ContextTooltip text={"Page "+(page+1)} label={"Page "+(page+1)+" snapshot time"}>{tooltipTimestamp(current.asOf,current.timezone)}</ContextTooltip> · {current.rows.length} visits · {current.timezone}. Open ≠ verified presence.</p>
           {context.record&&context.canWrite&&checkInChoices.length>0&&<details open className="space-y-3 rounded-xl border p-3"><summary ref={checkInSummary} className="min-h-11 cursor-pointer font-semibold">Quick check-in list</summary>
             <div className="flex flex-wrap items-center gap-1 text-sm"><span>All children remain selectable; not proof of absence or eligibility.</span><ContextTooltip label="About quick check-in order">Saved check-ins move to the end.</ContextTooltip></div>
-            <ul ref={checkInQueue} className="grid gap-2 sm:grid-cols-2">{checkInChoices.map(item=><li key={item.id} data-queue-row={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><div><span className="font-medium">{item.name}</span>{recentIds.includes(item.id)&&<p className="text-sm">Check-in saved here</p>}</div><button className="rj-button rj-button-secondary" disabled={busy||!context.branches.find(branchItem=>branchItem.id===branch)?.active} aria-label={`Confirm check-in for ${item.name}`} onClick={()=>void mutate("check_in",undefined,item.id)}>Check in</button></li>)}</ul>
+            <ul ref={checkInQueue} className="grid gap-2 sm:grid-cols-2">{checkInChoices.map(item=><li key={item.id} data-queue-row={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><div><span className="font-medium">{item.name}</span>{recentIds.includes(item.id)&&<p className="text-sm">Check-in saved here</p>}</div><button className="rj-button rj-button-secondary" disabled={busy||stale||!context.branches.find(branchItem=>branchItem.id===branch)?.active} aria-label={`Confirm check-in for ${item.name}`} onClick={()=>void mutate("check_in",undefined,item.id)}>Check in</button></li>)}</ul>
           </details>}
-          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{checkInChoices.map(item=><option key={item.id} value={item.id}>{item.name}{recentIds.includes(item.id)?" (check-in saved here)":""}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
+          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{checkInChoices.map(item=><option key={item.id} value={item.id}>{item.name}{recentIds.includes(item.id)?" (check-in saved here)":""}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||stale||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
           <div className="flex flex-wrap items-center gap-1 text-sm"><span>Up to 100 child choices; narrow search for more.</span><ContextTooltip label="About saving attendance">No automatic attendance changes.</ContextTooltip></div>
           <fieldset className="space-y-2">
             <legend className="font-semibold">Visit queue (loaded page)</legend>
@@ -316,8 +348,8 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
             <p className="text-sm">Earlier open: no checkout from an earlier local date. Open ≠ verified presence or absence. Checkout now uses server time. Earlier departure? Use History / correct or ask staff with correction access.</p>
           </fieldset>
           <p ref={checkoutProgress} tabIndex={-1} role="status" className="text-sm">{openCount} open · {orderedVisits.length-openCount} closed or voided on this page. Showing {visibleVisits.length} of {orderedVisits.length} loaded.</p>
-          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody ref={checkoutQueue}>{visibleVisits.map(visit=><tr key={visit.id} data-queue-row={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}{earlier(visit)&&<p className="font-semibold">Earlier open — review checkout</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
-          {current.rows.length===0?<p>No matching recorded visits. This does not establish absence.</p>:visibleVisits.length===0&&<p>No visits match this queue on the loaded page.</p>}<div className="flex gap-3"><button className="rj-button rj-button-secondary" disabled={busy||page===0} onClick={()=>{setPage(page-1);void read(false,page-1)}}>Previous</button><button className="rj-button rj-button-secondary" disabled={busy||!current.hasMore} onClick={()=>{setPage(page+1);void read(false,page+1)}}>Next page</button></div><div className="flex items-center gap-1 text-sm"><span>Export: loaded server page, not the display filter; voided visits excluded.</span><ContextTooltip label="About attendance snapshots">Pages and exports are independent snapshots.</ContextTooltip></div>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Recorded branch visits</caption><thead><tr>{["Child","Event branch","Check-in","Check-out","Actions"].map(label=><th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody ref={checkoutQueue}>{visibleVisits.map(visit=><tr key={visit.id} data-queue-row={visit.id}><td className="border-t p-2">{visit.name}{visit.voided&&<p>Voided — excluded from presence</p>}</td><td className="border-t p-2">{visit.branch_name}<p>Classroom not recorded</p></td><td className="border-t p-2">{display(visit.check_in)}{visit.carry_in&&<p>Carry-in from earlier date</p>}{earlier(visit)&&<p className="font-semibold">Earlier open — review checkout</p>}</td><td className="border-t p-2">{display(visit.check_out)}</td><td className="space-y-2 border-t p-2">{!visit.voided&&!visit.check_out&&context.record&&<button className="rj-button rj-button-secondary" disabled={busy||stale} onClick={()=>void mutate("check_out",visit)}>Confirm check-out now</button>}{context.correct&&<button className="rj-button rj-button-secondary rj-button-action" disabled={busy||stale} onClick={()=>void openHistory(visit)}>History / correct</button>}</td></tr>)}</tbody></table></div>
+          {current.rows.length===0?<p>No matching recorded visits. This does not establish absence.</p>:visibleVisits.length===0&&<p>No visits match this queue on the loaded page.</p>}<div className="flex gap-3"><button className="rj-button rj-button-secondary" disabled={busy||staleContext||page===0} onClick={()=>{setPage(page-1);void read(false,page-1)}}>Previous</button><button className="rj-button rj-button-secondary" disabled={busy||staleContext||!current.hasMore} onClick={()=>{setPage(page+1);void read(false,page+1)}}>Next page</button></div><div className="flex items-center gap-1 text-sm"><span>Export: loaded server page, not the display filter; voided visits excluded.</span><ContextTooltip label="About attendance snapshots">Pages and exports are independent snapshots.</ContextTooltip></div>
         </section>}
         {editing&&<section className="rj-card space-y-3 p-5" aria-label="Attendance correction"><h2 className="rj-heading-2">History for {editing.name}</h2><ol className="list-decimal space-y-2 pl-5">{history.map(event=><li key={event.version}>Version {event.version}: {event.action} · {event.branch_name} · recorded {event.recorded_at} · actor {event.actor_id}<p>Effective: {event.check_in} → {event.check_out||"open"}</p>{event.reason&&<p>Reason: {event.reason}</p>}</li>)}</ol>
           <p>Corrections preserve original history and require original and replacement check-in dates within seven local dates in {editing.timezone}. Enter civil times in the recorded organization timezone. Nonexistent clock-change times are rejected; repeated times require an explicit occurrence.</p>
@@ -326,7 +358,7 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
           {inOptions.length>1&&<label className="block">Check-in occurrence<select className="rj-input" value={inInstant} onChange={event=>setInInstant(event.target.value)}><option value="">Choose the intended occurrence</option>{inOptions.map(value=><option key={value} value={value}>{value} (UTC)</option>)}</select></label>}
           {outOptions.length>1&&<label className="block">Checkout occurrence<select className="rj-input" value={outInstant} onChange={event=>setOutInstant(event.target.value)}><option value="">Choose the intended occurrence</option>{outOptions.map(value=><option key={value} value={value}>{value} (UTC)</option>)}</select></label>}
           <label className="block">Correction or void reason<input className="rj-input" maxLength={500} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||editing.voided||!context.canWrite||reason.trim().length<3} onClick={()=>void mutate("correct",editing)}>Apply reasoned correction</button><button className="rj-button rj-button-danger" disabled={busy||editing.voided||!context.canWrite||reason.trim().length<3} onClick={()=>void mutate("void",editing)}>Void this visit, preserve history</button><button className="rj-button rj-button-secondary rj-button-action" onClick={()=>setEditing(null)}>Close history</button></div>
+          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||stale||editing.voided||!context.canWrite||reason.trim().length<3} onClick={()=>void mutate("correct",editing)}>Apply reasoned correction</button><button className="rj-button rj-button-danger" disabled={busy||stale||editing.voided||!context.canWrite||reason.trim().length<3} onClick={()=>void mutate("void",editing)}>Void this visit, preserve history</button><button className="rj-button rj-button-secondary rj-button-action" onClick={()=>setEditing(null)}>Close history</button></div>
         </section>}
       </>}
       {!!context.staff.length&&<details id="attendance-branch-access" className="rj-card space-y-3 p-5"><summary className="cursor-pointer font-semibold">Administer attendance branch access</summary><p>Grant attendance permissions in the account editor separately. These branch assignments do not change clinical or classroom access.</p><label className="block">Staff account<select className="rj-input" value={staff} onChange={event=>{setStaff(event.target.value);setScopes(context.scopes.filter(item=>item.user_id===event.target.value).map(item=>item.branch_id))}}><option value="">Select staff</option>{context.staff.map(item=><option key={item.id} value={item.id}>{item.name||item.id}</option>)}</select></label>
@@ -335,7 +367,8 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, ini
           <ContextTooltip label="How does attendance branch access work?">Separate from classroom, schedule and care-team assignments. Staff also need attendance permissions.</ContextTooltip>
         </div>
         {context.branches.map(item=><label key={item.id} className="flex gap-2"><input type="checkbox" checked={scopes.includes(item.id)} onChange={event=>setScopes(previous=>event.target.checked?[...previous,item.id]:previous.filter(id=>id!==item.id))}/>{item.name}</label>)}
-        <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-secondary" disabled={busy||!staff||!context.canWrite} onClick={async()=>{
+        <div className="flex flex-wrap gap-2"><button className="rj-button rj-button-secondary" disabled={busy||staleContext||!staff||!context.canWrite} onClick={async()=>{
+          if(contextUnverified.current||!verifiedContext.current||!deviceAvailable.current)return
           const request=++generation.current;setBusy(true);setError("")
           try{const result=await supabase.rpc("set_attendance_scope",{p_user:staff,p_branches:scopes,p_expected:context.scopes.filter(item=>item.user_id===staff).map(item=>item.branch_id)});if(request!==generation.current)return;if(result.error)throw new Error(result.error.message);setNotice("Attendance branch access saved.");await loadContext()}
           catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"Unable to save attendance branches.")}
