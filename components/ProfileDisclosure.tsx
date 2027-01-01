@@ -58,7 +58,7 @@ export default function ProfileDisclosure({ fullName, checklistId, onChecklist, 
       className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full bg-gradient-to-r from-pink-300 to-purple-300 font-bold text-[#1f2937] focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
       <WorkspaceAvatar fullName={fullName} photo={profile?.photo ?? null} />
     </summary>
-    <div className={`${styles.menu} absolute top-full right-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-2`}>
+    <div data-rj-popover className={`${styles.menu} absolute top-full right-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[min(65dvh,28rem)] overflow-y-auto overscroll-contain rounded-2xl border p-2`}>
       <p className="break-words px-3 py-2 text-xs font-semibold text-[var(--rj-text-secondary)]">{fullName || "Signed-in account"}</p>
       {onChecklist && <button type="button" aria-haspopup="dialog" aria-controls={checklistId}
         className={`${styles.entry} flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2`}

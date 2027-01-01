@@ -31,7 +31,7 @@ export default function ProductTours() {
   </>
   return <section aria-label="ReJoyce product tours" className="space-y-4">
     {contents}
-    <dialog ref={dialog} aria-labelledby="product-tour-heading" onCancel={close} onClose={() => setSelected(null)} className={styles.dialog}>
+    <dialog ref={dialog} data-rj-public-popup aria-labelledby="product-tour-heading" onCancel={close} onClose={() => setSelected(null)} className={styles.dialog}>
       <header className={styles.header}><h2 id="product-tour-heading" className="min-w-0 text-lg font-bold">{selected?.title}</h2><button type="button" autoFocus className="rj-button rj-button-secondary shrink-0" onClick={close}>Close</button></header>
       {selected && <>
         <div className={styles.content}>

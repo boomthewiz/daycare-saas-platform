@@ -115,7 +115,8 @@
   --workspace-popup-offset: -100% 0;
   inline-size: min(22rem, calc(100% - 2.5rem));
   overscroll-behavior: contain;
-  background: var(--workspace-glass);
+  background: var(--rj-surface);
+  background: var(--workspace-glass), linear-gradient(color-mix(in srgb, var(--rj-surface) 75%, transparent), color-mix(in srgb, var(--rj-surface) 75%, transparent));
   backdrop-filter: var(--workspace-glass-filter);
   border-inline-end: 1px solid var(--rj-glass-edge, rgb(255 255 255 / 70%));
   border-start-end-radius: var(--rj-radius-lg);
@@ -204,12 +205,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @supports not ((transition-behavior: allow-discrete) and (overlay: auto)) {
-    .menu[open] {
-      animation: mobileDrawerEnter var(--rj-duration-slow) var(--rj-ease-standard);
-    }
-  }
-
   .mobileNav .navItem:active {
     scale: 0.98;
   }
@@ -226,9 +221,9 @@
   }
 }
 
-@keyframes mobileDrawerEnter {
-  from {
-    opacity: 0;
-    translate: var(--workspace-popup-offset);
-  }
+
+/* Fit icon controls and a meaningful branch label on the narrowest phones
+   while keeping the header one row. Longer branch names still truncate. */
+@media (max-width: 359px) {
+  .wordmark, .homeLink { inline-size: 5.5rem; }
 }

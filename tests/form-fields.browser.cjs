@@ -287,12 +287,79 @@ fs.mkdirSync('work/form-field-evidence',{recursive:true})
   assert.ok(await shortcut.evaluate(el=>document.activeElement===el),'Shortcut focus restored')
   results.push({route:'/dashboard',theme,accent,width,state:'checklist uses selected palette, frosted glass and accessible focus',passed:true})
  }
+ // Shared navigation/overlay motion on real workspace routes. No cloned old
+ // page, no artificial loading curtain, and no repeated animation on reads.
+ for(const [width,reduced,theme] of [[320,false,'midnight'],[390,false,'rejoyce'],[768,true,'lavender'],[1280,false,'rejoyce']]){
+  themedChecklist=true;person.profile_appearance={theme,accent:'default'}
+  await page.setViewportSize({width,height:740});await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'})
+  await page.goto(base+'/dashboard')
+  await page.locator('[data-workspace-startup]:not([inert])').waitFor()
+  await page.locator('[data-workspace-ready="/dashboard"]').waitFor()
+  const root=page.locator('.rj-portal[data-portal-theme="'+theme+'"]')
+  await root.waitFor()
+  const branch=page.locator('summary[aria-label^="Switch branch:"]')
+  await branch.press('Enter')
+  const branchPopup=branch.locator('..').locator('[data-rj-popover]')
+  await branchPopup.getByRole('button',{name:'Synthetic branch',exact:true}).waitFor()
+  assert.equal(await branchPopup.evaluate(el=>getComputedStyle(el).animationName),reduced?'none':'rj-popover-enter')
+  assert.ok(await branchPopup.evaluate(el=>{const style=getComputedStyle(el),r=el.getBoundingClientRect();return style.backdropFilter.includes('blur')&&style.backgroundImage!=='none'&&r.left>=0&&r.right<=innerWidth}),'selected theme glass branch popup fits '+width)
+  await page.keyboard.press('Escape');await branchPopup.waitFor({state:'hidden'})
+  assert.ok(await branch.evaluate(el=>el===document.activeElement),'branch focus returned')
+  const profileButton=page.locator('summary[aria-label="Profile"]')
+  await profileButton.click()
+  const profilePopup=profileButton.locator('..').locator('[data-rj-popover]')
+  const checklistEntry=profilePopup.getByRole('button',{name:'Today’s checklist',exact:true})
+  await checklistEntry.waitFor()
+  assert.equal(await profilePopup.evaluate(el=>getComputedStyle(el).animationName),reduced?'none':'rj-popover-enter')
+  await checklistEntry.click()
+  const checklist=page.getByRole('dialog',{name:'Today’s checklist'})
+  await checklist.getByText('Review today’s attendance',{exact:true}).waitFor()
+  assert.equal(await checklist.evaluate(el=>getComputedStyle(el).animationName),reduced?'none':'rj-native-popup-enter')
+  await page.keyboard.press('Escape');await checklist.waitFor({state:'hidden'})
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('summary[aria-label="Profile"]'))
+  const samples=await page.evaluateHandle(()=>{
+   const main=document.querySelector('[data-workspace-content]'),seen=[]
+   const observer=new MutationObserver(()=>{if(main.hasAttribute('data-workspace-enter'))seen.push(getComputedStyle(main).animationName)})
+   observer.observe(main,{attributes:true,attributeFilter:['data-workspace-enter']})
+   return {main,seen,observer}
+  })
+  const waitMotion=()=>page.waitForFunction(()=>!document.documentElement.hasAttribute('data-workspace-transition'))
+  await page.getByRole('link',{name:'View Tasks',exact:true}).click()
+  await page.waitForURL('**/tasks');await page.locator('[data-workspace-ready="/tasks"]').waitFor();await waitMotion()
+  const firstCount=await samples.evaluate(s=>s.seen.length)
+  assert.equal(firstCount,reduced?0:1,'internal action route animation at '+width)
+  assert.ok(await samples.evaluate(s=>s.main===document.querySelector('[data-workspace-content]')&&s.main.isConnected&&getComputedStyle(s.main).viewTransitionName==='none'),'same ordinary workspace node remains mounted')
+  await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('rejoyce:task-workspace-refresh'))})
+  await page.waitForTimeout(350)
+  assert.equal(await samples.evaluate(s=>s.seen.length),firstCount,'identical background read does not animate')
+  if(width<640){
+   const trigger=page.getByRole('button',{name:'Open navigation menu',exact:true})
+   await trigger.press('Enter')
+   const drawer=page.getByRole('dialog',{name:'Navigation menu'})
+   await drawer.waitFor()
+   assert.equal(await drawer.evaluate(el=>getComputedStyle(el).animationName),'rj-native-popup-enter')
+   await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'})
+   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open navigation menu')
+   await trigger.click()
+   await drawer.locator('[data-sidebar-route="/dashboard"]').click()
+   await page.waitForURL('**/dashboard');await page.locator('[data-workspace-ready="/dashboard"]').waitFor()
+   await drawer.waitFor({state:'hidden'});await waitMotion()
+   assert.equal(await samples.evaluate(s=>s.seen.length),firstCount+1,'mobile drawer route enters once')
+  }else{
+   await profileButton.click();await profilePopup.getByRole('link',{name:'My profile',exact:true}).click()
+   await page.waitForURL('**/profile');await page.locator('main[data-workspace-route="/profile"]').waitFor();await waitMotion()
+   assert.equal(await samples.evaluate(s=>s.seen.length),firstCount+(reduced?0:1),'profile route enters once')
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'workspace fits '+width)
+  await samples.evaluate(s=>s.observer.disconnect());await samples.dispose()
+  results.push({route:'workspace motion',width,state:'real link and drawer routes, popovers, focus, selected theme and stable reads',passed:true})
+ }
  themedChecklist=false;delete person.profile_appearance
  await page.emulateMedia({reducedMotion:'no-preference'})
  // Broad default-state rendering inventory. Dynamic record workflows need richer fixtures.
  const inventory=['/','/login','/staff-login','/set-pin','/onboarding','/onboarding-owner','/request-access','/children','/teachers','/dashboard','/attendance','/tasks','/my-sessions','/my-sessions/history','/team-management/import','/team-management/care-setup','/clients','/setup','/setup/preferences','/setup/appearance','/setup/care-teams','/setup/roles','/operations','/reports','/profile','/billing','/access-requests']
  await page.setViewportSize({width:375,height:900})
- for(const route of inventory){await page.goto(base+route);await page.waitForTimeout(200);const headings=await page.locator('h1').allTextContents();const fields=await page.locator('input:visible,textarea:visible,select:visible').count();results.push({route,width:375,state:'default rendering smoke only',destination:new URL(page.url()).pathname,headings,fields});console.log('smoke',route,headings.join(';'))}
+ for(const route of inventory){await page.goto(base+route);await page.waitForTimeout(200);const headings=await page.locator('h1').allTextContents();const fields=await page.locator('input:visible,textarea:visible,select:visible').count();const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);results.push({route,width:375,state:'default rendering smoke only',destination:new URL(page.url()).pathname,headings,fields,overflow});console.log('smoke',route,'overflow',overflow,headings.join(';'))}
  // Render shared primitives with the real production CSS, without business actions.
  await page.evaluate(()=>{const node=document.createElement('section');node.dataset.feedbackFixture='true';node.style.cssText='position:fixed;z-index:10000;inset:20px auto auto 20px;background:white;padding:20px;display:flex;gap:12px;flex-wrap:wrap';node.innerHTML='<button type="button" class="rj-button rj-button-primary">Feedback sample</button><button type="button" disabled class="rj-button rj-button-primary">Disabled sample</button><a href="#" class="rj-card rj-card-interactive" style="padding:16px">Card sample</a>';(document.querySelector('.rj-portal')||document.body).append(node)})
  const sample=page.getByRole('button',{name:'Feedback sample',exact:true}),disabled=page.getByRole('button',{name:'Disabled sample',exact:true})
