@@ -8,7 +8,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
 ;(async()=>{
  const db=await createClinicalDatabase(),browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),headless:true})
  const contexts=[],errors=[],calls=[]
- let pending=Promise.resolve(),failRoster=false,failAttendance=false
+ let pending=Promise.resolve(),failRoster=false,failAttendance=false,rosterGate=null,rosterReached=null
  const serial=action=>{const work=pending.then(action);pending=work.catch(()=>{});return work}
  const inspect=(sql,args=[])=>serial(async()=>{await db.exec('RESET ROLE');return db.query(sql,args)})
  const task=randomUUID(),hiddenTask=randomUUID(),adminId=randomUUID(),adminDevice=randomUUID()
@@ -52,6 +52,7 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
      return route.continue()
     }
     if(url.origin!=='https://workflow-test.supabase.co')return route.abort()
+    let response
     try{
      const data=await serial(async()=>{
       await actor(db,userId,device)
@@ -71,8 +72,16 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
       for(const [key,value] of url.searchParams)if(value.startsWith('eq.'))rows=rows.filter(row=>String(row[key])===value.slice(3))
       return (req.headers().accept||'').includes('vnd.pgrst.object')?rows[0]||null:rows
      })
-     await route.fulfill({json:data})
-    }catch(cause){if(!cause.code)errors.push(cause.message);await route.fulfill({status:cause.code==='OFFLINE'?503:400,json:{message:cause.message,code:cause.code||'FIXTURE'}})}
+     if(name==='my_day_classrooms'&&userId===ids.staff&&rosterGate){
+      const held=rosterGate
+      rosterReached?.()
+      await held
+     }
+     response={json:data}
+    }catch(cause){if(!cause.code)errors.push(cause.message);response={status:cause.code==='OFFLINE'?503:400,json:{message:cause.message,code:cause.code||'FIXTURE'}}}
+    // Fulfill exactly once; a routing failure must never attempt a second
+    // terminal action on an already handled response.
+    try{await route.fulfill(response)}catch(cause){errors.push(cause.message)}
    })
    const page=await ctx.newPage();page.setDefaultTimeout(30000);page.on('pageerror',cause=>errors.push(cause.message))
    await page.goto(base+'/dashboard')
@@ -114,21 +123,19 @@ const rpcArgs={effective_capabilities:[],current_organization_id:[],account_serv
   const stableRoom=await day.getByText('Sunshine Classroom',{exact:true}).elementHandle()
   const stableTask=await day.getByRole('link',{name:'Check art supplies'}).elementHandle()
   const refreshButton=day.getByRole('button',{name:'Refresh My Day'})
-  const rosterPattern='**/rpc/my_day_classrooms'
   async function holdRoster(trigger,check){
-   let release
-   const gate=new Promise(resolve=>{release=resolve})
-   const hold=async route=>{await gate;await route.fallback()}
-   await teacher.route(rosterPattern,hold)
+   let release, timeout
+   rosterGate=new Promise(resolve=>{release=resolve})
+   const reached=new Promise(resolve=>{rosterReached=resolve})
    try{
-    const pending=teacher.waitForRequest(req=>req.url().endsWith('/rpc/my_day_classrooms'))
     await trigger()
-    await pending
+    await Promise.race([reached,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Roster refresh did not reach the response gate')),30000)})])
+    clearTimeout(timeout)
     await check()
     const completed=teacher.waitForResponse(response=>response.url().endsWith('/rpc/my_day_classrooms')&&response.ok())
-    release()
+    rosterGate=null;rosterReached=null;release()
     await completed
-   }finally{release();await teacher.unroute(rosterPattern,hold)}
+   }finally{clearTimeout(timeout);rosterGate=null;rosterReached=null;release()}
   }
   async function assertStable(){
    assert.equal(await stableRoom.evaluate(node=>node.isConnected),true,'confirmed roster stays mounted')
