@@ -208,6 +208,20 @@ test('demo SQL provisions separate tenants and existing device policy rejects ex
       CREATE TABLE rejoyce_security.reporting_settings(organization_id uuid,timezone text,updated_by uuid);
       CREATE TABLE rejoyce_security.scheduling_timezone_settings(organization_id uuid,timezone text,version integer,updated_by uuid,updated_at timestamptz);
     `)
+    // Use the real meal and handoff table definitions rather than loosen
+    // constraints in this small provisioning/lease fixture.
+    await db.exec(`
+      ALTER TABLE public.users ADD UNIQUE(id,organization_id);
+      ALTER TABLE public.clients ADD UNIQUE(id,organization_id);
+      ALTER TABLE public.organization_locations ADD UNIQUE(id,organization_id);
+      ALTER TABLE rejoyce_security.activity_classes ADD UNIQUE(id,organization_id);
+    `)
+    const mealSchema = fs.readFileSync('supabase/migrations/20261116010521_meal_operations_foundation.sql','utf8')
+    await db.exec(mealSchema.slice(mealSchema.indexOf('CREATE TABLE'),mealSchema.indexOf('CREATE FUNCTION rejoyce_security.meal_owner')))
+    const handoffSchema = fs.readFileSync('supabase/migrations/20261227041418_classroom_handoff_mvp.sql','utf8')
+    await db.exec(handoffSchema.slice(handoffSchema.indexOf('CREATE TABLE'),handoffSchema.indexOf('-- Managers have')))
+    const snapshotSchema = fs.readFileSync('supabase/migrations/20261227050658_handoff_source_snapshots.sql','utf8')
+    await db.exec(snapshotSchema.slice(snapshotSchema.indexOf('ALTER TABLE'),snapshotSchema.indexOf('CREATE FUNCTION rejoyce_security.keep_handoff_source_snapshot')))
     await db.exec(fs.readFileSync('supabase/demo/guest-workspaces.sql','utf8'))
     await assert.rejects(db.query('SELECT public.reserve_demo_guest_workspace()'),{code:'42501'})
     await db.exec(fs.readFileSync('supabase/demo/guest-roles.sql','utf8'))
@@ -237,6 +251,22 @@ test('demo SQL provisions separate tenants and existing device policy rejects ex
     assert.deepEqual(profiles.map(row => row.role), ['admin','owner','teacher'])
     const { rows:[teacher] } = await db.query('SELECT can_record_attendance,can_manage_users FROM public.user_permissions WHERE user_id=$1',[two.user])
     assert.deepEqual(teacher,{can_record_attendance:true,can_manage_users:false})
+    const {rows:[mealGrant]}=await db.query('SELECT plan_meals,record_meals,review_meals FROM rejoyce_security.meal_scopes WHERE user_id=$1',[two.user])
+    assert.deepEqual(mealGrant,{plan_meals:false,record_meals:true,review_meals:false})
+    const {rows:[adminMealGrant]}=await db.query('SELECT plan_meals,record_meals,review_meals FROM rejoyce_security.meal_scopes WHERE user_id=$1',[admin.user])
+    assert.deepEqual(adminMealGrant,{plan_meals:true,record_meals:true,review_meals:true})
+    const {rows:[handoff]}=await db.query(`SELECT h.*,p.id AS plan_id,w.sample_staff_id
+      FROM rejoyce_security.classroom_handoffs h JOIN rejoyce_security.meal_plans p
+        ON p.organization_id=h.organization_id AND p.class_id=h.class_id AND p.branch_id=h.branch_id
+      JOIN rejoyce_security.demo_guest_workspaces w ON w.organization_id=h.organization_id`)
+    assert.equal(handoff.recipient_id,two.user)
+    assert.equal(handoff.sender_id,handoff.sample_staff_id)
+    assert.equal(handoff.acknowledged_at,null)
+    assert.equal(handoff.source_snapshot.taskSourcesAvailable,false)
+    assert.deepEqual(handoff.source_snapshot.items.map(i=>[i.kind,i.id,i.state]),[['meal',handoff.plan_id,'plan_due']])
+    assert.equal((await db.query('SELECT id FROM rejoyce_security.meal_records')).rows.length,0)
+    assert.equal((await db.query('SELECT id FROM rejoyce_security.meal_participation')).rows.length,0)
+    assert.equal((await db.query('SELECT id FROM rejoyce_security.meal_plans')).rows.length,3)
     const { rows:[adminGrants] } = await db.query('SELECT can_correct_attendance,can_manage_clients FROM public.user_permissions WHERE user_id=$1',[admin.user])
     assert.deepEqual(adminGrants,{can_correct_attendance:true,can_manage_clients:true})
     assert.equal((await db.query('SELECT 1 FROM public.tasks WHERE teacher_id=$1',[two.user])).rows.length,2)
