@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react"
 import Link from "next/link"
 import NeedsAttention from "@/components/NeedsAttention"
+import TeacherMyDay from "@/components/TeacherMyDay"
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, ListChecks } from "lucide-react"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
 import { usePortal } from "@/components/PortalProvider"
@@ -67,6 +68,16 @@ function DashboardLinks({ title, routes }: { title: string; routes: string[] }) 
 
 export default function DashboardPage() {
   const name = useWorkspaceName()
+  const { data: caps } = useEffectiveCapabilities()
+  // The handoff-enabled frontline home is a personal workspace, not an
+  // administrative dashboard. Keep the original admin and older-contract view.
+  if (caps?.handoffs === true && !caps.owner && !caps.adminDailySummary) {
+    return <div className={styles.dashboard} data-workspace-ready="/dashboard">
+      <TeacherMyDay key={JSON.stringify([caps.organizationId, caps.userId, caps.reportingToday, caps.reportingTimezone, caps.attendance, caps.meals, caps.clinical, caps.canWrite])} caps={caps} name={name} />
+      <DashboardLinks title="Other daily care" routes={["/classes"]} />
+      <DashboardLinks title="Program management" routes={programRoutes} />
+    </div>
+  }
 
   return (
     <div className={styles.dashboard} data-workspace-ready="/dashboard">

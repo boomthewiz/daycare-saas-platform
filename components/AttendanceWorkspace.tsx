@@ -18,11 +18,25 @@ type Visit = { id: string; child_id: string; name: string; branch_id: string; br
 type ReadResult = { asOf: string; timezone: string; page: number; hasMore: boolean; rows: Visit[]; children: {id: string; name: string}[] }
 type History = { version: number; action: string; check_in: string; check_out: string | null; branch_name: string; reason: string | null; actor_id: string; recorded_at: string }
 
+function localDateValue(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN
+  const stamp = Date.parse(value + "T00:00:00Z")
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value ? stamp : NaN
+}
+function validFilters(context: Context | null, branch: string, from: string, to: string) {
+  if (!context?.view || !context.timezone || !context.branches.some(item => item.id === branch)) return false
+  const duration = localDateValue(to) - localDateValue(from)
+  if (!Number.isFinite(duration) || duration < 0 || duration > 366 * 86400000) return false
+  try { new Intl.DateTimeFormat("en-CA", { timeZone: context.timezone }); return true }
+  catch { return false }
+}
+
 function attendanceScope(context: Context) {
   return JSON.stringify([
     context.organizationId, context.userId, context.timezone, context.view,
     context.record, context.correct, context.reports, context.canWrite,
-    context.branches.map(branch => [branch.id, branch.active]).sort()
+    context.branches.map(branch => [branch.id, branch.active]).sort(),
+    context.scopes.filter(scope=>scope.user_id===context.userId).map(scope=>scope.branch_id).sort()
   ])
 }
 
@@ -34,10 +48,10 @@ export default function AttendanceWorkspace() {
     {loading && <p role="status">Checking attendance access…</p>}
     {error && <p role="alert">{error} <button className="rj-button rj-button-secondary rj-button-action" onClick={() => void refresh()}>Reload access</button></p>}
   </div>
-  return <VerifiedAttendanceWorkspace key={JSON.stringify([access.organizationId, access.userId, params.get("queue")])} organizationId={access.organizationId} userId={access.userId} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} />
+  return <VerifiedAttendanceWorkspace key={JSON.stringify([access.organizationId, access.userId, params.get("queue"),params.get("branch"),access.owner,access.users])} owner={access.owner} managesUsers={access.users} organizationId={access.organizationId} userId={access.userId} initialBranch={params.get("branch")} initialQueue={params.get("queue") === "attention" ? "attention" : "all"} />
 }
 
-function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: { organizationId: string; userId: string; initialQueue: VisitQueue }) {
+function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue, initialBranch, owner, managesUsers }: { organizationId: string; userId: string; initialQueue: VisitQueue; initialBranch: string | null; owner: boolean; managesUsers: boolean }) {
   const [context, setContext] = useState<Context | null>(null)
   const [branch, setBranch] = useState("")
   const [from, setFrom] = useState("")
@@ -66,6 +80,11 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
   const generation = useRef(0)
   const contextGeneration = useRef(0)
   const verifiedContext = useRef<Context | null>(null)
+  // A URL/deep link or deliberate selection is explicit. A single active
+  // branch can be preselected, but never jump to a different branch after
+  // access changes or assume the first of several authorized branches.
+  const selection = useRef({id:initialBranch || "", explicit:initialBranch !== null, resolved:false})
+  const autoLoadPending = useRef(false)
   const backgroundRead = useRef(0)
   const deviceAvailable = useRef(true)
   const operation = useRef<{key: string; id: string} | null>(null)
@@ -88,7 +107,8 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
     contextGeneration.current++
     generation.current++
     verifiedContext.current = null
-    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setRecent({scope:"",ids:[]}); setBusy(false)
+    autoLoadPending.current = false
+    setContext(null); setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
   }, [])
   const loadContext = useCallback(async (background = false) => {
     const request = ++contextGeneration.current
@@ -108,16 +128,18 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
       const scopeChanged = previous && attendanceScope(previous) !== attendanceScope(next)
       if (scopeChanged) {
         generation.current++
-        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setRecent({scope:"",ids:[]}); setBusy(false)
+        setData(null); setEditing(null); setStaff(""); setScopes([]); setChild(""); setPage(0); setRecent({scope:"",ids:[]}); setBusy(false)
       }
       verifiedContext.current = next
       setContext(next)
-      const requestedBranch = new URLSearchParams(window.location.search).get("branch")
-      setBranch(previous => {
-        if (next.branches.some(item => item.id === previous)) return previous
-        if (requestedBranch && next.branches.some(item => item.id === requestedBranch)) return requestedBranch
-        return next.branches[0]?.id || ""
-      })
+      const chosen = selection.current
+      const stillAuthorized = next.branches.some(item => item.id === chosen.id)
+      const implicitSingle = next.branches.length === 1 && next.branches[0].active
+      const nextBranch = stillAuthorized && (chosen.explicit || implicitSingle) ? chosen.id :
+        !chosen.resolved && !chosen.explicit && implicitSingle ? next.branches[0].id : ""
+      selection.current = { ...chosen, id:nextBranch, resolved:true }
+      setBranch(nextBranch)
+      if (!previous || scopeChanged) autoLoadPending.current = Boolean(nextBranch && next.view)
       if (next.timezone) {
         const parts = new Intl.DateTimeFormat("en-CA",{timeZone:next.timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date())
         const today = ["year","month","day"].map(type=>parts.find(part=>part.type===type)?.value).join("-")
@@ -165,7 +187,8 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
     }
   },[clearContext,loadContext])
   const read=async(exportPage=false,nextPage=page,background=false)=>{
-    if(!context?.view||!branch)return
+    if(!context || !verifiedContext.current || attendanceScope(verifiedContext.current)!==attendanceScope(context) || !deviceAvailable.current || !validFilters(context,branch,from,to))return
+    if (!background) autoLoadPending.current = false
     const request=background ? generation.current : ++generation.current
     const refresh=background ? ++backgroundRead.current : null
     const responseKey=JSON.stringify([context.organizationId,context.userId,branch,from,to,openOnly,search,nextPage])
@@ -173,14 +196,14 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
     try {
       const result=await supabase.rpc("attendance_read",{p_branch:branch,p_from:from,p_to:to,p_open:openOnly,p_search:search,p_page:nextPage,p_export:exportPage})
       if(request!==generation.current || (refresh !== null && refresh !== backgroundRead.current))return
-      if (background && (result.status === 401 || result.status === 403)) {
+      if (result.status === 401 || result.status === 403 || result.error?.code === "42501") {
         clearContext()
         setError("Unable to verify attendance access. Unlock your device and retry.")
         return
       }
       if(result.error)throw new Error(result.error.message)
       const next=result.data as ReadResult
-      if(!next||!Array.isArray(next.rows))throw new Error("Unexpected attendance response.")
+      if(!next||!Array.isArray(next.rows)||!Array.isArray(next.children)||next.timezone!==context.timezone)throw new Error("Unexpected attendance response.")
       if(!exportPage)setData(previous => {
         if (background && previous?.key === responseKey &&
           JSON.stringify({ ...previous.value, asOf: "" }) === JSON.stringify({ ...next, asOf: "" })) return previous
@@ -195,6 +218,18 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
     }catch(cause){if(!background&&request===generation.current)setError(cause instanceof Error?cause.message:"Attendance request failed. Retry.")}
     finally{if(!background&&request===generation.current)setBusy(false)}
   }
+  const autoRead = useEffectEvent(() => void read(false, 0))
+  const filtersReady = validFilters(context,branch,from,to)
+  // Management accounts may see a separate list of branches for administering
+  // access. Only the owner, a non-manager's scoped list, or an explicit
+  // attendance assignment proves an eligible automatic read.
+  const autoAuthorized = owner || !managesUsers || Boolean(context?.scopes.some(scope=>scope.user_id===userId&&scope.branch_id===branch))
+  useEffect(() => {
+    if (autoLoadPending.current && filtersReady && autoAuthorized && !busy && deviceAvailable.current) {
+      autoLoadPending.current = false
+      autoRead()
+    }
+  }, [filtersReady, autoAuthorized, context, branch, from, to, busy])
   const mutate=async(action:"check_in"|"check_out"|"correct"|"void",visit?:Visit,selectedChild=child)=>{
     const request=++generation.current
     if(action==="check_out"&&checkoutQueue.current?.contains(document.activeElement))checkoutProgress.current?.focus({preventScroll:true})
@@ -237,7 +272,12 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
     }catch(cause){if(request===generation.current)setError(cause instanceof Error?cause.message:"History unavailable.")}
     finally{if(request===generation.current)setBusy(false)}
   }
-  const change=(update:()=>void)=>{generation.current++;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");setRecent({scope:"",ids:[]});update()}
+  const change=(update:()=>void)=>{generation.current++;autoLoadPending.current=false;setBusy(false);setData(null);setEditing(null);setPage(0);setChild("");setRecent({scope:"",ids:[]});update()}
+  const chooseBranch = (value: string) => change(() => {
+    selection.current = {id:value, explicit:true, resolved:true}
+    autoLoadPending.current = Boolean(value)
+    setBranch(value)
+  })
   const display=(instant:string|null)=>instant?`${new Date(instant).toLocaleString(undefined,{timeZone:context?.timezone||"UTC"})} (${context?.timezone||"UTC"})`:"No recorded checkout"
   return <div className="space-y-5" data-workspace-ready={context || error ? "/attendance" : undefined}><header className="rj-workspace-banner"><h1 className="rj-heading-1">Attendance</h1><p className="mt-2">Branch-level recorded child presence. Classroom not recorded; this does not verify authorized pickup or staffing ratios.</p></header>
     {error&&<p role="alert">{error} <button className="rj-button rj-button-secondary rj-button-action" onClick={()=>void loadContext()}>Reload access</button></p>}{notice&&<p role="status">{notice}</p>}
@@ -249,21 +289,24 @@ function VerifiedAttendanceWorkspace({ organizationId, userId, initialQueue }: {
       {context.view&&<>
         <form className="rj-card grid gap-3 p-5 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();void read()}}>
           <h2 {...deepFocusTarget("attendance-filters")} className="rj-heading-2 sm:col-span-2">Find attendance visits</h2>
-          <label>Attendance branch<select data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>change(()=>setBranch(event.target.value))}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
+          <label>Attendance branch<select data-workspace-focus-target="attendance-branch" className="rj-input" value={branch} onChange={event=>chooseBranch(event.target.value)}><option value="">Select branch</option>{context.branches.map(item=><option key={item.id} value={item.id}>{item.name}{item.active?"":" (inactive)"}</option>)}</select></label>
           <label>Name search<input type="search" maxLength={100} className="rj-input" value={search} onChange={event=>change(()=>setSearch(event.target.value))}/></label>
           <label>From local date<input type="date" required className="rj-input" value={from} onChange={event=>change(()=>setFrom(event.target.value))}/></label><label>Through local date<input type="date" required className="rj-input" value={to} onChange={event=>change(()=>setTo(event.target.value))}/></label>
           <div className="flex flex-wrap items-center">
             <label className="flex items-center gap-2"><input type="checkbox" checked={openOnly} onChange={event=>change(()=>{setOpenOnly(event.target.checked);setQueue("all")})}/>All open visits, including older dates</label>
             <ContextTooltip label="What do attendance statuses mean?">Open: no checkout. Checked out: checkout entered. Voided: excluded from counts. Carry-in: started before selected dates.</ContextTooltip>
           </div>
-          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||!branch||!context.timezone}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||!current} onClick={()=>void read(true)}>Export this page</button>}</div>
+          <div className="flex flex-wrap gap-3"><button className="rj-button rj-button-primary" disabled={busy||!filtersReady}>Load visits and child choices</button>{context.reports&&<button type="button" className="rj-button rj-button-secondary" disabled={busy||!current||!filtersReady} onClick={()=>void read(true)}>Export this page</button>}</div>
+          {context.branches.length>1&&!branch&&<p role="status" className="sm:col-span-2">Choose an attendance branch to load its visits and child choices.</p>}
+          {branch&&context.timezone&&!filtersReady&&<p className="sm:col-span-2">Choose a valid date range (up to 366 days).</p>}
+          {busy&&!current&&<p role="status" className="sm:col-span-2">Loading attendance…</p>}
         </form>
         {current&&<section className="rj-card space-y-4 p-5" aria-busy={busy}><p><ContextTooltip text={"Page "+(page+1)} label={"Page "+(page+1)+" snapshot time"}>{tooltipTimestamp(current.asOf,current.timezone)}</ContextTooltip> · {current.rows.length} visits · {current.timezone}. Open ≠ verified presence.</p>
-          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{checkInChoices.map(item=><option key={item.id} value={item.id}>{item.name}{recentIds.includes(item.id)?" (check-in saved here)":""}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
           {context.record&&context.canWrite&&checkInChoices.length>0&&<details open className="space-y-3 rounded-xl border p-3"><summary ref={checkInSummary} className="min-h-11 cursor-pointer font-semibold">Quick check-in list</summary>
             <div className="flex flex-wrap items-center gap-1 text-sm"><span>All children remain selectable; not proof of absence or eligibility.</span><ContextTooltip label="About quick check-in order">Saved check-ins move to the end.</ContextTooltip></div>
             <ul ref={checkInQueue} className="grid gap-2 sm:grid-cols-2">{checkInChoices.map(item=><li key={item.id} data-queue-row={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><div><span className="font-medium">{item.name}</span>{recentIds.includes(item.id)&&<p className="text-sm">Check-in saved here</p>}</div><button className="rj-button rj-button-secondary" disabled={busy||!context.branches.find(branchItem=>branchItem.id===branch)?.active} aria-label={`Confirm check-in for ${item.name}`} onClick={()=>void mutate("check_in",undefined,item.id)}>Check in</button></li>)}</ul>
           </details>}
+          {context.record&&context.canWrite&&<form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();void mutate("check_in")}}><label>Child for check-in<select required className="rj-input" value={child} onChange={event=>setChild(event.target.value)}><option value="">Search above or select a current child</option>{checkInChoices.map(item=><option key={item.id} value={item.id}>{item.name}{recentIds.includes(item.id)?" (check-in saved here)":""}</option>)}</select></label><button className="rj-button rj-button-primary" disabled={busy||!child||!context.branches.find(item=>item.id===branch)?.active}>Confirm check-in now</button></form>}
           <div className="flex flex-wrap items-center gap-1 text-sm"><span>Up to 100 child choices; narrow search for more.</span><ContextTooltip label="About saving attendance">No automatic attendance changes.</ContextTooltip></div>
           <fieldset className="space-y-2">
             <legend className="font-semibold">Visit queue (loaded page)</legend>

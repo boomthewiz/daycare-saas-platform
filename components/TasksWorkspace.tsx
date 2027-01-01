@@ -8,7 +8,9 @@ import Link from "next/link"
 import { useQueueMotion } from "@/lib/use-queue-motion"
 import { supabase } from "@/lib/supabase"
 import { useEffectiveCapabilities } from "@/components/EffectiveCapabilitiesProvider"
+import TaskAssignmentAccessReview from "@/components/TaskAssignmentAccessReview"
 import { taskWorkflow, taskCommand, taskReceiptMatches, taskTransferReasons, type TaskAction } from "@/lib/task-workflow"
+import { assignmentPollMs } from "@/lib/task-assignment-alerts"
 type Task={id:string;teacher_id:string|null;assignee_name:string|null;title:string;description:string|null;completed:boolean;completed_at:string|null;completed_by_name:string|null;due_at:string|null;client_name:string|null;legacy_reference:boolean;legacy_date_only:boolean;verified_at?:string|null;verified_by_name?:string|null;accountability?:{history?:unknown}}
 type Result={accountabilityAvailable?:boolean;recurrenceAvailable?:boolean;organizationId:string;userId:string;date:string;timezone:string;manager:boolean;canWrite:boolean;rows:Task[];hasMore:boolean;staff:{id:string;name:string|null}[]}
 export default function TasksWorkspace(){
@@ -33,33 +35,45 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
  const [date,setDate]=useState(initialDate),[page,setPage]=useState(initialPage),[data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("")
  const [assigning,setAssigning]=useState<string|null>(null),[assignee,setAssignee]=useState(""),[reason,setReason]=useState(""),[notice,setNotice]=useState("")
  const mutationPending=useRef(false),refreshAfterMutation=useRef(false),operationRetry=useRef<{key:string;operation:string}|null>(null)
- const generation=useRef(0),scope=caps?`${caps.organizationId}:${caps.userId}`:""
+ const generation=useRef(0),active=useRef(true),editing=useRef(false),loading=useRef<number|null>(null),scope=caps?`${caps.organizationId}:${caps.userId}`:""
  const queueRef=useQueueMotion<HTMLDivElement>(`${scope}:${date}:${data?.date||""}:${page}:${queue}`)
- const load=useCallback(async(keepCurrent=false)=>{
-  const request=++generation.current;if(!keepCurrent)setData(null);setError("");setBusy(false);setAssigning(null)
-  if(!scope){setData(null);return}
-  setBusy(true)
+ const load=useCallback(async(keepCurrent=false,background=false)=>{
+  if(!scope||!active.current){setData(null);return}
+  if(background&&(document.hidden||editing.current||mutationPending.current||loading.current!==null))return
+  const request=++generation.current;loading.current=request
+  if(!keepCurrent)setData(null)
+  setError("")
+  if(!background){setBusy(true);setAssigning(null);editing.current=false}
   try{
    const result=await supabase.rpc("task_workspace",{p_date:date||null,p_page:page})
-   if(request!==generation.current)return
+   if(request!==generation.current||!active.current||(background&&(document.hidden||editing.current)))return
    if(result.error||!result.data||!Array.isArray(result.data.rows))throw new Error(result.error?.message||"Unexpected task response")
    if(result.data.organizationId!==caps?.organizationId||result.data.userId!==caps?.userId)throw new Error("Account changed; reload access")
    setData(result.data)
-  }catch(cause){if(request===generation.current){setData(null);setError(cause instanceof Error?cause.message:"Unable to load tasks")}}
-  finally{if(request===generation.current)setBusy(false)}
+  }catch(cause){if(request===generation.current){setData(null);editing.current=false;setAssigning(null);setError(cause instanceof Error?cause.message:"Unable to load tasks")}}
+  finally{if(loading.current===request)loading.current=null;if(request===generation.current&&!background)setBusy(false)}
  },[scope,date,page,caps?.organizationId,caps?.userId])
  useEffect(()=>{
-  const counter=generation;void load()
-  const refresh=()=>{if(!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load()}}
-  const device=(event:Event)=>{if((event as CustomEvent<string>).detail==="unlocked")void load();else{counter.current++;setData(null);setBusy(false)}}
-  const {data:{subscription}}=supabase.auth.onAuthStateChange(()=>{counter.current++;setData(null);window.setTimeout(refresh,0)})
-  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:device-state",device)
-  return()=>{counter.current++;subscription.unsubscribe();window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:device-state",device)}
- },[load])
+  active.current=true;void load()
+  const refresh=()=>{if(active.current&&!document.hidden){if(mutationPending.current)refreshAfterMutation.current=true;else void load(true,true)}}
+  const invalidate=()=>{active.current=false;generation.current++;loading.current=null;editing.current=false;setData(null);setAssigning(null);setBusy(false)}
+  // Explicit capability changes invalidate stale rows; access checks take precedence over preserving a draft.
+  const accessChanged=()=>{if(!active.current)return;generation.current++;loading.current=null;editing.current=false;setData(null);setAssigning(null);setBusy(false);if(mutationPending.current){refreshAfterMutation.current=true;return}if(!document.hidden)void load()}
+  const device=(event:Event)=>{if((event as CustomEvent<string>).detail==="unlocked"){active.current=true;void load()}else invalidate()}
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+   if(event==="SIGNED_OUT"||!session||session.user.id!==caps?.userId)invalidate()
+   else window.setTimeout(refresh,0)
+  })
+  // Only staff views poll. Keep the existing list while verifying so the
+  // queue and current focus don't flash/reset; never interrupt reassignment.
+  const timer=!caps?.owner?window.setInterval(refresh,assignmentPollMs):null
+  window.addEventListener("focus",refresh);window.addEventListener("rejoyce:task-workspace-refresh",refresh);window.addEventListener("rejoyce:capabilities-changed",accessChanged);window.addEventListener("rejoyce:device-state",device);document.addEventListener("visibilitychange",refresh)
+  return()=>{active.current=false;generation.current++;loading.current=null;subscription.unsubscribe();if(timer!==null)window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("rejoyce:task-workspace-refresh",refresh);window.removeEventListener("rejoyce:capabilities-changed",accessChanged);window.removeEventListener("rejoyce:device-state",device);document.removeEventListener("visibilitychange",refresh)}
+ },[load,caps?.owner,caps?.userId])
  // Mutations are dispatched solely from explicit controls on this current
  // workspace. A rejected modern command is never retried through a legacy API.
  async function mutate(task:Task,action:TaskAction) {
-  if(mutationPending.current || !data || data.organizationId!==caps?.organizationId || data.userId!==caps?.userId)return
+  if(!active.current || mutationPending.current || !data || data.organizationId!==caps?.organizationId || data.userId!==caps?.userId)return
   if(action!=="reassign" && queue!=="all" && queueRef.current?.contains(document.activeElement))progress.current?.focus({preventScroll:true})
   mutationPending.current=true
   const request=++generation.current;setBusy(true);setError("");setNotice("")
@@ -78,12 +92,12 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
    if(action==="reassign" && command.receipt)setNotice("Assignment saved for this occurrence. The manager action and selected reason code were recorded in its versioned command receipt.")
    await load(action!=="reassign")
   }catch(cause){
-   if(request===generation.current){setData(null);setAssigning(null);setError(cause instanceof Error?cause.message:"Task update was not confirmed. Reload before continuing.")}
+   if(request===generation.current){setData(null);editing.current=false;setAssigning(null);setError(cause instanceof Error?cause.message:"Task update was not confirmed. Reload before continuing.")}
   }finally{
    mutationPending.current=false
    const refreshQueued=refreshAfterMutation.current;refreshAfterMutation.current=false
    if(request===generation.current)setBusy(false)
-   else if(refreshQueued)window.dispatchEvent(new Event("rejoyce:task-workspace-refresh"))
+   if(active.current&&(request!==generation.current||refreshQueued))window.dispatchEvent(new Event("rejoyce:task-workspace-refresh"))
   }
  }
  const statusOf=(task:Task)=>taskWorkflow(data,task).status
@@ -113,9 +127,10 @@ function TaskList({initialDate,requestedTask,initialQueue,initialPage}:{initialD
     <p>{flow.assignment==="group"?"Assigned to: Shared classroom task":`Assigned to: ${task.assignee_name||"Unassigned — authorized managers only"}`}</p>
     {data.manager&&flow.canTransfer&&(assigning===task.id?<div className="space-y-2">
       <label className="block">Task assignee<select className="rj-input" value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">{flow.contract==="legacy"?"Unassigned (managers only)":"Choose incoming staff"}</option>{data.staff.map(user=><option key={user.id} value={user.id}>{user.name||user.id}</option>)}</select></label>
+      <TaskAssignmentAccessReview key={JSON.stringify([data.organizationId,data.userId,task.id,assignee])} organizationId={data.organizationId} userId={data.userId} taskId={task.id} assigneeId={assignee}/>
       {flow.contract==="accountability"&&<><label className="block">Operational reason<select className="rj-input" value={reason} onChange={event=>setReason(event.target.value)}><option value="">Choose a reason</option>{taskTransferReasons.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label><p className="text-sm">This occurrence only; not the series or completion. Reason is recorded.</p></>}
-      <div className="flex flex-wrap gap-2"><button type="button" className="rj-button rj-button-secondary" disabled={busy||!data.canWrite||(assignee||null)===task.teacher_id||(flow.contract==="accountability"&&(!assignee||!reason))} onClick={()=>void mutate(task,"reassign")}>Save task assignment</button><button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>setAssigning(null)}>Cancel assignment</button></div>
-    </div>:<button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={busy||!data.canWrite} onClick={()=>{setAssigning(task.id);setAssignee(task.teacher_id||"");setReason("");setNotice("")}}>Review task assignment</button>)}
+      <div className="flex flex-wrap gap-2"><button type="button" className="rj-button rj-button-secondary" disabled={busy||!data.canWrite||(assignee||null)===task.teacher_id||(flow.contract==="accountability"&&(!assignee||!reason))} onClick={()=>void mutate(task,"reassign")}>Save task assignment</button><button type="button" className="rj-button rj-button-secondary rj-button-action" onClick={()=>{editing.current=false;setAssigning(null)}}>Cancel assignment</button></div>
+    </div>:<button type="button" className="rj-button rj-button-secondary rj-button-action" disabled={busy||!data.canWrite} onClick={()=>{editing.current=true;setAssigning(task.id);setAssignee(task.teacher_id||"");setReason("");setNotice("")}}>Review task assignment</button>)}
     {data.manager && flow.status==="pending" && !flow.canTransfer && data.canWrite && flow.contract!=="unknown" && <p className="text-sm">{flow.group || flow.assignment==="group" ? "Classroom transfers need a verified eligible-recipient review. Shared work remains assigned to its classroom." : flow.hasResponses ? "Review recorded responses before transferring this work." : "This task type does not support a verified reassignment here."}</p>}
     {task.legacy_reference&&<p>Legacy child/classroom reference retained; no current client or classroom membership is inferred.</p>}
     <p>Due: {task.legacy_date_only?"Legacy date-only task; original timezone not recorded":task.due_at?new Date(task.due_at).toLocaleString(undefined,{timeZone:data.timezone}):"No due time"}</p>
