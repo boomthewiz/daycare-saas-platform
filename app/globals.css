@@ -57,7 +57,14 @@ textarea:focus-visible {
 
 /* Contain page-local stacking so a calendar, table or loading layer cannot
    paint above the desktop navigation while it expands. */
-[data-workspace-content] { isolation: isolate; }
+[data-workspace-content] { isolation: isolate; min-inline-size: 0; }
+/* Let intrinsic form/table containers shrink, without hiding overflowing data. */
+.rj-portal :where(fieldset, section, article, form, details) { min-inline-size: 0; }
+.rj-portal :where(form, fieldset) > :where(label, div) { min-inline-size: 0; }
+.rj-portal :where(input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; }
+[data-workspace-content] > :where(div, section, article, form) { min-inline-size: 0; }
+[data-workspace-content] :where(img, video) { max-inline-size: 100%; height: auto; }
+[data-workspace-content] :where(.overflow-x-auto) { max-inline-size: 100%; overscroll-behavior-inline: contain; }
 
 .rj-sidebar-highlight {
   position: absolute;
@@ -83,12 +90,12 @@ textarea:focus-visible {
   .rj-sidebar-pending { animation: rj-pending-in 120ms 150ms both; }
 
   [data-workspace-content][data-workspace-enter] {
-    animation: rj-workspace-enter 160ms ease-out both;
+    animation: rj-workspace-enter 190ms var(--rj-ease-standard) both;
   }
 
   @keyframes rj-pending-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes rj-workspace-enter {
-    from { opacity: .72; }
+    from { opacity: .78; }
     to { opacity: 1; }
   }
 
@@ -104,32 +111,62 @@ textarea:focus-visible {
       grid-template-rows: 0fr;
       opacity: 0;
     }
-    [data-workspace-motion] dialog[data-workspace-popup] {
+  }
+}
+
+/* Entry-only native top-layer motion: close and scope invalidation must remove
+   private content immediately, rather than retaining an animated overlay. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Preserve the workspace's opacity/position transition contract, but do
+     not transition display or overlay: a closed native dialog must leave
+     the top layer immediately, including on authorization loss. */
+  .rj-portal dialog[data-workspace-popup] {
+    opacity: 0;
+    translate: var(--workspace-popup-offset, 0 -10px);
+    transition: opacity 230ms var(--rj-ease-standard), translate 230ms var(--rj-ease-standard);
+  }
+  .rj-portal dialog[data-workspace-popup][open] {
+    opacity: 1;
+    translate: none;
+  }
+  @starting-style {
+    .rj-portal dialog[data-workspace-popup][open] {
       opacity: 0;
-      translate: var(--workspace-popup-offset, 0 -6px);
-      transition: opacity 140ms ease-in, translate 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;
-    }
-    [data-workspace-motion] dialog[data-workspace-popup][open] {
-      opacity: 1;
-      translate: 0 0;
-      transition-duration: 180ms;
-    }
-    [data-workspace-motion] dialog[data-workspace-popup]:not([open]),
-    [data-workspace-motion] dialog[data-workspace-popup]:not([open])::backdrop { pointer-events: none; }
-    [data-workspace-motion] dialog[data-workspace-popup]::backdrop {
-      opacity: 0;
-      transition: opacity 140ms ease-in, display 140ms allow-discrete, overlay 140ms allow-discrete;
-    }
-    [data-workspace-motion] dialog[data-workspace-popup][open]::backdrop {
-      opacity: 1;
-      transition-duration: 180ms;
-    }
-    @starting-style {
-      [data-workspace-motion] dialog[data-workspace-popup][open] {
-        opacity: 0;
-        translate: var(--workspace-popup-offset, 0 -6px);
-      }
-      [data-workspace-motion] dialog[data-workspace-popup][open]::backdrop { opacity: 0; }
+      translate: var(--workspace-popup-offset, 0 -10px);
     }
   }
+  @supports not (transition-behavior: allow-discrete) {
+    .rj-portal dialog[data-workspace-popup][open] {
+      animation: rj-native-popup-enter 230ms var(--rj-ease-standard);
+    }
+  }
+  dialog[data-rj-public-popup][open] {
+    animation: rj-native-popup-enter 230ms var(--rj-ease-standard);
+  }
+  /* A centered dialog must not translate while fixed tooltip fallback
+     coordinates are being measured. Its opacity transition stays in place. */
+  .rj-portal dialog[open]:not([data-workspace-popup]):not(.rj-calendar-details) {
+    animation: rj-fade-in var(--rj-duration-normal) var(--rj-ease-standard);
+  }
+  .rj-portal dialog[open]:not(.rj-calendar-details)::backdrop,
+  dialog[data-rj-public-popup][open]::backdrop {
+    animation: rj-fade-in 170ms ease-out both;
+  }
+  details[open] > [data-rj-popover], .rj-popover-enter {
+    animation: rj-popover-enter var(--rj-duration-normal) var(--rj-ease-standard);
+  }
+  .rj-tooltip-enter { animation: rj-fade-in var(--rj-duration-fast) ease-out both; }
+  @keyframes rj-native-popup-enter {
+    from { opacity: .2; translate: var(--workspace-popup-offset, 0 -10px); }
+    to { opacity: 1; translate: none; }
+  }
+  @keyframes rj-popover-enter {
+    from { opacity: .25; translate: 0 -5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rj-portal dialog[open], dialog[data-rj-public-popup][open],
+  details[open] > [data-rj-popover], .rj-popover-enter, .rj-tooltip-enter { animation: none !important; }
+  .rj-portal dialog[data-workspace-popup] { transition: none !important; }
 }

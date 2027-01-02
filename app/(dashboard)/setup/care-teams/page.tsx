@@ -15,7 +15,8 @@ import SubscriptionWriteControls from "@/components/SubscriptionWriteControls"
 export default function CareSetupPage() {
   const { t } = usePortal()
 
-  const { branches, loading: branchLoading, error: branchError } = useBranches()
+  const { branches, loading: branchLoading, status:branchStatus, error: branchError, canUseBranches, selectedBranchName,reload:retryBranches } = useBranches()
+  const branchVisible=branchStatus==="verified"||(branchStatus==="stale"&&selectedBranchName!==null)
   const [context, setContext] = useState<CareContext | null>(null)
   const [permission, setPermission] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -60,9 +61,9 @@ export default function CareSetupPage() {
     setContext(result.data as CareContext)
   }
   async function saveStaff() {
-    if (!context || !staffId) return
+    if (!context || !staffId || !permission || !canUseBranches(staffBranches)) return
     const removed = context.staff.find(person => person.id === staffId)?.location_ids.some(id => !staffBranches.includes(id))
-    if (!removed || window.confirm("Save staff branches? Removing a shared branch can remove care-team access. Existing session and management permissions remain in effect.")) {
+    if ((!removed || window.confirm("Save staff branches? Removing a shared branch can remove care-team access. Existing session and management permissions remain in effect.")) && canUseBranches(staffBranches)) {
       setSaving(true); setError(""); setMessage("")
       try {
         const result = await supabase.rpc("save_staff_locations", { p_user_id: staffId, p_location_ids: staffBranches, p_expected_ids: context.staff.find(person => person.id === staffId)?.location_ids || [] })
@@ -74,7 +75,7 @@ export default function CareSetupPage() {
   }
   async function saveGroup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!context || invalidGroupMembers) return
+    if (!context || invalidGroupMembers || !permission || !canUseBranches([locationId])) return
     setSaving(true); setError(""); setMessage("")
     try {
       const result = await supabase.rpc("save_care_group", { p_id: editing?.id || null, p_name: name, p_kind: kind, p_location_id: locationId, p_member_ids: members, p_expected_version: editing?.version ?? null })
@@ -92,10 +93,10 @@ export default function CareSetupPage() {
     {error && <p role="alert" className="text-red-700">{error} <button type="button" disabled={saving} className="rj-button rj-button-secondary rj-button-action mt-2" onClick={() => {
       if (window.confirm("Reload setup? Unsaved setup changes will be discarded.")) { setStaffId(""); setStaffBranches([]); edit(null); setAttempt(value => value + 1) }
     }}>Reload setup</button></p>}
-    {branchError && <p role="alert" className="text-red-700">{branchError}</p>}
+    {branchError && <p role="alert" className="text-red-700">{branchError} <button type="button" className="rj-button rj-button-secondary" onClick={()=>void retryBranches()}>Retry branches</button></p>}
     {message && <p role="status" className="text-green-700">{message}</p>}
-    {loading || branchLoading ? <p>Loading setup…</p> : !permission ? <p>{t("You need Manage clients permission to use care-team setup.")}</p> : context && <SubscriptionWriteControls>
-      <fieldset disabled={saving || !!branchError} className="rj-card space-y-4 p-5">
+    {loading || branchLoading ? <p>Loading setup…</p> : !permission ? <p>{t("You need Manage clients permission to use care-team setup.")}</p> : context && branchVisible && <SubscriptionWriteControls>
+      <fieldset disabled={saving || branchStatus!=="verified"} className="rj-card space-y-4 p-5">
         <legend className="px-2 font-semibold">1. Staff branches</legend>
         <label className="block"><span>Staff member</span><select aria-label="Staff member" className="rj-input mt-2" value={staffId} onChange={event => {
           const id = event.target.value; setStaffId(id); setStaffBranches(staff.find(person => person.id === id)?.location_ids || [])
@@ -110,7 +111,7 @@ export default function CareSetupPage() {
           {context.groups.map(group => <button key={group.id} type="button" disabled={saving} className="rj-button rj-button-secondary" onClick={() => edit(group)}>Edit {group.name}</button>)}
         </div>
         <form onSubmit={event => void saveGroup(event)}>
-          <fieldset disabled={saving || !!branchError} className="space-y-4">
+          <fieldset disabled={saving || branchStatus!=="verified"} className="space-y-4">
             <legend className="font-medium">{editing ? `Edit ${editing.name}` : "Create a group"}</legend>
             <label className="block">Name<input className="rj-input mt-2" required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
             <label className="block">Type<select className="rj-input mt-2" value={kind} onChange={event => setKind(event.target.value)}><option value="team">Team</option><option value="class">Class</option><option value="group">Group</option></select></label>
@@ -125,7 +126,7 @@ export default function CareSetupPage() {
               </div>}
             </fieldset>
             <div className="flex items-center gap-1 rj-caption"><span>{new Set(members).size}{t(" members selected.")} Saved assignments stay unchanged.</span><ContextTooltip label="About selected members">People can belong to multiple groups.</ContextTooltip></div>
-            <button type="submit" disabled={saving || !locationId || !name.trim() || invalidGroupMembers} className="rj-button rj-button-primary">{saving ? "Saving…" : "Save group"}</button>
+            <button type="submit" disabled={saving || branchStatus!=="verified" || !locationId || !branches.some(item=>item.id===locationId&&item.active) || !name.trim() || invalidGroupMembers} className="rj-button rj-button-primary">{saving ? "Saving…" : "Save group"}</button>
           </fieldset>
         </form>
       </section>

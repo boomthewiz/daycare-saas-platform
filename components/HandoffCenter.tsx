@@ -60,6 +60,7 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
   const [panelOpen, setPanelOpen] = useState(false)
   const id = useId(), title = useId(), classroomInput = useId(), recipientInput = useId()
   const panel = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null), bell = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const generation = useRef(0), active = useRef(true), mutating = useRef(false), navigating = useRef(false)
   const known = useRef(new Set<string>())
   const publishOperation = useRef<string | null>(null), publishSourceToken = useRef<string | null>(null), uncertainOperation = useRef(false)
@@ -158,6 +159,8 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
   function open() {
     const dialog = panel.current
     if (!active.current || !dialog || dialog.open) return
+    const focused = document.activeElement
+    opener.current = focused instanceof HTMLElement && focused !== document.body ? focused : null
     setToast(false); assignments.recheck(); setNotice(""); setData(null); setPreview(null)
     dialog.showModal(); setPanelOpen(true); heading.current?.focus({ preventScroll: true }); void load(true)
   }
@@ -295,7 +298,16 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
       <button type="button" className="rj-button rj-button-primary mt-2" onClick={open}>Review assigned work</button>
     </div>}
     <dialog ref={panel} id={id} aria-labelledby={title} className={`${styles.panel} ${handoffStyles.panel}`} data-workspace-popup
-      onClose={() => { setPanelOpen(false); assignments.dismiss(); if (!navigating.current) bell.current?.focus({ preventScroll: true }); navigating.current = false }}>
+      onClose={() => {
+        if (panel.current?.open) return
+        setPanelOpen(false); assignments.dismiss()
+        if (!navigating.current && active.current && !document.hidden) {
+          const target = opener.current
+          if (target?.isConnected && target.getClientRects().length && !target.closest("[inert], [hidden], [aria-hidden=true]") && !target.matches(":disabled")) target.focus({ preventScroll: true })
+          else bell.current?.focus({ preventScroll: true })
+        }
+        opener.current = null; navigating.current = false
+      }}>
       <header className={`${styles.banner} rj-workspace-wash`}>
         <div className="min-w-0"><div className="flex items-center gap-1"><h2 ref={heading} id={title} tabIndex={-1} className="rj-heading-2">Classroom handoffs</h2><ContextTooltip label="About classroom handoffs">Dismissed alerts remain here.</ContextTooltip></div>
           <p className="text-sm">Receipt ≠ task completion.</p>
@@ -312,7 +324,7 @@ function HandoffControl({ organization, user, showAssignments }: { organization:
           {data.pending > 0 && <><h3 className="rj-heading-3">Incoming handoffs</h3>
             <ul className="space-y-3">{data.rows.filter(row => row.incoming_pending).map(renderReceipt)}</ul></>}
         </>}
-        {assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
+        {panelOpen && assignments.enabled && <section aria-label="Task assignment alerts" className="space-y-2">
           <div className="flex items-center gap-1"><h3 className="rj-heading-3">Assigned work today</h3><ContextTooltip label="About task alerts">Personal pending tasks only. Review status stays in this tab.</ContextTooltip></div>
           {assignments.failed ? <p role="alert">Task alerts could not be verified. <button type="button" className="rj-button rj-button-secondary" onClick={assignments.recheck}>Retry task alerts</button></p> : !assignments.data ? <p role="status">Checking task alerts…</p> : <>
             <p className="text-sm">{assignments.unread.length} to review · {assignments.data.items.length} pending{assignments.data.partial ? " in checked pages" : ""} · {assignments.data.date}</p>
